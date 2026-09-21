@@ -18,7 +18,7 @@ updated: 2026-09-21
 |-------|-------|
 | Status | Specified — not yet shipped |
 | Priority | P0 |
-| Implementation | none yet; intended commands `grctool request`, `grctool evidence update`, and `grctool evidence package` |
+| Implementation | `cmd/request.go`, `cmd/evidence_update.go`, `cmd/evidence_package.go`, `internal/requests` |
 
 ---
 
