@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -460,10 +461,12 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 					filename = fmt.Sprintf("attachment_%d", att.ID)
 				}
 				destPath := filepath.Join(evidenceDir, filename)
+				provenancePath := destPath + provenanceSidecarSuffix
 
 				// Check if file exists
 				if !force {
 					if _, err := os.Stat(destPath); err == nil {
+						writeAttachmentProvenanceIfMissing(&att, provenancePath)
 						if format != "quiet" {
 							cmd.Printf("     [%d/%d] %s (skipped - exists)\n", i+1, len(windowAttachments), filename)
 						}
@@ -493,6 +496,10 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 					}
 				} else if format != "quiet" {
 					cmd.Println(" ✓")
+				}
+
+				if data, err := buildAttachmentProvenance(&att); err == nil {
+					_ = os.WriteFile(provenancePath, data, 0644)
 				}
 
 				stats.Downloaded++
@@ -590,6 +597,47 @@ func getWindowFromDate(dateStr string) string {
 	}
 
 	return fmt.Sprintf("%d-Q%d", year, quarter)
+}
+
+// provenanceSidecarSuffix is appended to a downloaded file's name to derive its provenance sidecar path.
+const provenanceSidecarSuffix = ".provenance.json"
+
+// attachmentProvenance records the origin of a downloaded file attachment for audit purposes.
+type attachmentProvenance struct {
+	SubmissionID     int    `json:"submission_id"`
+	Submitter        string `json:"submitter,omitempty"`
+	Collected        string `json:"collected,omitempty"`
+	SubmittedOn      string `json:"submitted_on,omitempty"`
+	OriginalFilename string `json:"original_filename,omitempty"`
+}
+
+// buildAttachmentProvenance builds the provenance sidecar contents for a downloaded file attachment.
+func buildAttachmentProvenance(att *tugboatModels.EvidenceAttachment) ([]byte, error) {
+	prov := attachmentProvenance{
+		SubmissionID: att.ID,
+		Collected:    att.Collected,
+		SubmittedOn:  att.Created,
+	}
+	if att.Owner != nil {
+		prov.Submitter = att.Owner.DisplayName
+	}
+	if att.Attachment != nil {
+		prov.OriginalFilename = att.Attachment.OriginalFilename
+	}
+	return json.MarshalIndent(&prov, "", "  ")
+}
+
+// writeAttachmentProvenanceIfMissing backfills a provenance sidecar for a previously downloaded
+// file attachment that predates provenance tracking, without touching the downloaded file itself.
+func writeAttachmentProvenanceIfMissing(att *tugboatModels.EvidenceAttachment, provenancePath string) {
+	if _, err := os.Stat(provenancePath); err == nil {
+		return
+	}
+	data, err := buildAttachmentProvenance(att)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(provenancePath, data, 0644)
 }
 
 // formatDownloadBytes formats bytes into human-readable format

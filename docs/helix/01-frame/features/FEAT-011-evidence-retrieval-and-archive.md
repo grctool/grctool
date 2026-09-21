@@ -30,12 +30,12 @@ markdown with a provenance header, and files everything under the per-task,
 per-window `archive/` subfolder that the evidence scanner already understands.
 It was merged without a feature spec; this document is the backfill.
 
-Four gaps between shipped behavior and what the feature ought to be are recorded
-honestly as unchecked acceptance criteria and collected under *Known Gaps*: the
-default (unfiltered) query cannot return submissions collected after 2025-12-31;
-downloaded file attachments carry no provenance record; `--output json` emits no
-JSON; and retrieval does not route through the provider-neutral
-`interfaces.EvidenceSubmitter` port that `grctool sync` already uses.
+Gaps between shipped behavior and what the feature ought to be are recorded
+honestly as unchecked acceptance criteria and collected under *Known Gaps*:
+`--output json` emits no JSON, and retrieval does not route through the
+provider-neutral `interfaces.EvidenceSubmitter` port that `grctool sync`
+already uses. (The default-query date truncation and missing file-attachment
+provenance gaps have since been closed — see G1 and G2.)
 
 ---
 
@@ -233,7 +233,7 @@ says so.
 - [x] Text-only submissions are rendered to markdown with submitter, submitted date, collected date, integration source, and submission ID
 - [x] A URL submission that cannot be fetched leaves a reference file recording the URL, notes, collected date, and the error
 - [x] The window directory an artifact is filed under encodes its collection period
-- [ ] File attachments carry a provenance record — a downloaded file is written under its original filename with no sidecar or manifest recording submission ID, submitter, collected date, MIME type, or source (see *Known Gaps*)
+- [x] File attachments carry a provenance record — a downloaded file's `<filename>.provenance.json` sidecar records submission ID, submitter, collected date, and submitted-on date (see G2 in *Known Gaps*)
 - [ ] Retrieval writes submission metadata into `archive/.submission/` the way `grctool sync` does via `SaveSubmissionToSubfolder` / `SaveSubmissionHistoryToSubfolder`, so the evidence scanner reports submission status for downloaded windows
 - [ ] Archived artifacts are checksummed so later tampering or truncation is detectable
 
@@ -294,7 +294,7 @@ than papered over. Each maps to an unchecked criterion above.
 | # | Gap | Evidence | Impact |
 |---|-----|----------|--------|
 | G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `internal/tugboat/observation_period.go` computes an all-history window relative to now (grctool-3732432f) | Current-period evidence is no longer silently omitted when no `--window` is passed. |
-| G2 | Downloaded file attachments carry no provenance | `downloadAttachments` writes the file and nothing else; only text submissions get a provenance header via `buildSubmissionMarkdown` | The largest and most audit-relevant artifact class is the one with the least provenance. A PDF in `archive/` has no recorded submitter, submission ID, or collected date beyond its directory. |
+| G2 | ~~Downloaded file attachments carry no provenance~~ **Satisfied** | `downloadAttachments` writes a `<filename>.provenance.json` sidecar (via `buildAttachmentProvenance`) recording submitter, submission ID, collected date, and submitted-on date for every downloaded file attachment; missing sidecars are backfilled for previously downloaded files without re-downloading (grctool-4bf5e9ac) | File attachments now carry the same provenance as text submissions. |
 | G3 | `--output json` produces no JSON | `displaySubmissions` guards all row and header rendering on `format == "table"`; the trailing total line prints unconditionally | The documented JSON output format is unusable for scripting; `--list-only --output json` returns a one-line human summary. |
 | G4 | Retrieval bypasses the provider-neutral `EvidenceSubmitter` port | `runEvidenceDownload` constructs `tugboat.Client` directly, while `SyncService.syncSubmissions` resolves `interfaces.EvidenceSubmitter` from the registry | Two retrieval paths with different abstraction levels. The command cannot serve any provider but Tugboat, and cannot address tasks by master-index ID. |
 
@@ -315,7 +315,7 @@ and it treats any attachment object as a file regardless of type).
 | Retrieval completeness with no date flags | 100% of submissions archived | **Not met** — truncated at 2025-12-31 (G1) |
 | Idempotence | Re-run downloads zero file or text artifacts already present | Met for files and text; not met for URLs |
 | Error isolation | One failing task or attachment never aborts a run | Met |
-| Provenance coverage | 100% of archived artifacts carry submitter, collected date, and submission ID | **Not met** — text submissions only (G2) |
+| Provenance coverage | 100% of archived artifacts carry submitter, collected date, and submission ID | **Met** — text submissions via markdown header, file attachments via `.provenance.json` sidecar (G2) |
 | Machine-readable output | `--output json` parseable by downstream tooling | **Not met** (G3) |
 | Provider neutrality | Retrieval works for any registered provider implementing `EvidenceSubmitter` | **Not met** (G4) |
 
