@@ -29,6 +29,8 @@ coverage_*.out
 
 # DDx worker runtime (agent loops, session transcripts, lock files)
 .ddx/agent-logs/
+.ddx/metrics/
+.ddx/workers/
 .ddx/*.lock
 .ddx/*.lock.*
 .ddx/coordination/
