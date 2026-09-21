@@ -61,6 +61,20 @@ type ScheduleConfig struct {
 	Enabled  bool   `yaml:"enabled" mapstructure:"enabled"`
 	Scope    string `yaml:"scope,omitempty" mapstructure:"scope"`       // "all", "policies", "controls", "evidence"
 	Provider string `yaml:"provider,omitempty" mapstructure:"provider"` // provider name reference
+	// AuditPeriod binds this schedule to a named audit period. When set, the
+	// period's boundaries gate whether the schedule is due.
+	AuditPeriod string `yaml:"audit_period,omitempty" mapstructure:"audit_period"`
+}
+
+// AuditPeriodConfig defines an audit observation window whose boundaries drive
+// scheduled evidence collection.
+type AuditPeriodConfig struct {
+	Name      string   `yaml:"name" mapstructure:"name"`
+	Framework string   `yaml:"framework,omitempty" mapstructure:"framework"`
+	Start     string   `yaml:"start" mapstructure:"start"`
+	End       string   `yaml:"end" mapstructure:"end"`
+	State     string   `yaml:"state,omitempty" mapstructure:"state"`
+	Tasks     []string `yaml:"tasks,omitempty" mapstructure:"tasks"`
 }
 
 // TaskMappingConfig maps an evidence task to the tools that collect its evidence.
@@ -81,6 +95,8 @@ type LifecycleConfig struct {
 	PolicyReviewCadence string `yaml:"policy_review_cadence,omitempty" mapstructure:"policy_review_cadence"` // e.g., "90d"
 	ControlTestCadence  string `yaml:"control_test_cadence,omitempty" mapstructure:"control_test_cadence"`   // e.g., "quarterly"
 	EvidenceRetention   string `yaml:"evidence_retention,omitempty" mapstructure:"evidence_retention"`       // e.g., "7y"
+	// AuditPeriods declares the observation windows that group evidence collection.
+	AuditPeriods []AuditPeriodConfig `yaml:"audit_periods,omitempty" mapstructure:"audit_periods"`
 }
 
 // TugboatConfig holds Tugboat Logic API configuration

@@ -557,3 +557,23 @@ func printCollectionSummary(out interface{ Write([]byte) (int, error) }, summary
 		summary.TotalTasks, summary.TotalTools, summary.Succeeded, summary.Failed, summary.Skipped,
 		summary.Duration.Round(time.Millisecond))
 }
+
+// printScheduleDryRun describes what a schedule would do without running it.
+func printScheduleDryRun(out interface{ Write([]byte) (int, error) }, s *scheduler.Scheduler, d scheduler.Schedule) {
+	fmt.Fprintf(out, "[dry-run] Would execute schedule: %s (scope: %s, provider: %s)\n",
+		d.Name, d.Scope, d.Provider)
+
+	if !d.IsProviderSync() {
+		return
+	}
+
+	target := d.SyncProviderName()
+	if target == "" {
+		target = "all sync providers"
+	}
+	since := "the beginning"
+	if t, err := s.SyncSince(d); err == nil && !t.IsZero() {
+		since = t.Format(time.RFC3339)
+	}
+	fmt.Fprintf(out, "[dry-run]   Would sync %s for changes since %s\n", target, since)
+}

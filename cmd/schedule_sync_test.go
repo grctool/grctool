@@ -103,6 +103,11 @@ func TestConflictPolicyForProvider_PerProviderOnAll(t *testing.T) {
 	tempDir := t.TempDir()
 	dataDir := filepath.Join(tempDir, "data")
 	configContent := `
+tugboat:
+  base_url: "https://api-test.example.com"
+  org_id: "test"
+  timeout: "30s"
+  rate_limit: 10
 storage:
   data_dir: "` + dataDir + `"
 providers:

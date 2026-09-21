@@ -26,17 +26,19 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 	"gopkg.in/yaml.v3"
 )
 
 // Schedule represents a configured schedule.
 type Schedule struct {
-	Name     string `json:"name" yaml:"name"`
-	Cron     string `json:"cron" yaml:"cron"`
-	Enabled  bool   `json:"enabled" yaml:"enabled"`
-	Scope    string `json:"scope" yaml:"scope"`       // "all", "policies", "controls", "evidence"
-	Provider string `json:"provider" yaml:"provider"` // provider name or "" for all
+	Name        string `json:"name" yaml:"name"`
+	Cron        string `json:"cron" yaml:"cron"`
+	Enabled     bool   `json:"enabled" yaml:"enabled"`
+	Scope       string `json:"scope" yaml:"scope"`               // "all", "policies", "controls", "evidence"
+	Provider    string `json:"provider" yaml:"provider"`         // provider name or "" for all
+	AuditPeriod string `json:"audit_period" yaml:"audit_period"` // named audit period, or ""
 }
 
 // ScheduleState tracks execution state for a schedule.
@@ -59,6 +61,7 @@ type Scheduler struct {
 	schedules []Schedule
 	stateDir  string
 	logger    logger.Logger
+	periods   map[string]*lifecycle.AuditPeriod
 }
 
 // stateFileName is the name of the state persistence file.
@@ -69,11 +72,12 @@ func NewScheduler(schedules []config.ScheduleConfig, stateDir string, log logger
 	converted := make([]Schedule, len(schedules))
 	for i, sc := range schedules {
 		converted[i] = Schedule{
-			Name:     sc.Name,
-			Cron:     sc.Cron,
-			Enabled:  sc.Enabled,
-			Scope:    sc.Scope,
-			Provider: sc.Provider,
+			Name:        sc.Name,
+			Cron:        sc.Cron,
+			Enabled:     sc.Enabled,
+			Scope:       sc.Scope,
+			Provider:    sc.Provider,
+			AuditPeriod: sc.AuditPeriod,
 		}
 	}
 	return &Scheduler{

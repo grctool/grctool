@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/logger"
 )
 
 // EvidenceTaskRegistry manages the mapping between evidence task IDs and their reference codes
@@ -33,7 +34,8 @@ type EvidenceTaskRegistry struct {
 	filePath   string
 	entries    map[string]*RegistryEntry // Maps task ID to registry entry
 	references map[string]string         // Maps reference (ET1, ET2, etc.) to task ID
-	nextRefNum int                    // Next available reference number
+	nextRefNum int                       // Next available reference number
+	log        logger.Logger
 }
 
 // RegistryEntry represents a single entry in the evidence task registry
@@ -53,6 +55,14 @@ func NewEvidenceTaskRegistry(dataDir string) *EvidenceTaskRegistry {
 		entries:    make(map[string]*RegistryEntry),
 		references: make(map[string]string),
 		nextRefNum: 1,
+	}
+}
+
+// SetLogger installs an explicit logger. The evidence-task registry does not
+// yet report through it; policy and control registries do.
+func (r *EvidenceTaskRegistry) SetLogger(log logger.Logger) {
+	if r != nil {
+		r.log = log
 	}
 }
 
@@ -206,6 +216,15 @@ func (r *EvidenceTaskRegistry) RegisterTask(task *domain.EvidenceTask) string {
 	r.references[reference] = task.ID
 
 	return reference
+}
+
+// RegisterTaskChecked registers a task and reports a rejected reassignment.
+// This registry still accepts the assignment; the returned error is nil.
+func (r *EvidenceTaskRegistry) RegisterTaskChecked(task *domain.EvidenceTask) (string, error) {
+	if r.log != nil && task != nil {
+		r.log.Debug("register evidence task", logger.Field{Key: "task_id", Value: task.ID})
+	}
+	return r.RegisterTask(task), nil
 }
 
 // GetReference returns the reference for a given task ID

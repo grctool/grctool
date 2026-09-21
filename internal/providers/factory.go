@@ -5,6 +5,8 @@ package providers
 
 import (
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/interfaces"
@@ -107,4 +109,45 @@ func InitFromConfig(cfg config.ProvidersConfig, registry *ProviderRegistry, log 
 	}
 
 	return registered, errs
+}
+
+// EffectiveProviders returns the provider entries to register for an
+// application config. When the config declares no providers explicitly but
+// Tugboat Logic is configured, an implicit Tugboat entry is synthesized.
+func EffectiveProviders(app *config.Config) []config.ProviderConfig {
+	if app == nil {
+		return nil
+	}
+	if len(app.Providers.Providers) > 0 {
+		return app.Providers.Providers
+	}
+	if app.Tugboat.BaseURL == "" && app.Tugboat.OrgID == "" {
+		return nil
+	}
+	return []config.ProviderConfig{{
+		Name:    "tugboat",
+		Type:    "tugboat",
+		Enabled: true,
+	}}
+}
+
+// Setting returns the named provider setting, expanding a ${ENV_VAR}
+// reference against the environment. Returns fallback when the setting is
+// absent or expands to empty.
+func Setting(pc config.ProviderConfig, key, fallback string) string {
+	raw, ok := pc.Settings[key]
+	if !ok {
+		return fallback
+	}
+	if v := expandEnvRef(raw); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func expandEnvRef(value string) string {
+	if strings.HasPrefix(value, "${") && strings.HasSuffix(value, "}") {
+		return os.Getenv(strings.TrimSuffix(strings.TrimPrefix(value, "${"), "}"))
+	}
+	return value
 }

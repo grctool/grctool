@@ -30,14 +30,40 @@ import (
 type AuditEntry struct {
 	Timestamp  time.Time `json:"timestamp" yaml:"timestamp"`
 	Provider   string    `json:"provider" yaml:"provider"`
-	Operation  string    `json:"operation" yaml:"operation"`           // "pull", "push", "conflict_resolved", "conflict_manual", "error"
-	EntityType string    `json:"entity_type" yaml:"entity_type"`       // "policy", "control", "evidence_task"
+	Operation  string    `json:"operation" yaml:"operation"`                     // "pull", "push", "conflict_resolved", "conflict_manual", "skipped", "error"
+	Direction  string    `json:"direction,omitempty" yaml:"direction,omitempty"` // "inbound", "outbound", "bidirectional", "none"
+	EntityType string    `json:"entity_type" yaml:"entity_type"`                 // "policy", "control", "evidence_task"
 	EntityID   string    `json:"entity_id" yaml:"entity_id"`
+	ExternalID string    `json:"external_id,omitempty" yaml:"external_id,omitempty"`
 	BeforeHash string    `json:"before_hash,omitempty" yaml:"before_hash,omitempty"`
 	AfterHash  string    `json:"after_hash,omitempty" yaml:"after_hash,omitempty"`
 	Resolution string    `json:"resolution,omitempty" yaml:"resolution,omitempty"` // "local_wins", "remote_wins", etc.
 	Actor      string    `json:"actor" yaml:"actor"`
 	Details    string    `json:"details,omitempty" yaml:"details,omitempty"`
+}
+
+// Sync directions recorded on an audit entry. DirectionInbound and
+// DirectionOutbound are the values the orchestrator records when a one-way
+// run suppresses the other half.
+const (
+	DirectionInbound       = "inbound"
+	DirectionOutbound      = "outbound"
+	DirectionBidirectional = "bidirectional"
+	DirectionNone          = "none"
+)
+
+// DirectionForOperation maps a sync operation onto the direction data flowed.
+func DirectionForOperation(operation string) string {
+	switch operation {
+	case "pull":
+		return DirectionInbound
+	case "push":
+		return DirectionOutbound
+	case "conflict_resolved", "conflict_manual":
+		return DirectionBidirectional
+	default:
+		return DirectionNone
+	}
 }
 
 // AuditLog records all entries from a sync run.
@@ -73,6 +99,13 @@ func NewAuditTrail(baseDir string, log logger.Logger) *AuditTrail {
 		baseDir: baseDir,
 		logger:  log,
 	}
+}
+
+func (a *AuditTrail) warn(msg string, fields ...logger.Field) {
+	if a == nil || a.logger == nil {
+		return
+	}
+	a.logger.Warn(msg, fields...)
 }
 
 // NewAuditLog starts a new audit log for a sync run.
@@ -145,6 +178,21 @@ func (l *AuditLog) RecordConflictManual(provider, entityType, entityID, localHas
 	})
 }
 
+// RecordSkipped records an operation a one-directional run deliberately did
+// not perform. The direction is the half that was suppressed.
+func (l *AuditLog) RecordSkipped(provider, entityType, entityID, direction, details string) {
+	l.Entries = append(l.Entries, AuditEntry{
+		Timestamp:  time.Now(),
+		Provider:   provider,
+		Operation:  "skipped",
+		Direction:  direction,
+		EntityType: entityType,
+		EntityID:   entityID,
+		Actor:      l.Actor,
+		Details:    details,
+	})
+}
+
 // RecordError records a sync error.
 func (l *AuditLog) RecordError(provider, entityType, entityID, errorMsg string) {
 	l.Entries = append(l.Entries, AuditEntry{
@@ -201,10 +249,12 @@ func (a *AuditTrail) Save(log *AuditLog) error {
 		return fmt.Errorf("write audit log: %w", err)
 	}
 
-	a.logger.Info("audit log saved",
-		logger.Field{Key: "run_id", Value: log.RunID},
-		logger.Field{Key: "path", Value: path},
-	)
+	if a.logger != nil {
+		a.logger.Info("audit log saved",
+			logger.Field{Key: "run_id", Value: log.RunID},
+			logger.Field{Key: "path", Value: path},
+		)
+	}
 
 	return nil
 }
@@ -255,4 +305,56 @@ func (a *AuditTrail) Load(runID string) (*AuditLog, error) {
 	}
 
 	return &log, nil
+}
+
+// The lowercase record helpers are nil-safe wrappers used by the orchestrator,
+// which runs with or without an audit trail attached.
+
+func (l *AuditLog) recordPull(provider, entityType, entityID, beforeHash, afterHash string) {
+	if l == nil {
+		return
+	}
+	l.RecordPull(provider, entityType, entityID, beforeHash, afterHash)
+}
+
+func (l *AuditLog) recordPush(provider, entityType, entityID, beforeHash, afterHash string) {
+	if l == nil {
+		return
+	}
+	l.RecordPush(provider, entityType, entityID, beforeHash, afterHash)
+}
+
+func (l *AuditLog) recordConflictManual(provider, entityType, entityID, localHash, remoteHash string) {
+	if l == nil {
+		return
+	}
+	l.RecordConflictManual(provider, entityType, entityID, localHash, remoteHash)
+}
+
+func (l *AuditLog) recordSkipped(provider, entityType, entityID, direction, details string) {
+	if l == nil {
+		return
+	}
+	l.RecordSkipped(provider, entityType, entityID, direction, details)
+}
+
+func (l *AuditLog) recordError(provider, entityType, entityID, errorMsg string) {
+	if l == nil {
+		return
+	}
+	l.RecordError(provider, entityType, entityID, errorMsg)
+}
+
+// recordConflictResolved records a resolution decision, naming the winning
+// side and the policy that chose it.
+func (l *AuditLog) recordConflictResolved(provider string, res Resolution, policy string) {
+	if l == nil {
+		return
+	}
+	resolution := policy
+	if res.Winner != "" {
+		resolution = fmt.Sprintf("%s:%s_wins", policy, res.Winner)
+	}
+	l.RecordConflictResolved(provider, res.Conflict.EntityType, res.Conflict.EntityID,
+		resolution, res.Conflict.LocalHash, res.Conflict.RemoteHash)
 }
