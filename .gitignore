@@ -31,10 +31,14 @@ coverage_*.out
 .ddx/agent-logs/
 .ddx/metrics/
 .ddx/workers/
+.ddx/runs/
+.ddx/run-state/
+.ddx/run-state.json
 .ddx/*.lock
 .ddx/*.lock.*
 .ddx/coordination/
 .ddx/dirty-root-guard.json
+.fizeau/
 
 # AI Context Cache (generated files)
 .ai-context/*.json
