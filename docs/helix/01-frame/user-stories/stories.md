@@ -5,11 +5,27 @@ category: "requirements"
 tags: ["user-stories", "personas", "use-cases", "requirements"]
 related: ["product-requirements", "compliance-requirements"]
 created: 2025-01-10
-updated: 2026-01-21
+updated: 2026-09-21
 helix_mapping: "Consolidated from 07-Planning/backlog.md user stories + comprehensive gap analysis additions"
 ---
 
 # User Stories and Requirements
+
+## Current product vs this file
+
+This file was last a Phase-1 evidence-collection story set. As of 2026-09-21
+the governing vision is GRCTool as the local system of record (see
+`docs/helix/00-discover/product-vision.md` and FEAT-011 / FEAT-012). Stories
+here that assume Tugboat is the authority, that require a web dashboard, that
+require GDPR/CCPA redaction suites, or that require multi-framework control
+mapping across SOC2/ISO27001/NIST are **parked** — they are not current-product
+acceptance criteria.
+
+Current-product operator stories for the master index live in:
+
+- FEAT-012 (index list, provider status, sync status, validate-data)
+- FEAT-011 (evidence retrieval and archive)
+- FEAT-001 / FEAT-002 (AccountableHQ and Google Drive sync)
 
 ## Primary User Personas
 
