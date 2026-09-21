@@ -197,7 +197,7 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 			continue
 		}
 
-		if outputFormat != "quiet" {
+		if outputFormat == "table" {
 			cmd.Printf("\n📋 %s (%s)\n", task.Name, ref)
 		}
 
@@ -233,7 +233,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		}
 
 		if len(attachments) == 0 {
-			if outputFormat != "quiet" {
+			if listOnly && outputFormat == "json" {
+				displaySubmissions(cmd, ref, task.Name, attachments, outputFormat)
+			} else if outputFormat == "table" {
 				cmd.Println("  No submissions found")
 			}
 			continue
@@ -243,7 +245,7 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 
 		if listOnly {
 			// List mode - display submissions without downloading
-			displaySubmissions(cmd, attachments, outputFormat)
+			displaySubmissions(cmd, ref, task.Name, attachments, outputFormat)
 		} else {
 			// Download mode
 			taskStats := downloadAttachments(ctx, cmd, cfg, tugboatClient, &task, ref, attachments, force, outputFormat)
@@ -257,7 +259,7 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	}
 
 	// Summary
-	if outputFormat != "quiet" {
+	if outputFormat == "table" {
 		cmd.Println()
 		cmd.Println("═══════════════════════════════════════════════════════")
 		if listOnly {
@@ -376,56 +378,100 @@ func windowToDateRange(window string) (string, string) {
 	return startDate, endDate
 }
 
-// displaySubmissions shows a list of submissions
-func displaySubmissions(cmd *cobra.Command, attachments []tugboatModels.EvidenceAttachment, format string) {
-	fileCount := 0
-	urlCount := 0
-	textCount := 0
+// submissionRow is the common per-submission row model shared by the table and JSON
+// list renderers, so both stay in sync with the same attachment classification.
+type submissionRow struct {
+	ID          int    `json:"id"`
+	Type        string `json:"type"`
+	Collected   string `json:"collected"`
+	Description string `json:"description"`
+	Size        string `json:"size"`
+}
 
-	if format == "table" {
-		cmd.Printf("\n  %-8s %-6s %-12s %-40s %s\n", "ID", "Type", "Collected", "Filename/Description", "Size")
-		cmd.Printf("  %-8s %-6s %-12s %-40s %s\n", "--------", "------", "------------", "----------------------------------------", "--------")
-	}
+// submissionTotals aggregates row counts by type.
+type submissionTotals struct {
+	Submissions int `json:"submissions"`
+	Files       int `json:"files"`
+	URLs        int `json:"urls"`
+	Text        int `json:"text"`
+}
+
+// submissionsListDocument is the top-level JSON document emitted for
+// `evidence download --list-only --output json`, one per task.
+type submissionsListDocument struct {
+	TaskRef     string           `json:"task_ref"`
+	TaskName    string           `json:"task_name"`
+	Submissions []submissionRow  `json:"submissions"`
+	Totals      submissionTotals `json:"totals"`
+}
+
+// buildSubmissionRows classifies attachments into row models, matching the
+// same file/url/text precedence used when downloading.
+func buildSubmissionRows(attachments []tugboatModels.EvidenceAttachment) ([]submissionRow, submissionTotals) {
+	rows := make([]submissionRow, 0, len(attachments))
+	var totals submissionTotals
 
 	for _, att := range attachments {
-		if att.Attachment != nil {
+		switch {
+		case att.Attachment != nil:
 			// File attachment (type can be "file", "automated", or other)
-			fileCount++
+			totals.Files++
 			filename := att.Attachment.OriginalFilename
 			if filename == "" {
 				filename = "unknown"
 			}
-			if len(filename) > 40 {
-				filename = filename[:37] + "..."
-			}
-			if format == "table" {
-				cmd.Printf("  %-8d %-6s %-12s %-40s %s\n", att.ID, "file", att.Collected, filename, "-")
-			}
-		} else if att.Type == "url" && att.URL != "" {
-			urlCount++
-			url := att.URL
-			if len(url) > 40 {
-				url = url[:37] + "..."
-			}
-			if format == "table" {
-				cmd.Printf("  %-8d %-6s %-12s %-40s %s\n", att.ID, "url", att.Collected, url, "-")
-			}
-		} else if att.Notes != "" {
-			textCount++
-			notes := att.Notes
-			// Clean up notes for display: remove newlines and truncate
-			notes = strings.ReplaceAll(notes, "\n", " ")
+			rows = append(rows, submissionRow{ID: att.ID, Type: "file", Collected: att.Collected, Description: filename, Size: "-"})
+		case att.Type == "url" && att.URL != "":
+			totals.URLs++
+			rows = append(rows, submissionRow{ID: att.ID, Type: "url", Collected: att.Collected, Description: att.URL, Size: "-"})
+		case att.Notes != "":
+			totals.Text++
+			notes := strings.ReplaceAll(att.Notes, "\n", " ")
 			notes = strings.ReplaceAll(notes, "\r", " ")
-			if len(notes) > 40 {
-				notes = notes[:37] + "..."
-			}
-			if format == "table" {
-				cmd.Printf("  %-8d %-6s %-12s %-40s %s\n", att.ID, "text", att.Collected, notes, "-")
-			}
+			rows = append(rows, submissionRow{ID: att.ID, Type: "text", Collected: att.Collected, Description: notes, Size: "-"})
 		}
 	}
 
-	cmd.Printf("\n  Total: %d submissions (%d files, %d URLs, %d text)\n", len(attachments), fileCount, urlCount, textCount)
+	totals.Submissions = len(attachments)
+	return rows, totals
+}
+
+// displaySubmissions shows a list of submissions, either as a human-readable
+// table or as a parseable JSON document (grouped by task) for scripting.
+func displaySubmissions(cmd *cobra.Command, taskRef, taskName string, attachments []tugboatModels.EvidenceAttachment, format string) {
+	rows, totals := buildSubmissionRows(attachments)
+
+	if format == "json" {
+		doc := submissionsListDocument{
+			TaskRef:     taskRef,
+			TaskName:    taskName,
+			Submissions: rows,
+			Totals:      totals,
+		}
+		data, err := json.MarshalIndent(&doc, "", "  ")
+		if err != nil {
+			return
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+		return
+	}
+
+	if format != "table" {
+		return
+	}
+
+	cmd.Printf("\n  %-8s %-6s %-12s %-40s %s\n", "ID", "Type", "Collected", "Filename/Description", "Size")
+	cmd.Printf("  %-8s %-6s %-12s %-40s %s\n", "--------", "------", "------------", "----------------------------------------", "--------")
+
+	for _, row := range rows {
+		desc := row.Description
+		if len(desc) > 40 {
+			desc = desc[:37] + "..."
+		}
+		cmd.Printf("  %-8d %-6s %-12s %-40s %s\n", row.ID, row.Type, row.Collected, desc, row.Size)
+	}
+
+	cmd.Printf("\n  Total: %d submissions (%d files, %d URLs, %d text)\n", totals.Submissions, totals.Files, totals.URLs, totals.Text)
 }
 
 // downloadAttachments downloads all attachments for a task

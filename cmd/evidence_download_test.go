@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -307,6 +308,116 @@ func TestBuildAttachmentProvenance(t *testing.T) {
 				t.Errorf("buildAttachmentProvenance() = %+v, want %+v", got, tt.expected)
 			}
 		})
+	}
+}
+
+// mixedSubmissionsFixture returns one attachment of each kind (file, url, text)
+// so table and JSON renderers can be compared against the same input.
+func mixedSubmissionsFixture() []models.EvidenceAttachment {
+	return []models.EvidenceAttachment{
+		{
+			ID:        1,
+			Type:      "file",
+			Collected: "2025-01-01",
+			Attachment: &models.AttachmentFile{
+				OriginalFilename: "report.pdf",
+			},
+		},
+		{
+			ID:        2,
+			Type:      "url",
+			Collected: "2025-01-02",
+			URL:       "https://example.com/doc",
+		},
+		{
+			ID:        3,
+			Type:      "automated",
+			Collected: "2025-01-03",
+			Notes:     "Some text notes\nwith a newline",
+		},
+	}
+}
+
+func TestDisplaySubmissionsJSONIsParseable(t *testing.T) {
+	attachments := mixedSubmissionsFixture()
+
+	cmd := &cobra.Command{}
+	out := new(strings.Builder)
+	cmd.SetOut(out)
+
+	displaySubmissions(cmd, "ET-0050", "Access Registration", attachments, "json")
+
+	if strings.TrimSpace(out.String()) == "" {
+		t.Fatal("displaySubmissions() wrote no output for json format")
+	}
+
+	var doc submissionsListDocument
+	if err := json.Unmarshal([]byte(out.String()), &doc); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v\noutput:\n%s", err, out.String())
+	}
+
+	if doc.TaskRef != "ET-0050" {
+		t.Errorf("doc.TaskRef = %q, want %q", doc.TaskRef, "ET-0050")
+	}
+	if doc.TaskName != "Access Registration" {
+		t.Errorf("doc.TaskName = %q, want %q", doc.TaskName, "Access Registration")
+	}
+	if len(doc.Submissions) != 3 {
+		t.Fatalf("len(doc.Submissions) = %d, want 3", len(doc.Submissions))
+	}
+	if doc.Totals != (submissionTotals{Submissions: 3, Files: 1, URLs: 1, Text: 1}) {
+		t.Errorf("doc.Totals = %+v, want {Submissions:3 Files:1 URLs:1 Text:1}", doc.Totals)
+	}
+}
+
+func TestDisplaySubmissionsJSONMatchesTableRows(t *testing.T) {
+	attachments := mixedSubmissionsFixture()
+
+	jsonCmd := &cobra.Command{}
+	jsonOut := new(strings.Builder)
+	jsonCmd.SetOut(jsonOut)
+	displaySubmissions(jsonCmd, "ET-0050", "Access Registration", attachments, "json")
+
+	var doc submissionsListDocument
+	if err := json.Unmarshal([]byte(jsonOut.String()), &doc); err != nil {
+		t.Fatalf("json.Unmarshal() error = %v", err)
+	}
+
+	tableRows, tableTotals := buildSubmissionRows(attachments)
+
+	if len(doc.Submissions) != len(tableRows) {
+		t.Fatalf("len(doc.Submissions) = %d, len(tableRows) = %d", len(doc.Submissions), len(tableRows))
+	}
+	for i, want := range tableRows {
+		got := doc.Submissions[i]
+		if got.ID != want.ID || got.Type != want.Type || got.Collected != want.Collected || got.Description != want.Description {
+			t.Errorf("row %d: JSON = %+v, table row = %+v", i, got, want)
+		}
+	}
+	if doc.Totals != tableTotals {
+		t.Errorf("doc.Totals = %+v, table totals = %+v", doc.Totals, tableTotals)
+	}
+}
+
+func TestDisplaySubmissionsTableUnchanged(t *testing.T) {
+	attachments := mixedSubmissionsFixture()
+
+	cmd := &cobra.Command{}
+	out := new(strings.Builder)
+	cmd.SetOut(out)
+
+	displaySubmissions(cmd, "ET-0050", "Access Registration", attachments, "table")
+
+	var want strings.Builder
+	fmt.Fprintf(&want, "\n  %-8s %-6s %-12s %-40s %s\n", "ID", "Type", "Collected", "Filename/Description", "Size")
+	fmt.Fprintf(&want, "  %-8s %-6s %-12s %-40s %s\n", "--------", "------", "------------", "----------------------------------------", "--------")
+	fmt.Fprintf(&want, "  %-8d %-6s %-12s %-40s %s\n", 1, "file", "2025-01-01", "report.pdf", "-")
+	fmt.Fprintf(&want, "  %-8d %-6s %-12s %-40s %s\n", 2, "url", "2025-01-02", "https://example.com/doc", "-")
+	fmt.Fprintf(&want, "  %-8d %-6s %-12s %-40s %s\n", 3, "text", "2025-01-03", "Some text notes with a newline", "-")
+	fmt.Fprintf(&want, "\n  Total: %d submissions (%d files, %d URLs, %d text)\n", 3, 1, 1, 1)
+
+	if out.String() != want.String() {
+		t.Errorf("table output changed:\ngot:\n%s\nwant:\n%s", out.String(), want.String())
 	}
 }
 

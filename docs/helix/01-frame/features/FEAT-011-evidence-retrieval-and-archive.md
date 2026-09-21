@@ -32,10 +32,11 @@ It was merged without a feature spec; this document is the backfill.
 
 Gaps between shipped behavior and what the feature ought to be are recorded
 honestly as unchecked acceptance criteria and collected under *Known Gaps*:
-`--output json` emits no JSON, and retrieval does not route through the
-provider-neutral `interfaces.EvidenceSubmitter` port that `grctool sync`
-already uses. (The default-query date truncation and missing file-attachment
-provenance gaps have since been closed — see G1 and G2.)
+retrieval does not route through the provider-neutral
+`interfaces.EvidenceSubmitter` port that `grctool sync` already uses. (The
+default-query date truncation, missing file-attachment provenance, and
+missing `--list-only --output json` gaps have since been closed — see G1,
+G2, and G3.)
 
 ---
 
@@ -190,7 +191,7 @@ says so.
 - [x] The listing shows submission ID, artifact class (file/url/text), collected date, and filename/URL/notes excerpt
 - [x] The listing ends with a count broken down by artifact class
 - [x] `--output quiet` suppresses per-task chatter
-- [ ] `--output json` emits machine-readable JSON — the listing renderer only formats rows for `table`, so `--output json` prints just the summary line (see *Known Gaps*)
+- [x] `--output json` emits machine-readable JSON — `--list-only --output json` writes one parseable JSON document per task (task ref, name, submissions array, and totals) to stdout, with human-readable headers and summary lines suppressed (see G3 in *Known Gaps*)
 
 ### US-113: Scope Retrieval to an Audit Window [FEAT-011]
 
@@ -295,7 +296,7 @@ than papered over. Each maps to an unchecked criterion above.
 |---|-----|----------|--------|
 | G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `internal/tugboat/observation_period.go` computes an all-history window relative to now (grctool-3732432f) | Current-period evidence is no longer silently omitted when no `--window` is passed. |
 | G2 | ~~Downloaded file attachments carry no provenance~~ **Satisfied** | `downloadAttachments` writes a `<filename>.provenance.json` sidecar (via `buildAttachmentProvenance`) recording submitter, submission ID, collected date, and submitted-on date for every downloaded file attachment; missing sidecars are backfilled for previously downloaded files without re-downloading (grctool-4bf5e9ac) | File attachments now carry the same provenance as text submissions. |
-| G3 | `--output json` produces no JSON | `displaySubmissions` guards all row and header rendering on `format == "table"`; the trailing total line prints unconditionally | The documented JSON output format is unusable for scripting; `--list-only --output json` returns a one-line human summary. |
+| G3 | ~~`--output json` produces no JSON~~ **Satisfied** | `displaySubmissions` builds one `submissionRow` per attachment (via `buildSubmissionRows`, shared with the table renderer) and, for `--list-only --output json`, marshals a `submissionsListDocument` (task ref, task name, submissions, totals) to `cmd.OutOrStdout()`; per-task headers and the run summary are suppressed outside `table` format (grctool-8637c572) | `--list-only --output json` is now parseable by downstream tooling. |
 | G4 | Retrieval bypasses the provider-neutral `EvidenceSubmitter` port | `runEvidenceDownload` constructs `tugboat.Client` directly, while `SyncService.syncSubmissions` resolves `interfaces.EvidenceSubmitter` from the registry | Two retrieval paths with different abstraction levels. The command cannot serve any provider but Tugboat, and cannot address tasks by master-index ID. |
 
 Secondary observations: an unparseable `--window` silently degrades to an
@@ -316,7 +317,7 @@ and it treats any attachment object as a file regardless of type).
 | Idempotence | Re-run downloads zero file or text artifacts already present | Met for files and text; not met for URLs |
 | Error isolation | One failing task or attachment never aborts a run | Met |
 | Provenance coverage | 100% of archived artifacts carry submitter, collected date, and submission ID | **Met** — text submissions via markdown header, file attachments via `.provenance.json` sidecar (G2) |
-| Machine-readable output | `--output json` parseable by downstream tooling | **Not met** (G3) |
+| Machine-readable output | `--output json` parseable by downstream tooling | **Met** — `--list-only --output json` (G3) |
 | Provider neutrality | Retrieval works for any registered provider implementing `EvidenceSubmitter` | **Not met** (G4) |
 
 ---
