@@ -26,6 +26,8 @@ Current-product operator stories for the master index live in:
 - FEAT-012 (index list, provider status, sync status, validate-data)
 - FEAT-011 (evidence retrieval and archive)
 - FEAT-001 / FEAT-002 (AccountableHQ and Google Drive sync)
+- FEAT-013 (map auditor requests onto evidence tasks, augment gaps, collect
+  and summarize on the task's schedule) — specified, not yet shipped
 
 ## Primary User Personas
 

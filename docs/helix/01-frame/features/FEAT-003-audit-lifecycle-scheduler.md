@@ -41,7 +41,9 @@ operator-facing wiring of that machine through `grctool lifecycle` /
 
 Evidence collection in GRCTool was originally ad-hoc, with no formal lifecycle
 model for policies, controls, or evidence tasks, and no scheduler for
-evidence collection cadences.
+evidence collection cadences. The collection schedule is also the clock for an
+evidence package (FEAT-013): each collection is recorded against the period
+that schedule defined, so later periods do not erase earlier ones.
 
 **Current state (2026-06-17):** Lifecycle state machines (policy, control,
 evidence task) are implemented with validated transitions. A scheduler package

@@ -44,6 +44,12 @@ bead hx-c912ba38 and recorded under Out of Scope below. This spec describes what
 ships today; it was corrected on 2026-08-28 after an alignment review found it
 asserting API behavior the product does not have.
 
+The summary stored on an evidence package (FEAT-013) is not this pipeline's
+model call. GRCTool can assemble a source-attributed summary from tool output.
+When that summary needs a prose narrative, a human or external agent writes it
+from the assembled prompt. The package still keeps the collection timestamp and
+the schedule period whether or not a narrative is added.
+
 ## Problem Statement
 
 Even with automated tool data, converting raw infrastructure outputs into auditor-ready evidence narratives requires domain expertise and significant writing effort. Compliance engineers spend hours per evidence task translating Terraform configs, GitHub permission matrices, and workflow analyses into structured evidence that addresses specific control requirements. AI can automate this synthesis — but only if given rich, structured context about the task requirements, related controls, applicable policies, and available tool outputs. The evidence generation pipeline must be transparent (reasoning visible), traceable (sources cited), and reviewable (human approval before submission).

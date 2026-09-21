@@ -27,9 +27,10 @@ filesystem holds the authoritative record; external platforms hold copies.
 Requirements below are current-product requirements unless explicitly marked
 roadmap. Current product with named quality gaps:
 
-- Append-only native-ID allocation via reference ledgers (known gap: crash-safe
-  persistence — addressed by grctool-b97f9f55)
+- Append-only native-ID allocation via reference ledgers (atomic persistence)
 - Audit-period lifecycle state machine (known gap: operator-facing wiring)
+- Evidence packages that answer an auditor request list (FEAT-013, specified,
+  not yet shipped)
 
 The items that remain roadmap are:
 
@@ -93,6 +94,50 @@ GRCTool supports a plugin-based integration architecture for connecting to new c
 This enables organizations to adopt GRCTool regardless of their current GRC platform, and to migrate between platforms without losing compliance data or history.
 
 ---
+
+## Evidence Packages for an Audit
+
+An audit is supported by **evidence packages**, not by a separate report
+product and not by the raw task list a provider happened to ship.
+
+Auditors ask for lists of things. Evidence tasks prepopulated by Tugboat
+(or any other provider) are necessary input and routinely do not match that
+list. GRCTool's job is to close the gap quickly: map what already exists,
+augment what does not, collect from the systems that actually hold the
+evidence, summarize it, and show when it was collected relative to that
+evidence's own schedule.
+
+### Requirements
+
+1. **Auditor request list.** An operator can record, for an audit period, the
+   list of things the auditor asked for. The list is local. It is not a
+   provider payload.
+2. **Map.** Each request maps to zero or more evidence tasks already in the
+   master index, including tasks synced from Tugboat. The operator can see
+   which requests are covered, which are only partly covered, and which
+   existing tasks do not serve any request.
+3. **Augment.** Where the request is not covered, the operator can add or
+   adjust evidence tasks in the master index without waiting for the provider
+   to create them. New tasks get GRCTool-native IDs from the ledgers.
+   Augmentation does not push documents back to Tugboat.
+4. **Collect from upstream.** Covered tasks are collected from the systems
+   that hold the evidence (Terraform, GitHub, Google Workspace, and the other
+   FEAT-008 tools), not by re-typing a provider's task text.
+5. **Summarize.** Each collection produces a summary of what was gathered,
+   with the tool and source attribution. Narrative synthesis, when needed,
+   stays with a human or external agent (FEAT-009). GRCTool does not call a
+   model API to invent the summary.
+6. **Time against the schedule.** Every collection is recorded with the time
+   it ran and the schedule period it satisfies — the task's collection
+   interval and the scheduled window (FEAT-003). A package shows coverage
+   over those periods, not one undated dump.
+
+### Explicitly not this requirement
+
+- A separate "audit report" artifact that replaces the evidence package.
+- Treating the Tugboat task list as the auditor's ask.
+- Bidirectional document push to Tugboat.
+- First-party LLM API synthesis.
 
 ## Core Problem Statement
 
@@ -301,6 +346,11 @@ provider plugin architecture, and Tugboat as one read-only document provider
 | FEAT-010 | Evidence Submission & Lifecycle Management | P0 | Implemented |
 | FEAT-011 | Evidence Retrieval & Archive | P1 | Implemented (gaps recorded in spec) |
 | FEAT-012 | System-of-Record Operations | P0 | Implemented (gaps recorded in spec) |
+
+### Specified, not yet shipped
+| Feature | Name | Priority | Status |
+|---------|------|----------|--------|
+| FEAT-013 | Auditor Request Mapping and Evidence Packages | P0 | Specified |
 
 FEAT-011 and FEAT-012 were backfilled on 2026-08-27 from AR-2026-08-27-repo flag
 F3, which found the commands live and functional but unspecified. Both specs

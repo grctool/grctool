@@ -25,7 +25,7 @@ backfill: true
 
 ## Overview
 
-GRCTool synchronizes compliance data — policies, controls, and evidence tasks — from Tugboat Logic into the local master index. Tugboat is one registered DataProvider (`SupportsWrite: false` for documents); it is not the system of record. Evidence generation, analysis, and submission read the local index, which may also hold artifacts from AccountableHQ, Google Drive, or GRCTool-native entities. Data is stored as human-readable JSON files with a deterministic naming convention, cached for performance, and designed for version control via git.
+GRCTool synchronizes compliance data — policies, controls, and evidence tasks — from Tugboat Logic into the local master index. Tugboat is one registered DataProvider (`SupportsWrite: false` for documents); it is not the system of record. Synced evidence tasks are a starting corpus for an audit. They are not the auditor's request list; mapping that list onto tasks and augmenting the gaps is FEAT-013. Evidence generation, analysis, and submission read the local index, which may also hold artifacts from AccountableHQ, Google Drive, or GRCTool-native entities. Data is stored as human-readable JSON files with a deterministic naming convention, cached for performance, and designed for version control via git.
 
 ## Problem Statement
 

@@ -25,7 +25,7 @@ backfill: true
 
 ## Overview
 
-GRCTool provides a registry of 30 specialized evidence collection tools that extract compliance-relevant data from infrastructure systems. Each tool encodes domain knowledge about a specific data source (Terraform, GitHub, Google Workspace) or compliance analysis task (relationship mapping, summary generation, prompt assembly). Tools are invocable individually via the CLI or orchestrated by the AI evidence generation pipeline.
+GRCTool provides a registry of 30 specialized evidence collection tools that extract compliance-relevant data from infrastructure systems. Each tool encodes domain knowledge about a specific data source (Terraform, GitHub, Google Workspace) or compliance analysis task (relationship mapping, summary generation, prompt assembly). Tools are how an evidence package gathers evidence from upstream sources (FEAT-013): they do not define what the auditor asked for. Tools are invocable individually via the CLI or orchestrated by the evidence generation pipeline.
 
 ## Problem Statement
 

@@ -16,7 +16,7 @@ Eliminate the manual toil of compliance evidence collection by providing securit
 
 ## Vision Statement
 
-GRCTool is the **system of record** for an organization's GRC data — a compliance engineer's command line that owns policies, controls, and evidence locally, understands your infrastructure (Terraform, GitHub, Google Workspace), knows your compliance framework (SOC 2, ISO 27001), and assembles AI-ready evidence with source attribution for a human or external agent to synthesize. Compliance platforms are providers that GRCTool syncs bidirectionally, not the authority it mirrors. First-party model-API synthesis is not current product.
+GRCTool is the **system of record** for an organization's GRC data — a compliance engineer's command line that owns policies, controls, and evidence locally, understands your infrastructure (Terraform, GitHub, Google Workspace), and knows your compliance framework (SOC 2, ISO 27001). What an auditor receives is an **evidence package**: collected, summarized evidence that answers the list of things they asked for, stamped to the collection schedule of each piece of evidence. Provider-prepopulated evidence tasks (today, from Tugboat) are a starting corpus, not that list. GRCTool maps those tasks onto the auditor's asks, augments the local task set where the ask is not covered, gathers evidence from upstream sources, and summarizes it. Narrative synthesis stays with a human or external agent. Compliance platforms are providers GRCTool syncs with, not the authority it mirrors. First-party model-API synthesis is not current product.
 
 ## Current Product Boundary
 
@@ -32,11 +32,15 @@ against them.
 Current product, with named quality gaps rather than roadmap status:
 
 - **Append-only native-ID allocation** via reference ledgers (`POL-NNNN`,
-  `ET-NNNN`, control references). The remaining gap is crash-safe persistence:
-  ledger `save()` must not truncate the live file in place.
+  `ET-NNNN`, control references). Ledger persistence is atomic.
 - **Audit-period lifecycle state machine** (FEAT-003). The remaining gap is
   operator-facing wiring of that machine through the lifecycle/schedule
   surfaces.
+- **Evidence packages for an audit** (FEAT-013, specified, not yet shipped).
+  An evidence package answers an auditor's request list. Tasks prepopulated
+  by a provider are mapped onto that list and augmented locally where they
+  do not cover the ask. Collection runs against upstream sources. Each run
+  is summarized and recorded against that evidence's collection schedule.
 
 What this boundary does **not** yet include, and which remains roadmap:
 
@@ -109,9 +113,12 @@ GRCTool is the canonical registry for all compliance artifacts:
   through an active provider registry (Tugboat document sync is read-only)
 - Universal document provider framework with standardized adapter interfaces
 - Append-only native-ID allocation via reference ledgers
-  *(known gap: crash-safe ledger persistence)*
 - Audit lifecycle scheduling, including the audit-period state machine
   *(known gap: operator-facing wiring of the period machine)*
+- Evidence packages that answer an auditor's request list: map provider
+  tasks, augment gaps, collect from upstream sources, summarize, and record
+  collection time against each task's schedule *(specified in FEAT-013;
+  not yet shipped)*
 
 ### Phase 3: Compliance Platform (Future — v3.x)
 GRCTool evolves into a full compliance orchestration platform:
