@@ -434,13 +434,6 @@ func TestGDrive_ControlRoundTrip_PushThenList(t *testing.T) {
 	sheetID := original.ExternalIDs["gdrive"]
 	require.NotEmpty(t, sheetID)
 
-	// Register the sheet as a file so ListControls can find it
-	client.files = append(client.files, DriveFile{
-		ID:       sheetID,
-		Name:     "Control Matrix",
-		MimeType: "application/vnd.google-apps.spreadsheet",
-	})
-
 	// Read back via ListControls
 	controls, count, err := p.ListControls(context.Background(), interfaces.ListOptions{})
 	require.NoError(t, err)
@@ -487,13 +480,6 @@ func TestGDrive_EvidenceTaskRoundTrip_PushThenList(t *testing.T) {
 	require.NoError(t, p.PushEvidenceTask(context.Background(), original))
 	sheetID := original.ExternalIDs["gdrive"]
 	require.NotEmpty(t, sheetID)
-
-	// Register the sheet so ListEvidenceTasks can find it
-	client.files = append(client.files, DriveFile{
-		ID:       sheetID,
-		Name:     "Evidence Tasks",
-		MimeType: "application/vnd.google-apps.spreadsheet",
-	})
 
 	// Read back
 	tasks, count, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
@@ -619,9 +605,7 @@ func TestGDrive_PushEvidenceTask_FilteredByScope(t *testing.T) {
 func TestGDriveSyncProvider_PushControl_UpdateError(t *testing.T) {
 	t.Parallel()
 	client := newStubDriveClient()
-	client.sheets["existing-sheet"] = &SheetData{Title: "Control Matrix"}
-	// Make UpdateSheetData fail by removing the sheet after setup
-	// Use a custom stub that always errors
+	client.sheets["existing-sheet"] = &SheetData{Title: "Control Matrix", Headers: controlMatrixHeaders}
 	errClient := &errorUpdateStubClient{stubDriveClient: client}
 	p := NewGDriveSyncProvider(errClient, "root", testhelpers.NewStubLogger())
 
@@ -638,6 +622,7 @@ func TestGDriveSyncProvider_PushControl_UpdateError(t *testing.T) {
 func TestGDriveSyncProvider_PushEvidenceTask_UpdateError(t *testing.T) {
 	t.Parallel()
 	client := newStubDriveClient()
+	client.sheets["existing-sheet"] = &SheetData{Title: "Evidence Tasks", Headers: evidenceTaskHeaders}
 	errClient := &errorUpdateStubClient{stubDriveClient: client}
 	p := NewGDriveSyncProvider(errClient, "root", testhelpers.NewStubLogger())
 

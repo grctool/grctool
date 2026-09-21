@@ -229,6 +229,8 @@ func (s *stubDriveClient) CreateSheet(ctx context.Context, folderID, title strin
 	id := fmt.Sprintf("new-sheet-%d", len(s.created)+1)
 	s.created = append(s.created, id)
 	s.sheets[id] = data
+	s.files = append(s.files, DriveFile{ID: id, Name: title, MimeType: mimeSpreadsheet})
+	s.addFile(folderID, DriveFile{ID: id, Name: title, MimeType: mimeSpreadsheet})
 	return id, nil
 }
 
@@ -369,6 +371,53 @@ func TestGDriveSyncProvider_DetectChanges(t *testing.T) {
 	assert.Len(t, changes.Changes, 1) // only doc-1 is after `since`
 	assert.Equal(t, "doc-1", changes.Changes[0].EntityID)
 	assert.NotEmpty(t, changes.Changes[0].Hash, "DetectChanges must populate Hash so later edits are not classified in_sync")
+}
+
+func TestGDriveSyncProvider_DetectChanges_ClassifiesEvidenceTaskSheetByTitle(t *testing.T) {
+	t.Parallel()
+	client := newStubDriveClient()
+	now := time.Now()
+	client.files = []DriveFile{
+		{ID: "sheet-et", Name: "Evidence Tasks", MimeType: "application/vnd.google-apps.spreadsheet", Modified: now},
+		{ID: "sheet-cm", Name: "Control Matrix", MimeType: "application/vnd.google-apps.spreadsheet", Modified: now},
+	}
+	p := NewGDriveSyncProvider(client, "root", testhelpers.NewStubLogger())
+	changes, err := p.DetectChanges(context.Background(), now.Add(-time.Hour))
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, c := range changes.Changes {
+		got[c.EntityID] = c.EntityType
+	}
+	assert.Equal(t, "evidence_task", got["sheet-et"])
+	assert.Equal(t, "control", got["sheet-cm"])
+}
+
+func TestGDriveSyncProvider_ProviderAuditEntries(t *testing.T) {
+	t.Parallel()
+	p := NewGDriveSyncProvider(newStubDriveClient(), "root", testhelpers.NewStubLogger())
+	require.NoError(t, p.PushPolicy(context.Background(), &domain.Policy{ID: "POL-1", Name: "Access", Content: "body"}))
+	entries := p.ProviderAuditEntries()
+	require.NotEmpty(t, entries)
+	assert.Equal(t, "gdrive", entries[0].Provider)
+	assert.Equal(t, "policy", entries[0].EntityType)
+	assert.Equal(t, "POL-1", entries[0].EntityID)
+}
+
+func TestGDriveSyncProvider_PushControl_DoesNotWipeMatrix(t *testing.T) {
+	t.Parallel()
+	client := newStubDriveClient()
+	p := NewGDriveSyncProvider(client, "root", testhelpers.NewStubLogger())
+
+	first := &domain.Control{ID: "CC-1", ReferenceID: "CC-1", Name: "First"}
+	second := &domain.Control{ID: "CC-2", ReferenceID: "CC-2", Name: "Second"}
+	require.NoError(t, p.PushControl(context.Background(), first))
+	require.NoError(t, p.PushControl(context.Background(), second))
+
+	require.Len(t, client.created, 1, "both controls must share one Control Matrix sheet")
+	sheet := client.sheets[first.ExternalIDs["gdrive"]]
+	require.NotNil(t, sheet)
+	assert.Len(t, sheet.Rows, 2)
+	assert.Equal(t, second.ExternalIDs["gdrive"], first.ExternalIDs["gdrive"])
 }
 
 // ListControls is fully implemented (see TestGDrive_ListControls_* for the

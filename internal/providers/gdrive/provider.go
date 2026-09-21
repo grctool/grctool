@@ -12,14 +12,20 @@ import (
 	"fmt"
 	"time"
 
+	"strings"
+
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/gdocs"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
+	grcsync "github.com/grctool/grctool/internal/sync"
 )
 
-// Compile-time interface assertion.
-var _ interfaces.SyncProvider = (*GDriveSyncProvider)(nil)
+// Compile-time interface assertions.
+var (
+	_ interfaces.SyncProvider     = (*GDriveSyncProvider)(nil)
+	_ grcsync.ProviderAuditSource = (*GDriveSyncProvider)(nil)
+)
 
 // GDriveSyncProvider implements interfaces.SyncProvider for Google Drive.
 type GDriveSyncProvider struct {
@@ -383,34 +389,29 @@ func (p *GDriveSyncProvider) PushControl(ctx context.Context, control *domain.Co
 		return nil
 	}
 
-	builder := &ControlMatrixBuilder{}
-	sheet := builder.BuildControlMatrix([]domain.Control{*control})
-
-	gdID := ""
-	if control.ExternalIDs != nil {
-		gdID = control.ExternalIDs["gdrive"]
-	}
-
-	if gdID != "" {
-		if err := p.driveClient.UpdateSheetData(ctx, gdID, sheet); err != nil {
-			p.recordAudit("control", control.ID, gdID, "exported", "error", "", err.Error())
-			return fmt.Errorf("update control sheet %s: %w", gdID, err)
-		}
-		p.recordAudit("control", control.ID, gdID, "exported", "", "", "")
-		return nil
-	}
-
-	newID, err := p.driveClient.CreateSheet(ctx, p.rootFolderID, "Control Matrix", sheet)
+	sheetID, err := p.resolveSheetID(ctx, control.ExternalIDs, "Control Matrix")
 	if err != nil {
 		p.recordAudit("control", control.ID, "", "exported", "error", "", err.Error())
-		return fmt.Errorf("create control sheet: %w", err)
+		return err
 	}
-	if control.ExternalIDs == nil {
-		control.ExternalIDs = make(map[string]string)
+
+	builder := &ControlMatrixBuilder{}
+	var existing []domain.Control
+	if sheetID != "" {
+		data, getErr := p.driveClient.GetSheetData(ctx, sheetID)
+		if getErr != nil {
+			p.recordAudit("control", control.ID, sheetID, "exported", "error", "", getErr.Error())
+			return fmt.Errorf("read control sheet %s: %w", sheetID, getErr)
+		}
+		parsed, parseErr := builder.ParseControlMatrix(data)
+		if parseErr != nil {
+			p.recordAudit("control", control.ID, sheetID, "exported", "error", "", parseErr.Error())
+			return fmt.Errorf("parse control sheet %s: %w", sheetID, parseErr)
+		}
+		existing = parsed
 	}
-	control.ExternalIDs["gdrive"] = newID
-	p.recordAudit("control", control.ID, newID, "exported", "", "", "")
-	return nil
+	sheet := builder.BuildControlMatrix(upsertControl(existing, *control))
+	return p.writeSheet(ctx, "control", control.ID, &control.ExternalIDs, "Control Matrix", sheetID, sheet)
 }
 
 func (p *GDriveSyncProvider) PushEvidenceTask(ctx context.Context, task *domain.EvidenceTask) error {
@@ -419,34 +420,29 @@ func (p *GDriveSyncProvider) PushEvidenceTask(ctx context.Context, task *domain.
 		return nil
 	}
 
-	builder := &ControlMatrixBuilder{}
-	sheet := builder.BuildEvidenceTaskSheet([]domain.EvidenceTask{*task})
-
-	gdID := ""
-	if task.ExternalIDs != nil {
-		gdID = task.ExternalIDs["gdrive"]
-	}
-
-	if gdID != "" {
-		if err := p.driveClient.UpdateSheetData(ctx, gdID, sheet); err != nil {
-			p.recordAudit("evidence_task", task.ID, gdID, "exported", "error", "", err.Error())
-			return fmt.Errorf("update evidence task sheet %s: %w", gdID, err)
-		}
-		p.recordAudit("evidence_task", task.ID, gdID, "exported", "", "", "")
-		return nil
-	}
-
-	newID, err := p.driveClient.CreateSheet(ctx, p.rootFolderID, "Evidence Tasks", sheet)
+	sheetID, err := p.resolveSheetID(ctx, task.ExternalIDs, "Evidence Tasks")
 	if err != nil {
 		p.recordAudit("evidence_task", task.ID, "", "exported", "error", "", err.Error())
-		return fmt.Errorf("create evidence task sheet: %w", err)
+		return err
 	}
-	if task.ExternalIDs == nil {
-		task.ExternalIDs = make(map[string]string)
+
+	builder := &ControlMatrixBuilder{}
+	var existing []domain.EvidenceTask
+	if sheetID != "" {
+		data, getErr := p.driveClient.GetSheetData(ctx, sheetID)
+		if getErr != nil {
+			p.recordAudit("evidence_task", task.ID, sheetID, "exported", "error", "", getErr.Error())
+			return fmt.Errorf("read evidence task sheet %s: %w", sheetID, getErr)
+		}
+		parsed, parseErr := builder.ParseEvidenceTaskSheet(data)
+		if parseErr != nil {
+			p.recordAudit("evidence_task", task.ID, sheetID, "exported", "error", "", parseErr.Error())
+			return fmt.Errorf("parse evidence task sheet %s: %w", sheetID, parseErr)
+		}
+		existing = parsed
 	}
-	task.ExternalIDs["gdrive"] = newID
-	p.recordAudit("evidence_task", task.ID, newID, "exported", "", "", "")
-	return nil
+	sheet := builder.BuildEvidenceTaskSheet(upsertEvidenceTask(existing, *task))
+	return p.writeSheet(ctx, "evidence_task", task.ID, &task.ExternalIDs, "Evidence Tasks", sheetID, sheet)
 }
 
 func (p *GDriveSyncProvider) DeletePolicy(ctx context.Context, id string) error {
@@ -515,7 +511,7 @@ func (p *GDriveSyncProvider) DetectChanges(ctx context.Context, since time.Time)
 	var changes []interfaces.ChangeEntry
 	for _, f := range files {
 		if f.Modified.After(since) {
-			entityType := entityTypeFromMIME(f.MimeType)
+			entityType := entityTypeFromFile(f)
 			// Honor the configured sync scope on the inbound side too: an
 			// entity type that is switched off is not pulled back from Drive.
 			// Filtering here is by entity type only — per-entity include and
@@ -554,6 +550,27 @@ func (p *GDriveSyncProvider) AuditLog() []SyncAuditEntry {
 // ClearAuditLog resets the audit log for the next sync cycle.
 func (p *GDriveSyncProvider) ClearAuditLog() {
 	p.auditLog = nil
+}
+
+// ProviderAuditEntries exposes this cycle's audit entries in the
+// provider-neutral shape the sync orchestrator persists.
+func (p *GDriveSyncProvider) ProviderAuditEntries() []grcsync.ProviderAuditEntry {
+	entries := make([]grcsync.ProviderAuditEntry, 0, len(p.auditLog))
+	for _, e := range p.auditLog {
+		entries = append(entries, grcsync.ProviderAuditEntry{
+			Timestamp:  e.Timestamp,
+			Provider:   e.Provider,
+			Direction:  e.Direction,
+			EntityType: e.EntityType,
+			EntityID:   e.EntityID,
+			ExternalID: e.ExternalID,
+			Action:     e.Action,
+			Resolution: e.Resolution,
+			Winner:     e.Winner,
+			Error:      e.Error,
+		})
+	}
+	return entries
 }
 
 func (p *GDriveSyncProvider) recordAudit(entityType, entityID, externalID, action, resolution, winner, errMsg string) {
@@ -597,8 +614,10 @@ func (p *GDriveSyncProvider) entityTypeInScope(entityType string) bool {
 	switch entityType {
 	case "policy":
 		return p.scope.Policies.Enabled
-	case "control", "evidence_task":
-		return p.scope.Controls.Enabled || p.scope.EvidenceTasks.Enabled
+	case "control":
+		return p.scope.Controls.Enabled
+	case "evidence_task":
+		return p.scope.EvidenceTasks.Enabled
 	default:
 		return true
 	}
@@ -612,15 +631,92 @@ func driveChangeHash(f DriveFile) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func entityTypeFromMIME(mimeType string) string {
-	switch mimeType {
+func entityTypeFromFile(f DriveFile) string {
+	switch f.MimeType {
 	case "application/vnd.google-apps.document":
 		return "policy"
 	case "application/vnd.google-apps.spreadsheet":
-		return "control" // Sheets can be controls or evidence tasks; default to control
+		if strings.EqualFold(strings.TrimSpace(f.Name), "Evidence Tasks") {
+			return "evidence_task"
+		}
+		return "control"
 	default:
 		return "unknown"
 	}
+}
+
+func (p *GDriveSyncProvider) resolveSheetID(ctx context.Context, externalIDs map[string]string, title string) (string, error) {
+	if externalIDs != nil {
+		if id := externalIDs["gdrive"]; id != "" {
+			return id, nil
+		}
+	}
+	files, err := p.driveClient.ListFiles(ctx, p.rootFolderID, "application/vnd.google-apps.spreadsheet")
+	if err != nil {
+		return "", fmt.Errorf("list sheets for %q: %w", title, err)
+	}
+	for _, f := range files {
+		if strings.EqualFold(strings.TrimSpace(f.Name), title) {
+			return f.ID, nil
+		}
+	}
+	return "", nil
+}
+
+func (p *GDriveSyncProvider) writeSheet(ctx context.Context, entityType, entityID string, externalIDs *map[string]string, title, sheetID string, sheet *SheetData) error {
+	if sheetID != "" {
+		if err := p.driveClient.UpdateSheetData(ctx, sheetID, sheet); err != nil {
+			p.recordAudit(entityType, entityID, sheetID, "exported", "error", "", err.Error())
+			return fmt.Errorf("update %s sheet %s: %w", entityType, sheetID, err)
+		}
+		if *externalIDs == nil {
+			*externalIDs = make(map[string]string)
+		}
+		(*externalIDs)["gdrive"] = sheetID
+		p.recordAudit(entityType, entityID, sheetID, "exported", "", "", "")
+		return nil
+	}
+	newID, err := p.driveClient.CreateSheet(ctx, p.rootFolderID, title, sheet)
+	if err != nil {
+		p.recordAudit(entityType, entityID, "", "exported", "error", "", err.Error())
+		return fmt.Errorf("create %s sheet: %w", entityType, err)
+	}
+	if *externalIDs == nil {
+		*externalIDs = make(map[string]string)
+	}
+	(*externalIDs)["gdrive"] = newID
+	p.recordAudit(entityType, entityID, newID, "exported", "", "", "")
+	return nil
+}
+
+func upsertControl(existing []domain.Control, incoming domain.Control) []domain.Control {
+	for i, c := range existing {
+		if sameSheetRow(c.ID, incoming.ID, c.ReferenceID, incoming.ReferenceID) {
+			existing[i] = incoming
+			return existing
+		}
+	}
+	return append(existing, incoming)
+}
+
+func upsertEvidenceTask(existing []domain.EvidenceTask, incoming domain.EvidenceTask) []domain.EvidenceTask {
+	for i, t := range existing {
+		if sameSheetRow(t.ID, incoming.ID, t.ReferenceID, incoming.ReferenceID) {
+			existing[i] = incoming
+			return existing
+		}
+	}
+	return append(existing, incoming)
+}
+
+func sameSheetRow(idA, idB, refA, refB string) bool {
+	if refA != "" && refA == refB {
+		return true
+	}
+	if idA != "" && idA == idB {
+		return true
+	}
+	return false
 }
 
 // setContentHash computes and stores the SHA-256 content hash on a domain policy.
