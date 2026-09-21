@@ -4,10 +4,10 @@ phase: "01-frame"
 category: "features"
 tags: ["evidence", "ai", "claude", "generation", "prompt-as-data", "backfill"]
 related: ["FEAT-008", "FEAT-010", "FEAT-007", "prd"]
-status: "Implemented"
+status: "Partially Implemented"
 priority: "P0"
 created: 2026-04-01
-updated: 2026-04-01
+updated: 2026-09-21
 backfill: true
 ---
 
@@ -17,7 +17,7 @@ backfill: true
 
 | Field | Value |
 |-------|-------|
-| Status | Implemented |
+| Status | Partially Implemented — prompt assembly ships; automated API synthesis does not |
 | Priority | P0 |
 | Implementation | `internal/evidence/`, `internal/services/evidence.go`, `internal/services/evidence/`, `cmd/evidence.go` |
 
@@ -25,7 +25,24 @@ backfill: true
 
 ## Overview
 
-GRCTool uses Claude AI to generate compliance evidence from tool outputs, synced compliance data, and organizational context. The generation pipeline follows a multi-phase approach: context assembly from synced data, data collection from infrastructure tools, prompt assembly using a "prompt-as-data" pattern, AI-powered evidence synthesis, and quality validation. Generated evidence includes reasoning and source attribution for auditability.
+GRCTool assembles rich, structured prompts for compliance evidence generation from
+tool outputs, synced compliance data, and organizational context. The pipeline
+follows a multi-phase approach: context assembly from synced data, data collection
+from infrastructure tools, and prompt assembly using a "prompt-as-data" pattern,
+followed by quality validation of the resulting evidence. Generated evidence
+includes reasoning and source attribution for auditability.
+
+**Synthesis is performed by an external agent, not by GRCTool.** The tool writes
+an assembled prompt, instructions, a template, and the collected tool data to
+disk; a human or an AI coding agent (such as Claude Code) reads those and writes
+the evidence back. GRCTool makes no LLM API calls: there is no Anthropic SDK in
+`go.mod`, no `evidence.claude` configuration struct, and no request to any model
+endpoint anywhere in the codebase.
+
+Whether to add first-party API synthesis is an open product decision, tracked as
+bead hx-c912ba38 and recorded under Out of Scope below. This spec describes what
+ships today; it was corrected on 2026-08-28 after an alignment review found it
+asserting API behavior the product does not have.
 
 ## Problem Statement
 
@@ -43,7 +60,7 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 - FR-004: Context includes: task description, guidance, related controls, related policies, template variables
 - FR-005: Optional tool data collection (`--with-tool-data`) executing relevant tools for the task
 - FR-006: Prompt-as-data pattern — tools produce structured JSON; prompt assembler creates AI input
-- FR-007: Claude AI model configurable (model, max_tokens, temperature) via `.grctool.yaml`
+- FR-007: *(not implemented)* Claude AI model configurable (model, max_tokens, temperature) via `.grctool.yaml` — requires first-party API synthesis; see hx-c912ba38
 - FR-008: Multiple output formats: CSV (tabular evidence), Markdown (narrative evidence)
 - FR-009: Evidence includes reasoning and source attribution sections
 - FR-010: Window-based evidence management (e.g., "2026-Q1") for rolling collection
@@ -54,7 +71,7 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 - **Performance**: Single evidence generation completes within 60 seconds (AI response time dependent)
 - **Quality**: ≥80% of generated evidence accepted after single human review
-- **Security**: Claude API key stored via environment variable (`${CLAUDE_API_KEY}`); never logged or included in output
+- **Security**: *(not applicable while synthesis is external)* GRCTool holds no model API key. Should first-party synthesis be added, the key must come from an environment variable and never be logged — the logging layer's credential redaction (`internal/logger/redact.go`) already covers `sk-ant-` shaped tokens
 - **Reliability**: Tool failures during data collection do not block evidence generation; partial data produces partial evidence with warnings
 - **Auditability**: All generated evidence includes reasoning chain and source references
 
@@ -123,18 +140,25 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 **Acceptance Criteria:**
 
-- [x] Model configurable via `evidence.claude.model` (default: claude-3-5-sonnet-20241022)
-- [x] Max tokens configurable via `evidence.claude.max_tokens` (default: 8192)
-- [x] Temperature configurable via `evidence.claude.temperature` (default: 0.1)
-- [x] API key via `evidence.claude.api_key` supporting `${CLAUDE_API_KEY}` substitution
+> These criteria describe first-party API synthesis, which does not ship. There is
+> no `evidence.claude` configuration struct in `internal/config`. Blocked on the
+> product decision in hx-c912ba38.
+
+- [ ] Model configurable via `evidence.claude.model`
+- [ ] Max tokens configurable via `evidence.claude.max_tokens`
+- [ ] Temperature configurable via `evidence.claude.temperature`
+- [ ] API key via `evidence.claude.api_key` supporting `${CLAUDE_API_KEY}` substitution
 - [x] Max tool calls configurable via `evidence.generation.max_tool_calls` (default: 50)
 
 ---
 
 ## Edge Cases and Error Handling
 
-- Claude API unavailable: Fail with clear error; do not produce partial evidence
-- API key missing or invalid: Fail before prompt assembly with configuration guidance
+- *(These two apply only if first-party API synthesis is added; see hx-c912ba38.)*
+  Claude API unavailable: Fail with clear error; do not produce partial evidence.
+  API key missing or invalid: Fail before prompt assembly with configuration guidance
+- Assembled prompt written but never consumed: the evidence file simply does not
+  appear; `grctool evidence evaluate` reports the task as having no evidence
 - Evidence task has no related controls or policies: Generate evidence from task description and guidance alone; warn about missing context
 - Tool data collection partially fails: Include available tool outputs; note missing sources in evidence
 - Generated evidence exceeds format limits: Truncation with "continued in next section" markers
@@ -169,7 +193,8 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 - Evidence version control beyond git (no built-in versioning system)
 - Real-time evidence generation triggered by infrastructure changes
 - Collaborative evidence editing or co-authoring
-- Evidence generation without AI (fully manual evidence is out of scope for this feature)
+- First-party LLM API synthesis (open product decision hx-c912ba38; GRCTool currently assembles prompts only)
+- Evidence generation without assembled context (fully manual evidence with no prompt package)
 
 ---
 

@@ -4,7 +4,7 @@ phase: "cross-phase"
 category: "governance"
 tags: ["traceability", "helix", "specs", "alignment"]
 created: 2026-04-02
-updated: 2026-04-02
+updated: 2026-08-27
 ---
 
 # Cross-Phase Traceability
@@ -56,21 +56,24 @@ documented decision domain.
 
 | Feature | Status | Governing ADR(s) | Solution Design | Notes |
 |---------|--------|------------------|-----------------|-------|
-| FEAT-001 AccountableHQ Bidirectional Policy Sync | In Progress (built, not yet wired at runtime) | ADR-010 | SD-001 | Depends on FEAT-004 provider framework; provider built but not yet wired at runtime — no live API integration yet. |
-| FEAT-002 Google Drive Bidirectional Sync | In Progress (built, not yet wired at runtime) | ADR-010, ADR-006 | SD-002 | Depends on FEAT-004; GDrive provider built but not yet wired at runtime; existing read-only `google_workspace.go` unaffected. |
-| FEAT-003 Document & Audit Lifecycle Scheduler | In Progress (persistence + schedule execution done; audit-period state machine pending) | ADR-010 | SD-003 | Persistent state and schedule execution implemented; the audit-period state machine remains pending. |
-| FEAT-004 Universal Document Provider Framework | In Progress (~31/33; append-only ID + runtime registration pending) | ADR-010, ADR-006, ADR-011 | SD-004 | Foundation for FEAT-001/002; ~31 of 33 acceptance criteria met — append-only ID handling and runtime provider registration pending (see AR-2026-04-01-repo). |
+| FEAT-001 AccountableHQ Bidirectional Policy Sync | In Progress (activated) | ADR-010 | SD-001 | Provider registered via `internal/providers/builtin` and activated by config; remaining scope is non-policy entity coverage and sync audit-log CLI. |
+| FEAT-002 Google Drive Bidirectional Sync | In Progress (activated) | ADR-010, ADR-006 | SD-002 | Provider registered via `internal/providers/builtin` with a live Drive/Docs/Sheets client; existing read-only `google_workspace.go` unaffected. |
+| FEAT-003 Document & Audit Lifecycle Scheduler | In Progress (audit-period SM in tree; operator wiring remaining) | ADR-010 | SD-003 | Persistent state, schedule execution, and the audit-period state machine (`internal/lifecycle/audit_period.go`) exist. Remaining: operator-facing wiring. |
+| FEAT-004 Universal Document Provider Framework | In Progress (ledgers shipped; ingest-path coverage remaining) | ADR-010, ADR-006, ADR-011 | SD-004 | Foundation for FEAT-001/002. Runtime provider registration shipped in `internal/providers/builtin`. Append-only ledgers ship for policies, controls, and evidence tasks (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). |
 | FEAT-005 CLI Framework & Configuration | Implemented (P0) | ADR-002, ADR-001 *(implied)* | — | Backfilled. Implemented in `cmd/`, `internal/config/`. |
 | FEAT-006 Browser-Based Authentication | Implemented (P0) | ADR-003 *(implied)* | — | Backfilled. Implemented in `internal/auth/`, `cmd/auth.go`. |
 | FEAT-007 Tugboat Data Synchronization | Implemented (P0) | ADR-004, ADR-006 *(implied)* | — | Backfilled. Implemented in `internal/services/sync.go`, `internal/tugboat/`, `internal/storage/`. |
 | FEAT-008 Evidence Collection Tool Framework | Implemented (P0) | ADR-006 *(implied)* | — | Backfilled. Tool registry in `internal/tools/`, `cmd/tool*.go`. |
-| FEAT-009 AI-Powered Evidence Generation | Implemented (P0) | ADR-009 *(implied)* | — | Backfilled. Implemented in `internal/evidence/`, `internal/services/evidence/`. |
+| FEAT-009 AI-Powered Evidence Generation | Partially Implemented (P0) | ADR-009 *(implied)* | — | Backfilled. Prompt assembly ships in `internal/evidence/`, `internal/services/evidence/`; synthesis is performed by an external agent. First-party API synthesis is an open product decision (bead hx-c912ba38) — spec corrected 2026-08-28. |
 | FEAT-010 Evidence Submission & Lifecycle | Implemented (P0) | ADR-009, ADR-004 *(implied)* | — | Backfilled. Implemented in `internal/services/submission/`, `internal/tugboat/`. |
+| FEAT-011 Evidence Retrieval & Archive | Implemented (P1; gaps recorded in spec) | ADR-010, ADR-004, ADR-006 *(implied)*, ADR-002 *(implied)* | — | Backfilled 2026-08-27 from AR-2026-08-27-repo F3 (bead hx-cf6e30c6). Implemented in `cmd/evidence_download.go`, `internal/tugboat/submissions.go`, `internal/naming/evidence_paths.go`. Tugboat-scoped as shipped; provider-neutral retrieval through `interfaces.EvidenceSubmitter` is US-117, unimplemented. |
+| FEAT-012 System-of-Record Operations | Implemented (P0; gaps recorded in spec) | ADR-010, ADR-011, ADR-006 *(implied)*, ADR-002 *(implied)* | SD-004 | Backfilled 2026-08-27 from AR-2026-08-27-repo F3 (bead hx-88741cf6). Operator surface of SD-004 / FEAT-004 CD-1..CD-4: `cmd/index.go`, `cmd/provider.go`, `cmd/sync_status.go`, `cmd/validate_data.go`. Realizes FEAT-004 US-005/US-006/US-007 at the CLI. `validate-data` re-framed provider-neutral (bead hx-c4c74c89). |
 
 Solution designs exist only for the four in-flight system-of-record features
-(FEAT-001 through FEAT-004). The backfilled features (FEAT-005 through FEAT-010)
+(FEAT-001 through FEAT-004). The backfilled features (FEAT-005 through FEAT-012)
 document already-shipped behavior and trace directly to ADRs without an
-intermediate solution design.
+intermediate solution design of their own — FEAT-012 is the exception, being the
+operator surface of SD-004 rather than a design in its own right.
 
 ## Live Gap & Alignment Analysis
 
@@ -80,6 +83,7 @@ acceptance-criteria status, and corrective actions — is recorded in:
 `docs/helix/06-iterate/alignment-reviews/`
 
 Current reviews: `AR-2026-03-18-post-implementation.md`,
-`AR-2026-03-18-repo.md`, `AR-2026-04-01-repo.md`. The matrix above is a static
+`AR-2026-03-18-repo.md`, `AR-2026-04-01-repo.md`, `AR-2026-06-17-repo.md`,
+`AR-2026-08-27-repo.md`. The matrix above is a static
 index; the alignment reviews are the authoritative record of current
 spec-to-implementation alignment.

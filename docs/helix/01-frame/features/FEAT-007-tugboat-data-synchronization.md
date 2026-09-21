@@ -25,7 +25,7 @@ backfill: true
 
 ## Overview
 
-GRCTool synchronizes compliance data — policies, controls, and evidence tasks — from Tugboat Logic's REST API into a local filesystem-based data store. Sync provides the foundational data layer that all evidence generation, analysis, and submission operations depend on. Data is stored as human-readable JSON files with a deterministic naming convention, cached for performance, and designed for version control via git.
+GRCTool synchronizes compliance data — policies, controls, and evidence tasks — from Tugboat Logic into the local master index. Tugboat is one registered DataProvider (`SupportsWrite: false` for documents); it is not the system of record. Evidence generation, analysis, and submission read the local index, which may also hold artifacts from AccountableHQ, Google Drive, or GRCTool-native entities. Data is stored as human-readable JSON files with a deterministic naming convention, cached for performance, and designed for version control via git.
 
 ## Problem Statement
 

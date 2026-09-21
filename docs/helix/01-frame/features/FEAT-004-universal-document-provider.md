@@ -31,11 +31,15 @@ gaps are now closed: ContentHash computation is implemented
 list` exists (`cmd/index.go`); `grctool provider status` exists
 (`cmd/provider.go`), backed by `ProviderInfo` / `ListProviderInfo` in the
 registry; `grctool sync status` exists; and the registry-driven sync
-orchestrator exists (`internal/sync/orchestrator.go`). The only material
-remaining gaps are: (a) append-only native-ID enforcement — no guard prevents
-ID reassignment; and (b) runtime provider factory registration — the registry
-is built but no `RegisterFactory` caller wires providers in at startup. See the
-alignment review (AR-2026-04-01-repo) for the full acceptance matrix.
+orchestrator exists (`internal/sync/orchestrator.go`). Runtime provider factory registration
+now ships in `internal/providers/builtin`, invoked from `cmd/root.go` before
+the global registry is initialized. Append-only native-ID allocation ships for
+policies, controls, and evidence tasks via `internal/registry` ledgers
+(hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). Remaining work is wiring
+every ingest path through those ledgers (provider-sync pull now does;
+see grctool-79c926fe) and operator visibility of ledger conflicts.
+See the alignment reviews (AR-2026-04-01-repo, AR-2026-08-27-repo,
+AR-2026-09-20-repo) for the full acceptance matrix.
 
 ---
 
@@ -59,12 +63,12 @@ providers for change detection. The `grctool index list`
 (`cmd/index.go`), `grctool provider status` (`cmd/provider.go`), and `grctool
 sync status` CLI commands all exist, and `ProviderRegistry` exposes
 capability/health metadata via `ProviderInfo` / `ListProviderInfo`. The
-registry-driven sync orchestrator exists (`internal/sync/orchestrator.go`). Two
-material gaps remain: append-only native-ID assignment is not enforced (no
-guard prevents ID reassignment), and runtime provider factory registration is
-absent — the registry is built but no `RegisterFactory` caller wires providers
-in at startup. These gaps are tracked in dedicated execution issues
-(hx-be3a9c50, hx-cb8e54b8, hx-e5b310b6).
+registry-driven sync orchestrator exists (`internal/sync/orchestrator.go`).
+Runtime provider factory registration ships in `internal/providers/builtin`:
+`RegisterAll()` registers the `tugboat`, `accountablehq`, and `gdrive`
+factories, and `cmd/root.go` calls it before `InitGlobalRegistry`. One material
+gap remains: append-only native-ID assignment is not enforced (no guard
+prevents ID reassignment), tracked in hx-e8ac7c06.
 
 Three committed features depend on completing this framework:
 

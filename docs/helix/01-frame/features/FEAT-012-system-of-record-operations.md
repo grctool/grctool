@@ -1,0 +1,393 @@
+---
+title: "FEAT-012: System-of-Record Operations"
+phase: "01-frame"
+category: "features"
+tags: ["master-index", "system-of-record", "providers", "sync-state", "validation", "operations", "backfill"]
+related: ["FEAT-004", "FEAT-007", "adr-010", "adr-011", "prd"]
+status: "Implemented"
+priority: "P0"
+created: 2026-08-27
+updated: 2026-08-27
+backfill: true
+---
+
+# FEAT-012: System-of-Record Operations
+
+## Status
+
+| Field | Value |
+|-------|-------|
+| Status | Implemented (backfilled; gaps recorded below) |
+| Priority | P0 |
+| Implementation | `cmd/index.go`, `cmd/provider.go`, `cmd/sync_status.go`, `cmd/validate_data.go`, `internal/providers/registry.go`, `internal/services/validation/`, `internal/storage/` |
+
+**Implementation status (2026-08-27):** All four operator surfaces are live and
+reachable: `grctool index list`, `grctool provider status`, `grctool sync status`,
+and `grctool validate-data`. Each was built to satisfy an acceptance criterion of
+FEAT-004 (US-005, US-006, US-007) and each shipped without a feature spec of its
+own; this document is the backfill and the place where the four are described as
+one coherent surface.
+
+The commands honor the separation of concerns fixed in FEAT-004's contract
+decision CD-4: index listing and sync state read the local master index through
+`StorageService`, provider status reads the `ProviderRegistry`, and neither
+borrows the other's data source. `validate-data` is provider-neutral: it
+validates the master index and attributes findings to providers via external IDs
+rather than validating one provider's inbound feed.
+
+Gaps between shipped behavior and the feature as specified are recorded as
+unchecked acceptance criteria and collected under *Known Gaps*. The most
+significant: `index list` does not display sync metadata despite advertising it;
+`provider status` reports health as a bare boolean with the underlying error
+discarded; `sync status` reports freshness and conflicts but computes no
+staleness; and `validate-data` can never return a failing exit code because no
+validator emits a critical issue.
+
+---
+
+## Overview
+
+GRCTool owns the compliance system of record. That ownership is only real if an
+operator can interrogate it: see every entity the master index holds and which
+external systems each is mapped into, see which providers are configured and
+whether they are reachable, see how fresh each entity's sync state is and where
+it conflicts, and get a verdict on whether the index is complete enough to work
+from.
+
+FEAT-012 is that operator surface — four read-only commands over the master
+index and the provider registry:
+
+| Command | Data source | Question it answers |
+|---------|------------|---------------------|
+| `grctool index list` | `StorageService.GetAll{Policies,Controls,EvidenceTasks}()` | *What does the system of record contain, and where does each entity live externally?* |
+| `grctool provider status` | `ProviderRegistry.ListProviderInfo(ctx)` | *Which providers are registered, what can each do, and is it reachable?* |
+| `grctool sync status` | `StorageService` + `SyncMetadata` on each entity | *How current is each entity per provider, and what is in conflict?* |
+| `grctool validate-data` | `validation.Service` over `StorageService` | *Is the index complete and internally consistent enough to rely on?* |
+
+They are deliberately four commands rather than one dashboard: they answer
+questions about different things (local content, remote connections,
+reconciliation state, data quality), and merging them would reintroduce exactly
+the confusion CD-4 resolved — treating a provider as a proxy for the record.
+Every one of them is read-only; none mutates the index.
+
+## Problem Statement
+
+A system of record that cannot be inspected is a black box. Once GRCTool became
+the authority rather than a mirror — with GRCTool-native reference IDs as
+primary keys and provider-native identifiers recorded as external IDs — three
+operator questions became unanswerable without opening JSON files by hand:
+
+1. **What do I actually own?** After a sync from several providers, which
+   entities exist, which are linked to which providers, and which are native to
+   GRCTool with no external mapping at all?
+2. **Which providers are live?** Provider activation is configuration-driven.
+   An operator needs to know that the registry built what the config asked for,
+   what each provider is permitted to do (Tugboat is read-only; AccountableHQ
+   and Google Drive accept writes), and whether credentials work — before a sync
+   runs, not after it half-fails.
+3. **Can I trust this record right now?** Which entities are stale, which are in
+   conflict between local and remote, and is the index complete enough that
+   evidence generated against it will hold up?
+
+And a fourth, which the product-boundary move made urgent: **validation must be
+of the index, not of a provider's feed.** Validating "the inbound Tugboat data"
+encodes the old mirroring model — it treats one provider as the thing being
+checked and implicitly as the authority. What must be validated is the master
+index itself, uniformly, whichever provider each entity came from, or none.
+
+---
+
+## Requirements
+
+### Functional Requirements — Master Index Listing (`grctool index list`)
+
+- FR-001: List every entity in the master index with entity type, native ID, GRCTool reference ID, name, and external IDs
+- FR-002: External IDs render as `provider:external-id` pairs, sorted by provider name, with `-` for entities that have none
+- FR-003: Filter by entity type via `--type policies|controls|evidence-tasks`
+- FR-004: Filter to entities carrying an external ID for a given provider via `--provider <name>`
+- FR-005: Machine-readable output via `--json`
+- FR-006: Human-readable table output with a per-type count summary
+- FR-007: An empty index reports "No entities found in the master index" rather than an error
+
+### Functional Requirements — Provider Status (`grctool provider status`)
+
+- FR-010: List every registered provider with its declared capabilities: policies, controls, evidence tasks, write support
+- FR-011: Report per-provider health, determined by calling `TestConnection(ctx)` at query time
+- FR-012: Report the time each provider's health was last checked
+- FR-013: Machine-readable output via `--json`
+- FR-014: Deterministic ordering — providers are listed sorted by name
+- FR-015: An uninitialized registry and an empty registry are distinguished in the output, and neither is an error
+- FR-016: A provider whose connection test fails is reported as unhealthy without preventing the other providers from being reported
+
+### Functional Requirements — Sync State (`grctool sync status`)
+
+- FR-020: Report, for every entity, the last sync time per provider, the content hash per provider, and the conflict state
+- FR-021: Summary line counting total entities, entities with sync times, entities with content hashes, and entities in conflict
+- FR-022: Conflicts are called out in their own section before the per-type listing
+- FR-023: Restrict output to entities in conflict via `--conflicts`
+- FR-024: Machine-readable output via `--json`
+- FR-025: Entities are grouped by type in the human-readable listing
+- FR-026: Timestamps render as RFC 3339
+
+### Functional Requirements — Index Validation (`grctool validate-data`)
+
+- FR-030: Validate the master index — policies, controls, and evidence tasks — uniformly, regardless of which provider each entity was synced from, or none
+- FR-031: Policy checks: description present, content volume (substantial at 10+ lines, extensive at 100+ lines), average content length
+- FR-032: Control checks: description present, and linkage to at least one policy
+- FR-033: Evidence-task checks: description present, guidance present
+- FR-034: Attribute every finding to the providers the affected entity is linked to via its external IDs, so an issue can be traced to a source without treating any provider as the authority
+- FR-035: Report provider coverage — entity counts per provider, plus a count of entities linked to no provider (native to the master index)
+- FR-036: Overall completeness score and a status of `pass`, `warning`, or `fail`
+- FR-037: `--detailed` lists individual issues (display-capped, with an "and N more" line); `--json` emits the full report; `--output <path>` writes a text report to a file
+- FR-038: A failing validation exits non-zero so the command is usable as a CI gate
+
+### Non-Functional Requirements
+
+- **Read-only**: None of the four commands mutates the master index, provider configuration, or provider-side state. They are safe to run at any time, including mid-sync.
+- **Separation of concerns (CD-4)**: Index and sync state are answered from local storage; provider capability and health from the registry. No command infers local content from a provider or provider state from local content.
+- **Provider neutrality**: No provider is special-cased in any of the four. Providers appear as names discovered from configuration and from entity external IDs.
+- **Determinism**: Output ordering is stable across runs (providers sorted by name; external IDs sorted by provider) so output can be diffed.
+- **Performance**: Index, sync-status, and validation queries are local filesystem reads and complete in seconds for a typical organization. `provider status` performs one live connection test per provider and is bounded by the caller's context.
+- **Scriptability**: Every surface offers `--json` so the operator surface is usable from automation and CI.
+
+---
+
+## User Stories
+
+### US-121: See What the System of Record Contains [FEAT-012]
+
+**As a** compliance manager,
+**I want to** list every entity in the master index with its reference ID and external IDs
+**so that** I can see what GRCTool owns and where each artifact is mirrored externally.
+
+**Acceptance Criteria:**
+
+- [x] `grctool index list` lists policies, controls, and evidence tasks in one table
+- [x] Each row shows entity type, native ID, GRCTool reference ID, name, and external IDs
+- [x] External IDs render as sorted `provider:id` pairs; entities with none render `-`
+- [x] A per-type count summary is printed after the table
+- [x] `--json` emits the same entries as structured JSON
+- [x] An empty index produces a clear message, not an error or an empty table
+- [ ] Sync state is shown alongside external IDs — the command's own help promises "reference IDs, external provider IDs, and sync metadata", but the entry record carries no sync metadata field and none is rendered (see *Known Gaps*)
+
+### US-122: Narrow the Index to What I Am Working On [FEAT-012]
+
+**As a** compliance engineer,
+**I want to** filter the index by entity type and by provider
+**so that** I can answer questions like "which controls came from AccountableHQ" without reading the whole index.
+
+**Acceptance Criteria:**
+
+- [x] `--type policies`, `--type controls`, `--type evidence-tasks` each restrict the listing to that type
+- [x] `--provider tugboat` restricts the listing to entities carrying an external ID for that provider
+- [x] The two filters compose
+- [ ] An unrecognized `--type` value is rejected — an unknown value currently matches no branch and silently produces an empty listing indistinguishable from a genuinely empty index
+- [ ] An unrecognized `--provider` value is distinguished from a provider with zero mapped entities
+- [ ] Entities native to the master index (no external IDs at all) can be selected directly — the inverse of `--provider` has no flag
+- [ ] Reverse lookup is exposed: resolving a provider-native ID back to its master-index entity. `StorageService` implements and tests `Get{Policy,Control,EvidenceTask}ByExternalID`, but no CLI surface calls it, so FEAT-004 US-005's bidirectional-lookup criterion is only half-served at the operator level
+
+### US-123: Know Which Providers Are Live and What They May Do [FEAT-012]
+
+**As a** platform engineer,
+**I want to** see the registered providers with their capabilities and health
+**so that** I can confirm configuration produced the registry I expected before running a sync.
+
+**Acceptance Criteria:**
+
+- [x] `grctool provider status` lists every registered provider
+- [x] Each row reports support for policies, controls, evidence tasks, and writes
+- [x] Health is determined by a live `TestConnection(ctx)` at query time, not from a cached flag
+- [x] Providers are listed in sorted order for stable output
+- [x] A provider whose connection test fails is shown as unhealthy while the rest still report
+- [x] An uninitialized registry and a registry with no providers produce distinct, non-error messages
+- [x] `--json` emits the provider info records, including the last-checked timestamp
+- [x] Provider-level sync timestamps are deliberately absent, per CD-1 — sync freshness is per-entity-per-provider and belongs to `sync status`
+- [ ] The reason a provider is unhealthy is reported — `ListProviderInfo` reduces `TestConnection(ctx)` to `healthy := err == nil` and discards the error, so an operator sees "unhealthy" with no indication whether it is credentials, network, or endpoint
+- [ ] The human-readable table shows the last-checked timestamp that the JSON output carries
+
+### US-124: See How Current the Record Is [FEAT-012]
+
+**As a** compliance manager,
+**I want to** see per-entity sync freshness and content-hash state
+**so that** I know whether the evidence I am about to generate is based on current controls.
+
+**Acceptance Criteria:**
+
+- [x] `grctool sync status` reports last sync time per provider for every entity
+- [x] Content hashes per provider are reported, and the summary counts how many entities carry one
+- [x] Entities are grouped by type with a count per type
+- [x] Timestamps render as RFC 3339
+- [x] `--json` emits the full per-entity sync records
+- [x] Entities with no sync metadata are listed with `sync=-` rather than omitted, so gaps in coverage are visible
+- [ ] Staleness is computed — the command reports raw timestamps only. There is no age threshold, no `--stale` filter, and no staleness column, though CD-4 scopes this command to "freshness, conflicts, **staleness**" (see *Known Gaps*)
+- [ ] Output can be narrowed by entity type or provider — neither filter exists, so a large index prints in full
+
+### US-125: Find and Understand Sync Conflicts [FEAT-012]
+
+**As a** compliance manager,
+**I want to** see which entities are in conflict between local and remote
+**so that** I can adjudicate them before they silently diverge.
+
+**Acceptance Criteria:**
+
+- [x] Conflicting entities are listed in a dedicated Conflicts section ahead of the full listing
+- [x] Each conflict shows entity type, ID, name, and conflict state (`local_modified`, `remote_modified`, `both_modified`, `resolved`)
+- [x] `--conflicts` restricts the entire output to entities in conflict
+- [x] `--conflicts` with no conflicts reports that explicitly rather than printing an empty table
+- [x] The summary counts entities in conflict
+- [ ] The conflict listing names which provider the conflict is against — `ConflictState` is a single scalar on the entity, not per-provider, so with several providers registered the report cannot say which one disagrees
+- [ ] Interactive adjudication of a reported conflict — out of scope by the current product boundary; conflicts are reported, not resolved
+
+### US-126: Validate the Master Index, Not a Provider Feed [FEAT-012]
+
+**As a** compliance manager,
+**I want** a completeness and quality verdict on the master index itself
+**so that** I know the record is sound regardless of which providers it was assembled from.
+
+**Acceptance Criteria:**
+
+- [x] `grctool validate-data` validates every policy, control, and evidence task in the index by the same rules, whichever provider it came from — or none
+- [x] The report header and command help describe the subject as the master index, with no provider privileged as the authority
+- [x] Policies are checked for description presence and content volume
+- [x] Controls are checked for description presence and for linkage to at least one policy
+- [x] Evidence tasks are checked for description and guidance presence
+- [x] Findings carry the providers the affected entity is linked to, so an issue is traceable to a source
+- [x] The report includes provider coverage — entity totals per provider — and a count of entities linked to no provider
+- [x] Overall completeness score and a `pass`/`warning`/`fail` status are reported
+- [ ] Relationship and referential-integrity validation is performed — `ValidateRelationships` is a stub returning zeros with no checks, while the command's help advertises "Data integrity and relationship validation"
+- [ ] Entities are checked for the ID and name the help promises — only descriptions, guidance, and policy linkage are actually checked
+- [ ] The computed substantial/extensive content-volume counts are surfaced in the report output
+
+### US-127: Use Validation as a Gate [FEAT-012]
+
+**As a** platform engineer,
+**I want** validation to fail the build when the index is not usable
+**so that** a degraded record cannot silently flow into evidence generation.
+
+**Acceptance Criteria:**
+
+- [x] `--json` emits the full machine-readable report
+- [x] `--output <path>` writes a text report to a file
+- [x] `--detailed` lists individual issues, capped for display with an "and N more" indicator
+- [x] The command returns a non-zero exit when the report status is `fail`
+- [ ] The report can actually reach `fail` status — no validator emits an issue of type `critical`, and status is `fail` only when the critical count is non-zero, so in practice the command's worst outcome is `warning` and it always exits zero (see *Known Gaps*). The exit path exists; the condition is unreachable.
+- [ ] Thresholds are configurable, so an organization can decide what completeness level constitutes a failure
+
+### US-128: Trust the Boundaries Between These Surfaces [FEAT-012]
+
+**As a** platform engineer,
+**I want** each operator command to read from exactly one authority
+**so that** the answers do not disagree and a provider outage cannot make the local record look empty.
+
+**Acceptance Criteria:**
+
+- [x] `index list` reads only `StorageService`; it performs no provider I/O and works with every provider unreachable
+- [x] `sync status` reads only `StorageService` plus `SyncMetadata`; it performs no provider I/O
+- [x] `provider status` reads only the `ProviderRegistry`; it makes no claim about local content
+- [x] `validate-data` reads only `StorageService`; provider attribution comes from stored external IDs, never from a live provider call
+- [x] Provider-level aggregate sync timestamps are absent from `ProviderInfo` (CD-1), so no surface can report a misleading single freshness number
+- [x] All four are read-only
+
+---
+
+## Edge Cases and Error Handling
+
+- **Config cannot be loaded**: each command fails immediately with a wrapped `failed to load config` error rather than operating on defaults
+- **Storage cannot be initialized**: fails with a wrapped initialization error before any listing is attempted
+- **No provider registry initialized**: `provider status` prints "No provider registry initialized." and exits zero — an unconfigured install is not an error
+- **Registry initialized but empty**: distinct message ("No providers registered."), and `[]` under `--json`
+- **Provider connection test fails**: that provider is reported unhealthy; other providers are still tested and reported
+- **Entity with no sync metadata**: appears in `sync status` with an empty sync map and `sync=-`
+- **Entity with no external IDs**: appears in `index list` with `-`, and is counted in validation's "not linked to any provider" total
+- **Unknown `--type` value on `index list`**: no entity type matches, producing an empty listing (see *Known Gaps*)
+- **Long entity names**: truncated with a `..` suffix in table output; full values are preserved under `--json`
+- **`--conflicts` with no conflicts**: explicit "No entities with conflicts found." message
+- **Validation output file cannot be written**: reported as an error after the summary has already been printed to the terminal, so the operator still sees the result
+
+---
+
+## Known Gaps
+
+Shipped-behavior gaps found while writing this spec. Each maps to an unchecked
+criterion above.
+
+| # | Gap | Evidence | Impact |
+|---|-----|----------|--------|
+| G1 | `index list` advertises sync metadata it never renders | The command's `Long` help says entities are shown with "reference IDs, external provider IDs, and sync metadata"; the `indexEntry` struct in `cmd/index.go` has only Type, ID, ReferenceID, Name, ExternalIDs | Operators reading the help expect one command to answer "what exists and how fresh is it" and must instead cross-reference `sync status` by ID. Either the help or the struct is wrong; the struct is what ships. |
+| G2 | Provider health is a boolean with the cause discarded | `ProviderRegistry.ListProviderInfo` computes `healthy := p.TestConnection(ctx) == nil`; `ProviderInfo` has no error field | An unhealthy provider gives the operator nothing to act on — bad credentials, wrong base URL, and network failure are indistinguishable. |
+| G3 | `sync status` computes no staleness | `cmd/sync_status.go` renders `LastSyncTime` verbatim; there is no threshold, no age computation, and no `--stale` flag | CD-4 assigns staleness to this command. As shipped, an operator must eyeball timestamps across every entity to spot a stale record, which does not scale past a few dozen entities. |
+| G4 | ~~`validate-data` can never fail~~ **Satisfied** | Validators emit `Type: "critical"` for missing IDs, broken references, and duplicate identifiers (`internal/services/validation/service.go`; grctool-808d4468) | Non-zero exit is reachable; the command can serve as a CI gate. |
+| G5 | ~~Relationship validation is a stub~~ **Satisfied** | `ValidateRelationships` resolves policy/control/evidence-task references and reports broken edges as critical | Broken references are detected. |
+| G6 | No CLI reverse lookup from external ID to master-index entity | `Get{Policy,Control,EvidenceTask}ByExternalID` are implemented and tested in `internal/storage/` but called from no command | The natural operator question "which entity is Tugboat 327992?" requires grepping JSON, even though the index supports the lookup. |
+| G7 | Conflict state is not per-provider | `SyncMetadata.ConflictState` is a single string, unlike `LastSyncTime` and `ContentHash`, which are keyed by provider | With multiple write-capable providers registered, `sync status` can say an entity is in conflict but not with whom. |
+
+Related: append-only native-ID allocation now ships in `internal/registry`
+ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). Remaining FEAT-012
+gaps are G1 (index list sync metadata), G2 (health error), G3 (staleness),
+G6 (CLI reverse lookup), and G7 (per-provider conflict), tracked as
+grctool-cc9e54c6.
+
+---
+
+## Success Metrics
+
+| Metric | Target | Status |
+|--------|--------|--------|
+| Index visibility | 100% of stored entities listable with reference and external IDs | Met |
+| Provider transparency | Every configured provider appears with capabilities and a live health result | Met |
+| Provider diagnosability | An unhealthy provider reports why | **Not met** (G2) |
+| Sync freshness visibility | Per-entity, per-provider sync times and hashes reported | Met |
+| Staleness detection | Stale entities identifiable without manual timestamp comparison | **Not met** (G3) |
+| Conflict visibility | 100% of entities in a conflict state surfaced | Met (provider attribution missing, G7) |
+| Provider-neutral validation | Validation rules identical for every entity regardless of source provider | Met |
+| Validation as a gate | Non-zero exit on an unusable index | **Not met** (G4) |
+| Referential integrity | Broken policy/control/evidence references detected | **Not met** (G5) |
+| Scriptability | Every surface offers `--json` | Met |
+| Offline operation | Index, sync-status, and validation succeed with every provider unreachable | Met |
+
+---
+
+## Dependencies
+
+- **FEAT-004**: Universal Document Provider Framework — supplies the master index model (`ExternalIDs`, `SyncMetadata`), the `ProviderRegistry` with `ListProviderInfo`, and contract decisions CD-1 through CD-4 that these commands implement
+- **FEAT-005**: Configuration (data directory, provider configuration, logging)
+- **FEAT-007**: Synchronization populates the external IDs and sync metadata that three of these four commands report on
+- **ADR-010 / ADR-011**: System-of-record architecture and the provider framework — define master index, external ID, and conflict-state semantics
+- **`internal/storage`**: `GetAll{Policies,Controls,EvidenceTasks}` and the external-ID lookups
+- **`internal/services/validation`**: the validation service, report model, and formatters
+
+---
+
+## Out of Scope
+
+- Mutating the master index from these commands (create, edit, delete entities)
+- Interactive conflict adjudication — reported here, resolution is roadmap per the current product boundary
+- Triggering a sync — `sync status` reports; `grctool sync` performs (FEAT-007)
+- Provider configuration management (adding, editing, or removing providers from `.grctool.yaml`)
+- Append-only enforcement of native-ID allocation (FEAT-004)
+- Audit-period lifecycle state (FEAT-003)
+- A web or TUI dashboard over these surfaces
+- Evidence-level status — evidence retrieval and archive state belong to FEAT-011; evidence submission state to FEAT-010
+
+---
+
+## Traceability
+
+### Related Artifacts
+- **Parent PRD Section**: GRCTool as System of Record — Master Index, Bidirectional Integration Architecture, Data Sovereignty
+- **Governing ADRs**: ADR-010 (system of record architecture — master index, external IDs, conflict model), ADR-011 (universal document provider framework — registry and capability model), ADR-006 (hexagonal architecture — the port boundary these commands read across), ADR-002 (Cobra CLI surface)
+- **Solution Design**: SD-004 (Universal Document Provider) — these commands are the operator surface of the design; FEAT-004 CD-1 through CD-4 fix their contracts
+- **Source alignment review**: `docs/helix/06-iterate/alignment-reviews/AR-2026-08-27-repo.md` (F3), bead hx-88741cf6; the `validate-data` re-framing is bead hx-c4c74c89
+- **Implementation**: `cmd/index.go`, `cmd/provider.go`, `cmd/sync_status.go`, `cmd/validate_data.go`, `internal/providers/registry.go`, `internal/interfaces/provider.go`, `internal/services/validation/`, `internal/storage/`
+
+### Feature Dependencies
+- **Depends On**: FEAT-004 (master index model and provider registry), FEAT-005 (configuration), FEAT-007 (sync populates what is reported)
+- **Depended By**: FEAT-001, FEAT-002 (bidirectional sync operators rely on these surfaces to verify provider activation and reconcile state), FEAT-003 (scheduled sync operations are verified through them)
+
+### FEAT-004 Criteria Realized Here
+- US-005 (master index): `grctool index list` — forward listing shipped, reverse lookup not exposed (G6)
+- US-006 (provider registry): `grctool provider status` via `ListProviderInfo` — shipped, without failure diagnostics (G2)
+- US-007 (sync metadata): `grctool sync status` — freshness and conflicts shipped, staleness not computed (G3)
+
+---
+*Backfill spec: documents functionality that is already implemented in the codebase. Unchecked acceptance criteria are gaps between shipped behavior and the feature as specified, not planned scope creep.*

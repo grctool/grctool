@@ -32,9 +32,10 @@ now done: lifecycle state is persisted onto entities via the `StorageService`
 `<data_dir>/.state/schedule_state.yaml` (`internal/scheduler/scheduler.go`
 `SaveState`/`LoadState`), and `grctool schedule run` executes real tool
 collection through the orchestrator using config-driven `TaskToolMappings`
-(`cmd/schedule.go`). Remaining work: the audit-PERIOD lifecycle state machine
-(only the policy, control, and evidence-task machines exist — 3 of 4 lifecycle
-models) and JSON output for `schedule run`. Tracked in hx-4585e374.
+(`cmd/schedule.go`). The audit-period lifecycle state machine now exists in
+`internal/lifecycle/audit_period.go` (4 of 4 models). Remaining work is
+operator-facing wiring of that machine through `grctool lifecycle` /
+`grctool schedule`, and JSON output for `schedule run`.
 
 ## Problem Statement
 
