@@ -80,34 +80,6 @@ func (s *ServiceImpl) GetEvidenceTaskSummary(ctx context.Context) (*domain.Evide
 	return s.evidenceService.GetEvidenceTaskSummary(ctx)
 }
 
-// ResolveTaskID converts a task identifier (numeric ID or reference ID) to a task ID string
-func (s *ServiceImpl) ResolveTaskID(ctx context.Context, identifier string) (string, error) {
-	// First try to parse as numeric string (keep as-is)
-	if _, err := strconv.Atoi(identifier); err == nil {
-		return identifier, nil
-	}
-
-	// Try to parse as reference ID (e.g., "ET1", "ET42")
-	if strings.HasPrefix(strings.ToUpper(identifier), "ET") {
-		// Get all tasks to find by reference ID
-		tasks, err := s.dataService.GetAllEvidenceTasks(ctx)
-		if err != nil {
-			return "", fmt.Errorf("failed to get evidence tasks: %w", err)
-		}
-
-		// Search for matching reference ID
-		upperIdentifier := strings.ToUpper(identifier)
-		for _, task := range tasks {
-			if task.ReferenceID == upperIdentifier {
-				return task.ID, nil
-			}
-		}
-		return "", fmt.Errorf("evidence task with reference ID %s not found", identifier)
-	}
-
-	return "", fmt.Errorf("invalid task identifier: %s (must be numeric ID or reference ID like ET1)", identifier)
-}
-
 // AnalyzeEvidenceTask analyzes an evidence task and generates prompts
 func (s *ServiceImpl) AnalyzeEvidenceTask(ctx context.Context, taskID string) (*services.EvidenceAnalysisResult, error) {
 	return s.evidenceService.AnalyzeEvidenceTask(ctx, taskID)

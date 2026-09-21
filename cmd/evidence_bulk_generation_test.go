@@ -54,11 +54,6 @@ func (m *MockEvidenceService) GetEvidenceTaskSummary(ctx context.Context) (*doma
 	return args.Get(0).(*domain.EvidenceTaskSummary), args.Error(1)
 }
 
-func (m *MockEvidenceService) ResolveTaskID(ctx context.Context, identifier string) (int, error) {
-	args := m.Called(ctx, identifier)
-	return args.Int(0), args.Error(1)
-}
-
 func (m *MockEvidenceService) AnalyzeEvidenceTask(ctx context.Context, taskID int) (interface{}, error) {
 	args := m.Called(ctx, taskID)
 	return args.Get(0), args.Error(1)

@@ -33,7 +33,6 @@ type Service interface {
 	ReviewEvidence(ctx context.Context, recordID string, showReasoning bool) (map[string]interface{}, error)
 
 	// Task resolution and mapping operations
-	ResolveTaskID(ctx context.Context, identifier string) (string, error)
 	MapEvidenceRelationships(ctx context.Context) (*EvidenceMapResult, error)
 	GenerateTemplateBasedPrompt(context *models.EvidenceContext, outputFormat string) string
 	ProcessAnalysisForTask(ctx context.Context, taskID string, outputFormat string) (string, string, error)
