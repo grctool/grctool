@@ -719,7 +719,23 @@ func TestWithComponent_Global_NilLogger(t *testing.T) {
 
 	defaultLogger = nil
 	comp := WithComponent("comp")
-	assert.Nil(t, comp)
+	require.NotNil(t, comp)
+	assert.NotPanics(t, func() {
+		comp.Info("info")
+		comp.Error("error", String("k", "v"))
+		comp.WithFields(Int("n", 1)).WithComponent("sub").WithContext(context.Background()).Debug("debug")
+		comp.RequestLogger("req").Warn("warn")
+		comp.DumpJSON(map[string]string{"a": "b"}, "dump")
+		tracer := comp.TraceOperation("op")
+		tracer.Step("step")
+		tracer.Success()
+		tracer.Error(errors.New("boom"))
+		_ = tracer.Duration()
+		timing := comp.Timing("op")
+		timing.Mark("mark")
+		timing.Complete()
+		timing.Abandon("reason")
+	})
 }
 
 // --- addFieldToContext type coverage ---

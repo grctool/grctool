@@ -234,11 +234,14 @@ func Warn(msg string, fields ...Field) {
 // Note: Error() is already used for field creation, so we don't have a global Error function
 // Use logger.WithComponent("component").Error() instead
 
+// WithComponent returns a component logger derived from the global logger.
+// Before the global logger is initialized it returns a no-op Logger rather
+// than nil, so callers can log unconditionally.
 func WithComponent(component string) Logger {
 	if defaultLogger != nil {
 		return defaultLogger.WithComponent(component)
 	}
-	return nil
+	return NewNoop()
 }
 
 // operationTracer implements the Tracer interface

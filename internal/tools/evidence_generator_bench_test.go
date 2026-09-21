@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
@@ -91,7 +92,7 @@ func BenchmarkEvidenceGenerator_LargeDataset(b *testing.B) {
 
 	// Create a large prompt file to simulate processing large datasets
 	largePrompt := createLargePromptContent(10000) // 10KB of prompt content
-	promptFile := createTempPromptFile(b, largePrompt)
+	promptFile := createTempPromptFile(b, generator.config.Storage.DataDir, largePrompt)
 	defer os.Remove(promptFile)
 
 	params := map[string]interface{}{
@@ -303,9 +304,17 @@ func setupMockStorageData(b *testing.B, storage *storage.Storage) {
 	}
 
 	for _, task := range mockTasks {
-		// Note: In a real implementation, we would create proper domain models
-		// For benchmarking, we're just ensuring the storage has some data
-		b.Logf("Mock task: %s - %s", task.id, task.name)
+		err := storage.SaveEvidenceTask(&domain.EvidenceTask{
+			ID:          task.id,
+			ReferenceID: task.referenceID,
+			Name:        task.name,
+			Description: fmt.Sprintf("Benchmark fixture for %s", task.name),
+			Framework:   task.framework,
+			Priority:    task.priority,
+		})
+		if err != nil {
+			b.Fatalf("Failed to save mock evidence task %s: %v", task.referenceID, err)
+		}
 	}
 }
 
@@ -345,8 +354,10 @@ This evidence report documents the implementation and validation of access contr
 	return content[:sizeBytes]
 }
 
-func createTempPromptFile(b *testing.B, content string) string {
-	tempFile := filepath.Join(b.TempDir(), "benchmark_prompt.txt")
+// createTempPromptFile writes the prompt inside dataDir so it passes the
+// generator's path-safety check, which rejects files outside the data dir.
+func createTempPromptFile(b *testing.B, dataDir, content string) string {
+	tempFile := filepath.Join(dataDir, "benchmark_prompt.txt")
 	if err := os.WriteFile(tempFile, []byte(content), 0644); err != nil {
 		b.Fatalf("Failed to create temp prompt file: %v", err)
 	}

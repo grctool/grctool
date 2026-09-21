@@ -364,15 +364,8 @@ func setupBenchmarkGitHubProvider(b *testing.B, apiURL string) *GitHubAuthProvid
 	tempDir := b.TempDir()
 	log := logger.WithComponent("github-auth-bench")
 
-	// Override API URL for mock server if provided
 	provider := NewGitHubAuthProvider("test_token", tempDir, log)
-
-	// For mock servers, we need to modify the validation URL
-	if apiURL != "https://api.github.com" {
-		// This is a simplified approach for benchmarking
-		// In a real implementation, we'd need to make the API URL configurable
-		b.Logf("Using mock GitHub server: %s", apiURL)
-	}
+	provider.apiBaseURL = apiURL
 
 	return provider
 }

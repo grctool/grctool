@@ -35,6 +35,8 @@ type GitHubAuthProvider struct {
 	logger    logger.Logger
 	status    *AuthStatus
 	cacheFile string
+	// apiBaseURL is the GitHub API root; overridable so tests can target a mock server.
+	apiBaseURL string
 }
 
 // GitHubTokenCache represents cached GitHub token information
@@ -50,10 +52,11 @@ type GitHubTokenCache struct {
 // NewGitHubAuthProvider creates a new GitHub authentication provider
 func NewGitHubAuthProvider(token string, cacheDir string, log logger.Logger) *GitHubAuthProvider {
 	provider := &GitHubAuthProvider{
-		token:     strings.TrimSpace(token),
-		cacheDir:  cacheDir,
-		logger:    log.WithComponent("github-auth"),
-		cacheFile: filepath.Join(cacheDir, "github_auth.json"),
+		token:      strings.TrimSpace(token),
+		cacheDir:   cacheDir,
+		logger:     log.WithComponent("github-auth"),
+		cacheFile:  filepath.Join(cacheDir, "github_auth.json"),
+		apiBaseURL: "https://api.github.com",
 	}
 
 	provider.status = &AuthStatus{
@@ -152,7 +155,7 @@ func (p *GitHubAuthProvider) ClearAuth() error {
 
 // validateToken validates the GitHub Personal Access Token
 func (p *GitHubAuthProvider) validateToken(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.github.com/user", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", p.apiBaseURL+"/user", nil)
 	if err != nil {
 		return fmt.Errorf("failed to create GitHub API request: %w", err)
 	}
