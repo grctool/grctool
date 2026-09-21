@@ -135,7 +135,14 @@ evidence's own schedule.
 The operator command for the request list, the mappings, and local task
 additions is `grctool request`. It is local. It is not one of the collection
 tools, and it is not `grctool evidence map` (that command relates tasks,
-controls, and policies). Collection and the period stamp stay on the package.
+controls, and policies).
+
+The operator command that brings collection current is `grctool evidence
+update`. It selects tasks mapped to the audit period that have no evidence
+in the current collection window, captures those from the FEAT-008 tools
+already mapped to the task, records the summary and the window, and
+evaluates the evidence. Tasks that are already current are skipped.
+Evaluation does not submit, and it does not call a model API.
 
 ### Explicitly not this requirement
 

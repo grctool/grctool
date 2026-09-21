@@ -25,7 +25,7 @@ backfill: true
 
 ## Overview
 
-GRCTool provides a registry of 30 specialized evidence collection tools that extract compliance-relevant data from infrastructure systems. Each tool encodes domain knowledge about a specific data source (Terraform, GitHub, Google Workspace) or compliance analysis task (relationship mapping, summary generation, prompt assembly). Tools are how an evidence package gathers evidence from upstream sources (FEAT-013): they do not define what the auditor asked for. The command that maintains those mappings and extends the local task set, `grctool request`, is an operator command over the master index. It is not a member of this registry. Tools are invocable individually via the CLI or orchestrated by the evidence generation pipeline.
+GRCTool provides a registry of 30 specialized evidence collection tools that extract compliance-relevant data from infrastructure systems. Each tool encodes domain knowledge about a specific data source (Terraform, GitHub, Google Workspace) or compliance analysis task (relationship mapping, summary generation, prompt assembly). Tools are how an evidence package gathers evidence from upstream sources (FEAT-013): they do not define what the auditor asked for. The command that maintains those mappings and extends the local task set, `grctool request`, is an operator command over the master index. It is not a member of this registry. `grctool evidence update` runs tools from this registry for tasks missing the current window. That command is not a member of the registry either. Tools are invocable individually via the CLI or orchestrated by the evidence generation pipeline.
 
 ## Problem Statement
 

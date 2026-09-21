@@ -28,8 +28,9 @@ Current-product operator stories for the master index live in:
 - FEAT-001 / FEAT-002 (AccountableHQ and Google Drive sync)
 - FEAT-013 (map auditor requests onto evidence tasks, augment gaps, collect
   and summarize on the task's schedule) — specified, not yet shipped.
-  Operator command for the list, the mappings, and local task additions:
-  `grctool request`
+  Operator commands: `grctool request` (list, mappings, local task
+  additions) and `grctool evidence update` (capture and evaluate tasks
+  missing evidence in the current window).
 
 ## Primary User Personas
 

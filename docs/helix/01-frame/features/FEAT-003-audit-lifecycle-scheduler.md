@@ -43,7 +43,10 @@ Evidence collection in GRCTool was originally ad-hoc, with no formal lifecycle
 model for policies, controls, or evidence tasks, and no scheduler for
 evidence collection cadences. The collection schedule is also the clock for an
 evidence package (FEAT-013): each collection is recorded against the period
-that schedule defined, so later periods do not erase earlier ones.
+that schedule defined, so later periods do not erase earlier ones. The gap
+pass that captures and evaluates only tasks missing the current window is
+`grctool evidence update`. `grctool schedule run` stays the cron trigger. It
+does not select by missing evidence, and it does not evaluate.
 
 **Current state (2026-06-17):** Lifecycle state machines (policy, control,
 evidence task) are implemented with validated transitions. A scheduler package

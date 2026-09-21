@@ -27,6 +27,8 @@ backfill: true
 
 GRCTool provides a complete evidence lifecycle — from generation through evaluation, review, and submission to Tugboat Logic via the Custom Evidence Integration API. Each stage adds quality gates: automated validation scores evidence completeness and quality, human review provides audit-ready assessment, and pre-submission checks ensure evidence meets platform requirements. Collector URLs are configured per evidence task, and submission history is tracked for audit trail purposes.
 
+`grctool evidence evaluate` remains the scorer. The batch pass that finds tasks with no evidence in the current window, captures it, and then calls this scorer is `grctool evidence update` (FEAT-013). That pass does not submit.
+
 ## Problem Statement
 
 Generated evidence is only valuable if it can be validated, reviewed, and submitted to the compliance platform. Without structured lifecycle management, compliance teams generate evidence but then manually upload it to Tugboat Logic, losing traceability between the generated artifact and the submitted version. Quality varies because there's no automated quality scoring or validation before submission. The lifecycle must enforce a quality-gated pipeline: generate → evaluate → review → submit, with clear status at each stage and a complete audit trail.

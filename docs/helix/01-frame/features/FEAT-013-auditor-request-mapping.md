@@ -3,7 +3,7 @@ title: "FEAT-013: Auditor Request Mapping and Evidence Packages"
 phase: "01-frame"
 category: "features"
 tags: ["evidence", "audit", "evidence-tasks", "schedule", "system-of-record"]
-related: ["FEAT-003", "FEAT-005", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-012", "prd"]
+related: ["FEAT-003", "FEAT-005", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-010", "FEAT-012", "prd"]
 status: "Specified"
 priority: "P0"
 created: 2026-09-21
@@ -18,7 +18,7 @@ updated: 2026-09-21
 |-------|-------|
 | Status | Specified — not yet shipped |
 | Priority | P0 |
-| Implementation | none yet; intended command `grctool request` |
+| Implementation | none yet; intended commands `grctool request` and `grctool evidence update` |
 
 ---
 
@@ -40,9 +40,10 @@ The master index stays authoritative. Augmented tasks are GRCTool-native.
 Tugboat is not pushed a new document set.
 
 The operator maintains the request list, the mappings, and the local task
-set with one command, `grctool request` (see Operator tool). Collecting,
-summarizing, and stamping a schedule period are a later step on the package.
-They are not part of that command.
+set with `grctool request`. The command that brings collection current is
+`grctool evidence update`: it finds mapped tasks with no evidence in the
+current collection window, captures that evidence, and evaluates it. See
+Operator tool and Collection update.
 
 ## Problem Statement
 
@@ -87,6 +88,11 @@ not show that evidence was collected on the schedule the task requires.
   additions to the task set through `grctool request`, as specified under
   Operator tool. A suggestion is not a mapping. Creating a task allocates a
   native reference and does not write a provider document.
+- FR-010: `grctool evidence update` brings collection current for the tasks
+  mapped to an audit period, as specified under Collection update. It captures
+  only tasks with no evidence in the current window, then evaluates what it
+  captured or what was already there and not yet evaluated. It does not
+  submit, and it does not call a model API.
 
 ### Non-functional
 
@@ -145,6 +151,104 @@ The request list and its mappings live locally with the master index, in a
 git-friendly form, separate from evidence-task files. They are not provider
 documents. The file layout is an implementation choice; the behavior above
 is the requirement.
+
+## Collection update
+
+`grctool evidence update` is the command that fills gaps in the current
+collection window and evaluates the result. It is how an operator updates
+evidence collection without re-running tasks that are already current and
+without scoring them by hand one at a time.
+
+It is not a FEAT-008 collection tool and it does not appear in
+`grctool tool list`. It runs the tools already mapped to each task (the same
+task-to-tool mappings `grctool schedule run` uses). `grctool schedule run`
+stays the cron trigger: it runs a due schedule, it does not select tasks by
+missing evidence, and it does not evaluate. `grctool evidence evaluate` stays
+the scorer (FEAT-010). This command calls that scorer. `evidence evaluate
+--all` scores tasks that already have files; it does not capture the gaps.
+
+It is not `grctool request`, and it does not change requests, mappings, or
+task definitions.
+
+### Which tasks
+
+The default set is the tasks mapped to at least one auditor request in the
+selected audit period. Tasks the request list does not use are left alone.
+`--all-tasks` adds the rest of the master index.
+
+`--period` selects the request list. Period labels stay the FEAT-003 labels
+(`Q1-2026`, `Annual-2026`). Those labels are not collection-window labels.
+`Q1-2026` is the first calendar quarter of 2026. `Annual-2026` is that
+calendar year. If exactly one audit period contains today, it is the default.
+If more than one does, or none does, `--period` is required and the command
+writes nothing.
+
+`--task ET-0047` limits the run to that task. Without `--all-tasks` the task
+must be in the mapped set; otherwise the command fails instead of doing
+nothing.
+
+### Current window
+
+The current window is computed from the task's collection interval and today.
+The label is the one evidence files already use (`2026-Q3`, `2026`,
+`2026-07`, `2026-H2`), which is the label `grctool evidence evaluate --window`
+already accepts.
+
+| Interval stored on the task | Window label |
+|-----------------------------|--------------|
+| `quarter`, `quarterly` | `YYYY-Q[1-4]` containing today |
+| `year`, `annual` | `YYYY` |
+| `month`, `monthly` | `YYYY-MM` |
+| `half`, `semi-annual`, `semiannual` | `YYYY-H1` (January–June) or `YYYY-H2` (July–December) |
+| `week`, `weekly` | no shipped window label; the task is reported blocked and not collected |
+| empty or unrecognized | reported blocked and not collected |
+
+`--window 2026-Q3` overrides that label for every selected task. The value
+must be a shipped window label or the command fails before any capture.
+
+A window counts as having evidence when a package collection record exists
+for that task and window, or when the task's window directory already
+contains at least one evidence file. An empty directory does not count.
+
+### What it does for each task
+
+| Situation | Action |
+|-----------|--------|
+| No evidence in the window, and the task has a tool mapping | Capture, write the package record, then evaluate |
+| Evidence is already in the window, and that window has no stored evaluation | Evaluate only. Do not capture again |
+| An evaluation is already stored for that window | Skip |
+| Capture is required and the task has no tool mapping | Blocked. No empty record is written |
+| Capture fails | No package record. The task stays a gap. Other tasks continue |
+| Evaluation fails | The collection record stays. The failure is reported. Other tasks continue |
+
+Capture runs the mapped FEAT-008 tools and writes their output into the
+window directory evidence generation already uses. The package record for
+that window stores the tool names, parameters, source metadata, a summary
+assembled from the tool output, the collection timestamp, and the window
+(FR-005 through FR-007). A later window appends. This command does not
+overwrite an earlier window, and it does not write a second record when the
+window already has evidence.
+
+The summary is not a model rewrite. Evaluation is the FEAT-010 scorer:
+completeness, requirements match, quality, and control alignment. It does
+not modify evidence files, does not call a model API, and does not submit.
+The score and pass/fail are stored on the package record for that window.
+
+The command does not review evidence, submit it, or push a document to a
+provider.
+
+### Output
+
+Default output is a table. `--output json` prints the same rows: task,
+window, action (`captured`, `evaluated`, `skipped`, `blocked`, `failed`),
+tools, score, and error.
+
+`--dry-run` prints that plan and writes nothing: no tools, no files, no
+package record, no evaluation.
+
+Exit 0 when every selected task was skipped or completed. Exit 1 when any
+task failed or was blocked. Exit 2 when the period, the window, or the
+config is invalid.
 
 ## User Stories
 
@@ -242,6 +346,35 @@ without a provider round-trip.
   looks for this workflow, then it is `grctool request` and neither of those
   commands stores the auditor request list.
 
+### US-134: Fill and evaluate the current collection window [FEAT-013]
+
+**As an** operator keeping evidence current
+**I want** one command that finds tasks with nothing in the current window,
+captures that evidence, and evaluates it
+**so that** I do not recollect what is already there and I do not score each
+task by hand.
+
+**Acceptance criteria**:
+
+- Given three tasks mapped to the current audit period, and only the first
+  has evidence in its current window with an evaluation stored, when the
+  operator runs `grctool evidence update`, then the first is skipped and the
+  other two are captured and then evaluated.
+- Given a mapped task whose window directory already has files and no stored
+  evaluation, when the operator runs the command, then no collection tool
+  runs and the existing files are evaluated.
+- Given a mapped task with no tool mapping and no evidence in the window,
+  when the operator runs the command, then that task is reported blocked, no
+  package record is written, and the other tasks still run.
+- Given a task mapped to no request in the selected period, when the operator
+  runs the command without `--all-tasks`, then that task is not collected.
+- Given a weekly task, when the operator runs the command, then it is
+  reported blocked and no window directory is created.
+- Given a completed run, when the operator runs the command again, then no
+  second package record is written for the same window.
+- Given tool output and no model API, when the summary and the evaluation
+  are produced, then neither calls a model and nothing is submitted.
+
 ## Out of Scope
 
 - Generating a narrative audit report that replaces the evidence package.
@@ -249,6 +382,8 @@ without a provider round-trip.
   auditor requests in `grctool evidence map`.
 - Running collection, writing the package summary, or stamping a schedule
   period inside `grctool request`.
+- Submitting, reviewing, or replacing evidence from `grctool evidence update`.
+- Recapturing a window that already has evidence.
 - Pushing augmented tasks or summaries to Tugboat as documents.
 - First-party LLM API synthesis (hx-c912ba38, FEAT-009).
 - Interactive conflict adjudication and multi-framework control models.
@@ -258,15 +393,17 @@ without a provider round-trip.
 
 - FEAT-005 — CLI for `grctool request`
 - FEAT-007 — prepopulated task corpus
-- FEAT-008 — upstream collection tools (used by the package, not by `grctool request`)
+- FEAT-008 — upstream collection tools (used by `grctool evidence update`, not by `grctool request`)
 - FEAT-003 — collection schedule and period
 - FEAT-004 — native IDs for augmented tasks
+- FEAT-010 — evidence evaluation scorer called by `grctool evidence update`; submission stays a separate step
 - FEAT-009 — external narrative synthesis when a summary must be rewritten
   in prose; not required for the source-attributed tool summary
 
 ## Success Metric
 
 An operator can take an auditor's list, map it onto the existing task
-corpus, and add only the missing tasks with `grctool request`, then produce
-a period-stamped summary per collection without re-keying the Tugboat export
-and without an undated pile of tool output.
+corpus, and add only the missing tasks with `grctool request`, then bring
+the current window current with `grctool evidence update` — capture only the
+gaps, evaluate them, and keep a period-stamped summary — without re-keying
+the Tugboat export and without an undated pile of tool output.
