@@ -391,6 +391,33 @@ func TestListProviderInfo_WithUnhealthy(t *testing.T) {
 	assert.True(t, infos[1].Healthy)
 }
 
+func TestListProviderInfo_UnhealthyIncludesError(t *testing.T) {
+	reg := NewProviderRegistry()
+
+	failing := testhelpers.NewStubDataProvider("failing")
+	failing.ConnError = fmt.Errorf("connection refused")
+	_ = reg.Register(failing)
+
+	infos, err := reg.ListProviderInfo(context.Background())
+	require.NoError(t, err)
+	require.Len(t, infos, 1)
+
+	assert.False(t, infos[0].Healthy)
+	assert.Equal(t, "connection refused", infos[0].Error)
+}
+
+func TestListProviderInfo_HealthyOmitsError(t *testing.T) {
+	reg := NewProviderRegistry()
+	_ = reg.Register(testhelpers.NewStubDataProvider("healthy"))
+
+	infos, err := reg.ListProviderInfo(context.Background())
+	require.NoError(t, err)
+	require.Len(t, infos, 1)
+
+	assert.True(t, infos[0].Healthy)
+	assert.Empty(t, infos[0].Error)
+}
+
 func TestListProviderInfo_Empty(t *testing.T) {
 	reg := NewProviderRegistry()
 

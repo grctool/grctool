@@ -58,6 +58,7 @@ type ProviderInfo struct {
 	Name         string               `json:"name"`
 	Capabilities ProviderCapabilities `json:"capabilities"`
 	Healthy      bool                 `json:"healthy"`
+	Error        string               `json:"error,omitempty"`
 	LastChecked  *time.Time           `json:"last_checked,omitempty"`
 }
 

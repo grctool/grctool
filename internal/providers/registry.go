@@ -178,14 +178,18 @@ func (r *ProviderRegistry) ListProviderInfo(ctx context.Context) ([]interfaces.P
 	infos := make([]interfaces.ProviderInfo, 0, len(names))
 	for _, name := range names {
 		p := snapshot[name]
-		healthy := p.TestConnection(ctx) == nil
+		err := p.TestConnection(ctx)
 		checked := now
-		infos = append(infos, interfaces.ProviderInfo{
+		info := interfaces.ProviderInfo{
 			Name:         name,
 			Capabilities: p.Capabilities(),
-			Healthy:      healthy,
+			Healthy:      err == nil,
 			LastChecked:  &checked,
-		})
+		}
+		if err != nil {
+			info.Error = err.Error()
+		}
+		infos = append(infos, info)
 	}
 	return infos, nil
 }
