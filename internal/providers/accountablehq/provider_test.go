@@ -20,20 +20,30 @@ import (
 // --- Stub Client ---
 
 type stubAHQClient struct {
-	policies   []AHQPolicy
-	connErr    error
-	listErr    error
-	getErr     error
-	createErr  error
-	updateErr  error
-	deleteErr  error
-	created    []AHQPolicy
-	updated    map[string]*AHQPolicy
-	deleted    []string
+	policies  []AHQPolicy
+	connErr   error
+	listErr   error
+	getErr    error
+	createErr error
+	updateErr error
+	deleteErr error
+	created   []AHQPolicy
+	updated   map[string]*AHQPolicy
+	deleted   []string
+
+	evidenceTasks []AHQEvidenceTask
+	listTasksErr  error
+	getTaskErr    error
+	createTaskErr error
+	updateTaskErr error
+	deleteTaskErr error
+	createdTasks  []AHQEvidenceTask
+	updatedTasks  map[string]*AHQEvidenceTask
+	deletedTasks  []string
 }
 
 func newStubClient() *stubAHQClient {
-	return &stubAHQClient{updated: make(map[string]*AHQPolicy)}
+	return &stubAHQClient{updated: make(map[string]*AHQPolicy), updatedTasks: make(map[string]*AHQEvidenceTask)}
 }
 
 func (c *stubAHQClient) TestConnection(ctx context.Context) error { return c.connErr }
@@ -91,6 +101,62 @@ func (c *stubAHQClient) DeletePolicy(ctx context.Context, id string) error {
 		return c.deleteErr
 	}
 	c.deleted = append(c.deleted, id)
+	return nil
+}
+
+func (c *stubAHQClient) ListEvidenceTasks(ctx context.Context, page, pageSize int) ([]AHQEvidenceTask, int, error) {
+	if c.listTasksErr != nil {
+		return nil, 0, c.listTasksErr
+	}
+	total := len(c.evidenceTasks)
+	if pageSize <= 0 {
+		return c.evidenceTasks, total, nil
+	}
+	start := page * pageSize
+	if start >= total {
+		return nil, total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return c.evidenceTasks[start:end], total, nil
+}
+
+func (c *stubAHQClient) GetEvidenceTask(ctx context.Context, id string) (*AHQEvidenceTask, error) {
+	if c.getTaskErr != nil {
+		return nil, c.getTaskErr
+	}
+	for _, t := range c.evidenceTasks {
+		if t.ID == id {
+			return &t, nil
+		}
+	}
+	return nil, fmt.Errorf("evidence task not found: %s", id)
+}
+
+func (c *stubAHQClient) CreateEvidenceTask(ctx context.Context, task *AHQEvidenceTask) (string, error) {
+	if c.createTaskErr != nil {
+		return "", c.createTaskErr
+	}
+	id := fmt.Sprintf("ahq-task-new-%d", len(c.createdTasks)+1)
+	c.createdTasks = append(c.createdTasks, *task)
+	return id, nil
+}
+
+func (c *stubAHQClient) UpdateEvidenceTask(ctx context.Context, id string, task *AHQEvidenceTask) error {
+	if c.updateTaskErr != nil {
+		return c.updateTaskErr
+	}
+	c.updatedTasks[id] = task
+	return nil
+}
+
+func (c *stubAHQClient) DeleteEvidenceTask(ctx context.Context, id string) error {
+	if c.deleteTaskErr != nil {
+		return c.deleteTaskErr
+	}
+	c.deletedTasks = append(c.deletedTasks, id)
 	return nil
 }
 
@@ -280,20 +346,109 @@ func TestAccountableHQ_ControlsNotManaged(t *testing.T) {
 	assert.Error(t, p.DeleteControl(context.Background(), "any"))
 }
 
-func TestAccountableHQ_EvidenceTasksNotManaged(t *testing.T) {
+func TestAccountableHQ_Capabilities_EvidenceTasks(t *testing.T) {
 	t.Parallel()
 	p := NewAccountableHQSyncProvider(newStubClient(), testhelpers.NewStubLogger())
+	assert.True(t, p.Capabilities().SupportsEvidenceTasks)
+}
 
-	tasks, n, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
-	assert.NoError(t, err)
-	assert.Equal(t, 0, n)
-	assert.Nil(t, tasks)
+func TestAccountableHQ_ListEvidenceTasks(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	c.evidenceTasks = []AHQEvidenceTask{
+		{ID: "ahq-task-1", Title: "Access Review", Status: "active"},
+		{ID: "ahq-task-2", Title: "Backup Verification", Status: "draft"},
+	}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
 
-	_, err = p.GetEvidenceTask(context.Background(), "any")
+	tasks, total, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, tasks, 2)
+	assert.Equal(t, "Access Review", tasks[0].Name)
+	assert.Equal(t, "ahq-task-1", tasks[0].ExternalIDs["accountablehq"])
+	assert.Empty(t, tasks[0].ReferenceID) // native ReferenceID is allocated only by NativeIdentity
+	assert.NotNil(t, tasks[0].SyncMetadata)
+}
+
+func TestAccountableHQ_GetEvidenceTask(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	c.evidenceTasks = []AHQEvidenceTask{{ID: "ahq-task-1", Title: "Access Review"}}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	task, err := p.GetEvidenceTask(context.Background(), "ahq-task-1")
+	require.NoError(t, err)
+	assert.Equal(t, "ahq-task-1", task.ID)
+	assert.Equal(t, "Access Review", task.Name)
+	assert.Equal(t, "ahq-task-1", task.ExternalIDs["accountablehq"])
+}
+
+func TestAccountableHQ_GetEvidenceTask_NotFound(t *testing.T) {
+	t.Parallel()
+	p := NewAccountableHQSyncProvider(newStubClient(), testhelpers.NewStubLogger())
+	_, err := p.GetEvidenceTask(context.Background(), "nonexistent")
 	assert.Error(t, err)
+}
 
-	assert.Error(t, p.PushEvidenceTask(context.Background(), &domain.EvidenceTask{}))
-	assert.Error(t, p.DeleteEvidenceTask(context.Background(), "any"))
+func TestAccountableHQ_PushEvidenceTask_Create(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	task := &domain.EvidenceTask{ID: "ET-0001", Name: "New Task"}
+	err := p.PushEvidenceTask(context.Background(), task)
+	require.NoError(t, err)
+	assert.Len(t, c.createdTasks, 1)
+	assert.Equal(t, "ahq-task-new-1", task.ExternalIDs["accountablehq"])
+}
+
+func TestAccountableHQ_PushEvidenceTask_Update(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	task := &domain.EvidenceTask{
+		ID:          "ET-0001",
+		Name:        "Updated Task",
+		ExternalIDs: map[string]string{"accountablehq": "ahq-task-existing"},
+	}
+	err := p.PushEvidenceTask(context.Background(), task)
+	require.NoError(t, err)
+	assert.Contains(t, c.updatedTasks, "ahq-task-existing")
+}
+
+func TestAccountableHQ_DeleteEvidenceTask(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	err := p.DeleteEvidenceTask(context.Background(), "ahq-task-delete-me")
+	require.NoError(t, err)
+	assert.Contains(t, c.deletedTasks, "ahq-task-delete-me")
+}
+
+func TestAccountableHQ_DetectChanges_EvidenceTasks(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	c := newStubClient()
+	c.evidenceTasks = []AHQEvidenceTask{
+		{ID: "ahq-task-1", Title: "Changed", UpdatedAt: now},
+		{ID: "ahq-task-2", Title: "Old", UpdatedAt: now.Add(-2 * time.Hour)},
+	}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	changes, err := p.DetectChanges(context.Background(), now.Add(-1*time.Hour))
+	require.NoError(t, err)
+
+	var taskChanges []interfaces.ChangeEntry
+	for _, ch := range changes.Changes {
+		if ch.EntityType == "evidence_task" {
+			taskChanges = append(taskChanges, ch)
+		}
+	}
+	require.Len(t, taskChanges, 1)
+	assert.Equal(t, "ahq-task-1", taskChanges[0].EntityID)
 }
 
 func TestAccountableHQ_RegisterWith(t *testing.T) {

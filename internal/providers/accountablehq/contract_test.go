@@ -71,6 +71,44 @@ func newContractSetup(t *testing.T) (*AccountableHQSyncProvider, *httptest.Serve
 		w.WriteHeader(http.StatusNotFound)
 	})
 
+	// List/create evidence tasks
+	mux.HandleFunc("/api/v1/evidence_tasks", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"data": map[string]string{"id": "ahq-task-created"},
+			})
+			return
+		}
+		json.NewEncoder(w).Encode(apiResponse{
+			Data: json.RawMessage(`[
+				{"id":"ahq-task-1","title":"Contract Task","status":"active","created_at":"2025-01-01T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
+				{"id":"ahq-task-2","title":"Second Task","status":"draft","created_at":"2025-06-01T00:00:00Z","updated_at":"2025-12-01T00:00:00Z"}
+			]`),
+			Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
+		})
+	})
+
+	// Get/Update/Delete single evidence task
+	mux.HandleFunc("/api/v1/evidence_tasks/ahq-task-1", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			json.NewEncoder(w).Encode(AHQEvidenceTask{
+				ID: "ahq-task-1", Title: "Contract Task", Status: "active",
+				CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
+				UpdatedAt: time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+			})
+		case "PUT":
+			w.WriteHeader(http.StatusOK)
+		case "DELETE":
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	mux.HandleFunc("/api/v1/evidence_tasks/nonexistent", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+
 	server := httptest.NewServer(mux)
 
 	client := NewHTTPClient(HTTPClientConfig{BaseURL: server.URL, APIKey: "contract-key"})
@@ -160,15 +198,118 @@ func TestContract_GetControl_Error(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestContract_ListEvidenceTasks_Empty(t *testing.T) {
+func TestContract_ListEvidenceTasks_ReturnsResults(t *testing.T) {
 	t.Parallel()
 	p, s := newContractSetup(t)
 	defer s.Close()
 
 	tasks, count, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 0, count)
-	assert.Empty(t, tasks)
+	assert.Greater(t, count, 0)
+	assert.NotEmpty(t, tasks)
+	assert.Equal(t, "ahq-task-1", tasks[0].ExternalIDs["accountablehq"])
+	assert.Empty(t, tasks[0].ReferenceID)
+	assert.NotEmpty(t, tasks[0].SyncMetadata.ContentHash["accountablehq"])
+}
+
+func TestContract_GetEvidenceTask_Exists(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	task, err := p.GetEvidenceTask(context.Background(), "ahq-task-1")
+	require.NoError(t, err)
+	assert.Equal(t, "ahq-task-1", task.ID)
+	assert.Equal(t, "Contract Task", task.Name)
+	assert.Equal(t, "ahq-task-1", task.ExternalIDs["accountablehq"])
+	assert.Empty(t, task.ReferenceID)
+	assert.NotEmpty(t, task.SyncMetadata.ContentHash["accountablehq"])
+}
+
+func TestContract_GetEvidenceTask_NotFound(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	_, err := p.GetEvidenceTask(context.Background(), "nonexistent")
+	assert.Error(t, err)
+}
+
+func TestContract_PushEvidenceTask_Create(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	task := makeDomainEvidenceTask("New Task")
+	err := p.PushEvidenceTask(context.Background(), &task)
+	require.NoError(t, err)
+	assert.Equal(t, "ahq-task-created", task.ExternalIDs["accountablehq"])
+}
+
+func TestContract_PushEvidenceTask_Update(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	task := makeDomainEvidenceTaskWithExt("Updated Task", "ahq-task-1")
+	err := p.PushEvidenceTask(context.Background(), &task)
+	assert.NoError(t, err)
+}
+
+func TestContract_DeleteEvidenceTask(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	err := p.DeleteEvidenceTask(context.Background(), "ahq-task-1")
+	assert.NoError(t, err)
+}
+
+func TestContract_DetectChanges_EvidenceTasks(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	changes, err := p.DetectChanges(context.Background(), since)
+	require.NoError(t, err)
+
+	var taskChanges []interfaces.ChangeEntry
+	for _, c := range changes.Changes {
+		if c.EntityType == "evidence_task" {
+			taskChanges = append(taskChanges, c)
+		}
+	}
+	// ahq-task-1 updated 2026-01-15 (after since), ahq-task-2 updated 2025-12-01 (before since)
+	require.Len(t, taskChanges, 1)
+	assert.Equal(t, "ahq-task-1", taskChanges[0].EntityID)
+}
+
+func TestContract_ResolveConflict_EvidenceTask(t *testing.T) {
+	t.Parallel()
+	p, s := newContractSetup(t)
+	defer s.Close()
+
+	conflict := interfaces.Conflict{
+		EntityType: "evidence_task",
+		EntityID:   "ET-0001",
+		Provider:   "accountablehq",
+		LocalHash:  "abc",
+		RemoteHash: "def",
+		DetectedAt: time.Now(),
+	}
+
+	for _, strategy := range []interfaces.ConflictResolution{
+		interfaces.ConflictResolutionLocalWins,
+		interfaces.ConflictResolutionRemoteWins,
+		interfaces.ConflictResolutionNewestWins,
+		interfaces.ConflictResolutionManual,
+	} {
+		p.ClearAuditLog()
+		err := p.ResolveConflict(context.Background(), conflict, strategy)
+		assert.NoError(t, err, "ResolveConflict(%s) should succeed", strategy)
+		assert.NotEmpty(t, p.AuditLog(), "ResolveConflict(%s) should record an audit entry", strategy)
+	}
 }
 
 // --- SyncProvider contract ---
@@ -294,6 +435,17 @@ func makeDomainPolicyWithExt(name, content, ahqID string) domain.Policy {
 	return domain.Policy{
 		Name:        name,
 		Content:     content,
+		ExternalIDs: map[string]string{"accountablehq": ahqID},
+	}
+}
+
+func makeDomainEvidenceTask(name string) domain.EvidenceTask {
+	return domain.EvidenceTask{Name: name}
+}
+
+func makeDomainEvidenceTaskWithExt(name, ahqID string) domain.EvidenceTask {
+	return domain.EvidenceTask{
+		Name:        name,
 		ExternalIDs: map[string]string{"accountablehq": ahqID},
 	}
 }

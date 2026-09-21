@@ -6,6 +6,7 @@ package accountablehq
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -230,4 +231,120 @@ func TestHTTPClient_ListPolicies_NoEnvelope(t *testing.T) {
 
 func TestHTTPClient_CompileTimeInterface(t *testing.T) {
 	var _ AccountableHQClient = (*HTTPClient)(nil)
+}
+
+func TestHTTPClient_EvidenceTasksCRUD(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	var createdBody, updatedBody []byte
+	var deletedID string
+
+	mux.HandleFunc("/api/v1/evidence_tasks", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			assert.Equal(t, "1", r.URL.Query().Get("page"))
+			assert.Equal(t, "25", r.URL.Query().Get("per_page"))
+			json.NewEncoder(w).Encode(apiResponse{
+				Data: json.RawMessage(`[{"id":"t1","title":"Task One"},{"id":"t2","title":"Task Two"}]`),
+				Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
+			})
+		case "POST":
+			createdBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"data": map[string]string{"id": "t-new-1"},
+			})
+		}
+	})
+
+	mux.HandleFunc("/api/v1/evidence_tasks/t1", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			json.NewEncoder(w).Encode(AHQEvidenceTask{ID: "t1", Title: "Task One", Status: "active"})
+		case "PUT":
+			updatedBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+		case "DELETE":
+			deletedID = "t1"
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := NewHTTPClient(HTTPClientConfig{BaseURL: server.URL, APIKey: "test-api-key"})
+
+	tasks, total, err := client.ListEvidenceTasks(context.Background(), 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, tasks, 2)
+	assert.Equal(t, "t1", tasks[0].ID)
+
+	task, err := client.GetEvidenceTask(context.Background(), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, "Task One", task.Title)
+
+	id, err := client.CreateEvidenceTask(context.Background(), &AHQEvidenceTask{Title: "New Task"})
+	require.NoError(t, err)
+	assert.Equal(t, "t-new-1", id)
+	assert.Contains(t, string(createdBody), "New Task")
+
+	err = client.UpdateEvidenceTask(context.Background(), "t1", &AHQEvidenceTask{Title: "Updated Task"})
+	require.NoError(t, err)
+	assert.Contains(t, string(updatedBody), "Updated Task")
+
+	err = client.DeleteEvidenceTask(context.Background(), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, "t1", deletedID)
+}
+
+func TestHTTPClient_GetEvidenceTask_NotFound(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	defer server.Close()
+
+	_, err := client.GetEvidenceTask(context.Background(), "nonexistent")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "404")
+}
+
+func TestHTTPClient_CreateEvidenceTask_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		w.Write([]byte("validation failed"))
+	})
+	defer server.Close()
+
+	_, err := client.CreateEvidenceTask(context.Background(), &AHQEvidenceTask{Title: "Bad"})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "422")
+}
+
+func TestHTTPClient_UpdateEvidenceTask_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte("forbidden"))
+	})
+	defer server.Close()
+
+	err := client.UpdateEvidenceTask(context.Background(), "t1", &AHQEvidenceTask{Title: "Fail"})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "403")
+}
+
+func TestHTTPClient_DeleteEvidenceTask_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte("not found"))
+	})
+	defer server.Close()
+
+	err := client.DeleteEvidenceTask(context.Background(), "nonexistent")
+	assert.Error(t, err)
 }

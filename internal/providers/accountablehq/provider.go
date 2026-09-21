@@ -33,6 +33,16 @@ type AccountableHQClient interface {
 	UpdatePolicy(ctx context.Context, id string, policy *AHQPolicy) error
 	// DeletePolicy deletes a policy.
 	DeletePolicy(ctx context.Context, id string) error
+	// ListEvidenceTasks returns all evidence tasks, optionally filtered.
+	ListEvidenceTasks(ctx context.Context, page, pageSize int) ([]AHQEvidenceTask, int, error)
+	// GetEvidenceTask returns a single evidence task by ID.
+	GetEvidenceTask(ctx context.Context, id string) (*AHQEvidenceTask, error)
+	// CreateEvidenceTask creates a new evidence task.
+	CreateEvidenceTask(ctx context.Context, task *AHQEvidenceTask) (string, error)
+	// UpdateEvidenceTask updates an existing evidence task.
+	UpdateEvidenceTask(ctx context.Context, id string, task *AHQEvidenceTask) error
+	// DeleteEvidenceTask deletes an evidence task.
+	DeleteEvidenceTask(ctx context.Context, id string) error
 }
 
 // AHQPolicy represents a policy in AccountableHQ's data model.
@@ -47,6 +57,17 @@ type AHQPolicy struct {
 	Category   string    `json:"category,omitempty"`
 	Owner      string    `json:"owner,omitempty"`
 	ReviewDate string    `json:"review_date,omitempty"`
+}
+
+// AHQEvidenceTask represents an evidence task in AccountableHQ's data model.
+type AHQEvidenceTask struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	Category    string    `json:"category,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // SyncAuditEntry records a single sync operation for audit trail purposes.
@@ -81,12 +102,14 @@ func (p *AccountableHQSyncProvider) RegisterWith(reg interfaces.ProviderRegistry
 
 func (p *AccountableHQSyncProvider) Name() string { return "accountablehq" }
 
-// Capabilities reports that AccountableHQ supports policies only, with write and change detection.
+// Capabilities reports that AccountableHQ supports policies and evidence
+// tasks, with write and change detection. Controls are not managed in
+// AccountableHQ.
 func (p *AccountableHQSyncProvider) Capabilities() interfaces.ProviderCapabilities {
 	return interfaces.ProviderCapabilities{
 		SupportsPolicies:      true,
 		SupportsControls:      false,
-		SupportsEvidenceTasks: false,
+		SupportsEvidenceTasks: true,
 		SupportsWrite:         true,
 		SupportsChangeDetect:  true,
 	}
@@ -127,7 +150,7 @@ func (p *AccountableHQSyncProvider) GetPolicy(ctx context.Context, id string) (*
 	return &pol, nil
 }
 
-// Controls and EvidenceTasks are not managed in AccountableHQ.
+// Controls are not managed in AccountableHQ.
 func (p *AccountableHQSyncProvider) ListControls(ctx context.Context, opts interfaces.ListOptions) ([]domain.Control, int, error) {
 	return nil, 0, nil
 }
@@ -137,11 +160,34 @@ func (p *AccountableHQSyncProvider) GetControl(ctx context.Context, id string) (
 }
 
 func (p *AccountableHQSyncProvider) ListEvidenceTasks(ctx context.Context, opts interfaces.ListOptions) ([]domain.EvidenceTask, int, error) {
-	return nil, 0, nil
+	page := opts.Page
+	pageSize := opts.PageSize
+	if pageSize == 0 {
+		pageSize = 100
+	}
+
+	ahqTasks, total, err := p.client.ListEvidenceTasks(ctx, page, pageSize)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list AccountableHQ evidence tasks: %w", err)
+	}
+
+	tasks := make([]domain.EvidenceTask, 0, len(ahqTasks))
+	for _, at := range ahqTasks {
+		task := convertTaskToDomain(at)
+		setTaskContentHash(&task, p.logger)
+		tasks = append(tasks, task)
+	}
+	return tasks, total, nil
 }
 
 func (p *AccountableHQSyncProvider) GetEvidenceTask(ctx context.Context, id string) (*domain.EvidenceTask, error) {
-	return nil, fmt.Errorf("evidence tasks not managed in AccountableHQ")
+	at, err := p.client.GetEvidenceTask(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get AccountableHQ evidence task %s: %w", id, err)
+	}
+	task := convertTaskToDomain(*at)
+	setTaskContentHash(&task, p.logger)
+	return &task, nil
 }
 
 func (p *AccountableHQSyncProvider) PushPolicy(ctx context.Context, policy *domain.Policy) error {
@@ -179,7 +225,33 @@ func (p *AccountableHQSyncProvider) PushControl(ctx context.Context, control *do
 }
 
 func (p *AccountableHQSyncProvider) PushEvidenceTask(ctx context.Context, task *domain.EvidenceTask) error {
-	return fmt.Errorf("evidence tasks not managed in AccountableHQ")
+	ahqID := ""
+	if task.ExternalIDs != nil {
+		ahqID = task.ExternalIDs["accountablehq"]
+	}
+
+	ahqTask := convertTaskFromDomain(task)
+
+	if ahqID != "" {
+		if err := p.client.UpdateEvidenceTask(ctx, ahqID, ahqTask); err != nil {
+			p.recordAudit(task.ID, ahqID, "exported", "error", "", err.Error())
+			return err
+		}
+		p.recordAudit(task.ID, ahqID, "exported", "", "", "")
+		return nil
+	}
+
+	newID, err := p.client.CreateEvidenceTask(ctx, ahqTask)
+	if err != nil {
+		p.recordAudit(task.ID, "", "exported", "error", "", err.Error())
+		return err
+	}
+	if task.ExternalIDs == nil {
+		task.ExternalIDs = make(map[string]string)
+	}
+	task.ExternalIDs["accountablehq"] = newID
+	p.recordAudit(task.ID, newID, "exported", "", "", "")
+	return nil
 }
 
 func (p *AccountableHQSyncProvider) DeletePolicy(ctx context.Context, id string) error {
@@ -191,7 +263,7 @@ func (p *AccountableHQSyncProvider) DeleteControl(ctx context.Context, id string
 }
 
 func (p *AccountableHQSyncProvider) DeleteEvidenceTask(ctx context.Context, id string) error {
-	return fmt.Errorf("evidence tasks not managed in AccountableHQ")
+	return p.client.DeleteEvidenceTask(ctx, id)
 }
 
 // ResolveConflict applies a conflict resolution strategy for a detected conflict.
@@ -201,8 +273,8 @@ func (p *AccountableHQSyncProvider) DeleteEvidenceTask(ctx context.Context, id s
 //   - newest_wins: Compare timestamps; most recently modified version wins
 //   - manual:      Flag conflict as unresolved; skip until user resolves
 func (p *AccountableHQSyncProvider) ResolveConflict(ctx context.Context, conflict interfaces.Conflict, resolution interfaces.ConflictResolution) error {
-	if conflict.EntityType != "policy" {
-		return fmt.Errorf("accountablehq: only policy conflicts are supported, got %s", conflict.EntityType)
+	if conflict.EntityType != "policy" && conflict.EntityType != "evidence_task" {
+		return fmt.Errorf("accountablehq: only policy conflicts and evidence_task conflicts are supported, got %s", conflict.EntityType)
 	}
 
 	switch resolution {
@@ -263,6 +335,28 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 				ChangeType: "updated",
 				Hash:       hash,
 				ModifiedAt: ap.UpdatedAt,
+			})
+		}
+	}
+
+	ahqTasks, _, err := p.client.ListEvidenceTasks(ctx, 0, 1000)
+	if err != nil {
+		return nil, fmt.Errorf("detect changes: %w", err)
+	}
+	for _, at := range ahqTasks {
+		if at.UpdatedAt.After(since) {
+			task := convertTaskToDomain(at)
+			setTaskContentHash(&task, p.logger)
+			hash := ""
+			if task.SyncMetadata != nil {
+				hash = task.SyncMetadata.ContentHash["accountablehq"]
+			}
+			changes = append(changes, interfaces.ChangeEntry{
+				EntityType: "evidence_task",
+				EntityID:   at.ID,
+				ChangeType: "updated",
+				Hash:       hash,
+				ModifiedAt: at.UpdatedAt,
 			})
 		}
 	}
@@ -361,5 +455,57 @@ func convertFromDomain(p *domain.Policy) *AHQPolicy {
 		Content:  p.Content,
 		Status:   p.Status,
 		Category: p.Category,
+	}
+}
+
+// setTaskContentHash computes and stores the SHA-256 content hash on a domain evidence task.
+func setTaskContentHash(task *domain.EvidenceTask, log logger.Logger) {
+	if task.SyncMetadata == nil {
+		task.SyncMetadata = &domain.SyncMetadata{}
+	}
+	if task.SyncMetadata.ContentHash == nil {
+		task.SyncMetadata.ContentHash = make(map[string]string)
+	}
+	if task.SyncMetadata.LastSyncTime == nil {
+		task.SyncMetadata.LastSyncTime = make(map[string]time.Time)
+	}
+
+	hash, err := domain.ComputeContentHash(task)
+	if err != nil {
+		log.Warn("failed to compute content hash for AccountableHQ evidence task",
+			logger.String("id", task.ID), logger.String("error", err.Error()))
+		return
+	}
+	task.SyncMetadata.ContentHash["accountablehq"] = hash
+	task.SyncMetadata.LastSyncTime["accountablehq"] = time.Now()
+}
+
+// convertTaskToDomain converts an AccountableHQ evidence task to a domain
+// evidence task. The AHQ id becomes the native ID and is recorded in
+// ExternalIDs; it is never used as the native ReferenceID, which is
+// allocated only by NativeIdentity.
+func convertTaskToDomain(at AHQEvidenceTask) domain.EvidenceTask {
+	return domain.EvidenceTask{
+		ID:          at.ID,
+		Name:        at.Title,
+		Description: at.Description,
+		Status:      at.Status,
+		Category:    at.Category,
+		CreatedAt:   at.CreatedAt,
+		UpdatedAt:   at.UpdatedAt,
+		ExternalIDs: map[string]string{"accountablehq": at.ID},
+		SyncMetadata: &domain.SyncMetadata{
+			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
+		},
+	}
+}
+
+// convertTaskFromDomain converts a domain evidence task to an AccountableHQ evidence task.
+func convertTaskFromDomain(t *domain.EvidenceTask) *AHQEvidenceTask {
+	return &AHQEvidenceTask{
+		Title:       t.Name,
+		Description: t.Description,
+		Status:      t.Status,
+		Category:    t.Category,
 	}
 }

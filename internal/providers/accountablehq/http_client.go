@@ -208,6 +208,131 @@ func (c *HTTPClient) DeletePolicy(ctx context.Context, id string) error {
 	return nil
 }
 
+func (c *HTTPClient) ListEvidenceTasks(ctx context.Context, page, pageSize int) ([]AHQEvidenceTask, int, error) {
+	if pageSize == 0 {
+		pageSize = 25
+	}
+	url := fmt.Sprintf("%s/api/v1/evidence_tasks?page=%d&per_page=%d", c.baseURL, page+1, pageSize) // API is 1-indexed
+
+	body, meta, err := c.doGet(ctx, url)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var tasks []AHQEvidenceTask
+	if err := json.Unmarshal(body, &tasks); err != nil {
+		return nil, 0, fmt.Errorf("parse evidence tasks: %w", err)
+	}
+
+	total := len(tasks)
+	if meta != nil {
+		total = meta.Total
+	}
+	return tasks, total, nil
+}
+
+func (c *HTTPClient) GetEvidenceTask(ctx context.Context, id string) (*AHQEvidenceTask, error) {
+	url := fmt.Sprintf("%s/api/v1/evidence_tasks/%s", c.baseURL, id)
+
+	body, _, err := c.doGet(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+
+	var task AHQEvidenceTask
+	if err := json.Unmarshal(body, &task); err != nil {
+		return nil, fmt.Errorf("parse evidence task: %w", err)
+	}
+	return &task, nil
+}
+
+func (c *HTTPClient) CreateEvidenceTask(ctx context.Context, task *AHQEvidenceTask) (string, error) {
+	url := fmt.Sprintf("%s/api/v1/evidence_tasks", c.baseURL)
+
+	data, err := json.Marshal(task)
+	if err != nil {
+		return "", fmt.Errorf("marshal evidence task: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(data)))
+	if err != nil {
+		return "", fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("create evidence task: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("create evidence task failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var result struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", fmt.Errorf("parse create response: %w", err)
+	}
+	return result.Data.ID, nil
+}
+
+func (c *HTTPClient) UpdateEvidenceTask(ctx context.Context, id string, task *AHQEvidenceTask) error {
+	url := fmt.Sprintf("%s/api/v1/evidence_tasks/%s", c.baseURL, id)
+
+	data, err := json.Marshal(task)
+	if err != nil {
+		return fmt.Errorf("marshal evidence task: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "PUT", url, strings.NewReader(string(data)))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("update evidence task: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("update evidence task failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+	return nil
+}
+
+func (c *HTTPClient) DeleteEvidenceTask(ctx context.Context, id string) error {
+	url := fmt.Sprintf("%s/api/v1/evidence_tasks/%s", c.baseURL, id)
+
+	req, err := http.NewRequestWithContext(ctx, "DELETE", url, nil)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete evidence task: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("delete evidence task failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+	return nil
+}
+
 func (c *HTTPClient) setHeaders(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
