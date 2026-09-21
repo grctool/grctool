@@ -29,8 +29,9 @@ Current-product operator stories for the master index live in:
 - FEAT-013 (map auditor requests onto evidence tasks, augment gaps, collect
   and summarize on the task's schedule) — specified, not yet shipped.
   Operator commands: `grctool request` (list, mappings, local task
-  additions) and `grctool evidence update` (capture and evaluate tasks
-  missing evidence in the current window).
+  additions), `grctool evidence update` (capture and evaluate tasks missing
+  evidence in the current window), and `grctool evidence package` (annotated
+  request plus one zip folder per requested item).
 
 ## Primary User Personas
 

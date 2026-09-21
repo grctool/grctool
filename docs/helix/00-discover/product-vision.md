@@ -43,7 +43,10 @@ Current product, with named quality gaps rather than roadmap status:
   are mapped onto that list and augmented locally where they do not cover
   the ask. `grctool evidence update` captures evidence for mapped tasks that
   have none in the current collection window, summarizes it, and evaluates
-  it. Each run is recorded against that evidence's collection schedule.
+  it. `grctool evidence package` answers the list: the request with a summary
+  column of what was included, and a zip with one folder of description and
+  raw data per requested item. Each collection is recorded against that
+  evidence's collection schedule.
 
 What this boundary does **not** yet include, and which remains roadmap:
 
@@ -122,7 +125,8 @@ GRCTool is the canonical registry for all compliance artifacts:
   tasks, augment gaps, collect from upstream sources, summarize, and record
   collection time against each task's schedule. Mapping and local task
   additions are `grctool request`. Filling and evaluating the current window
-  is `grctool evidence update` *(specified in FEAT-013; not yet shipped)*
+  is `grctool evidence update`. The response to the list is `grctool evidence
+  package` *(specified in FEAT-013; not yet shipped)*
 
 ### Phase 3: Compliance Platform (Future — v3.x)
 GRCTool evolves into a full compliance orchestration platform:

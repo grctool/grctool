@@ -50,6 +50,11 @@ When that summary needs a prose narrative, a human or external agent writes it
 from the assembled prompt. The package still keeps the collection timestamp and
 the schedule period whether or not a narrative is added.
 
+The auditor-facing response is not `grctool evidence generate --all`. That
+command writes one task's files. `grctool evidence package` (FEAT-013) is the
+command that annotates the request list and zips one folder per requested
+item around those files.
+
 ## Problem Statement
 
 Even with automated tool data, converting raw infrastructure outputs into auditor-ready evidence narratives requires domain expertise and significant writing effort. Compliance engineers spend hours per evidence task translating Terraform configs, GitHub permission matrices, and workflow analyses into structured evidence that addresses specific control requirements. AI can automate this synthesis — but only if given rich, structured context about the task requirements, related controls, applicable policies, and available tool outputs. The evidence generation pipeline must be transparent (reasoning visible), traceable (sources cited), and reviewable (human approval before submission).

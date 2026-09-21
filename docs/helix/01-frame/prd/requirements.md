@@ -144,6 +144,14 @@ already mapped to the task, records the summary and the window, and
 evaluates the evidence. Tasks that are already current are skipped.
 Evaluation does not submit, and it does not call a model API.
 
+The response to the list is `grctool evidence package`. It writes the request
+list with one added column, `included_summary`, and a zip with one folder per
+requested item. The folder holds a description and a copy of the raw evidence
+already collected for the mapped tasks. It does not collect, evaluate, or
+call a model. The per-task files, the stored summary, and the evaluation
+score already exist; this command is the assembly of those pieces against
+the request.
+
 ### Explicitly not this requirement
 
 - A separate "audit report" artifact that replaces the evidence package.

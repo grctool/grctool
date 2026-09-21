@@ -18,7 +18,7 @@ updated: 2026-09-21
 |-------|-------|
 | Status | Specified — not yet shipped |
 | Priority | P0 |
-| Implementation | none yet; intended commands `grctool request` and `grctool evidence update` |
+| Implementation | none yet; intended commands `grctool request`, `grctool evidence update`, and `grctool evidence package` |
 
 ---
 
@@ -40,10 +40,11 @@ The master index stays authoritative. Augmented tasks are GRCTool-native.
 Tugboat is not pushed a new document set.
 
 The operator maintains the request list, the mappings, and the local task
-set with `grctool request`. The command that brings collection current is
-`grctool evidence update`: it finds mapped tasks with no evidence in the
-current collection window, captures that evidence, and evaluates it. See
-Operator tool and Collection update.
+set with `grctool request`. `grctool evidence update` finds mapped tasks
+with no evidence in the current collection window, captures that evidence,
+and evaluates it. `grctool evidence package` answers the request: an
+annotated copy of the list, plus a zip with one folder per requested item.
+See Operator tool, Collection update, and Evidence package.
 
 ## Problem Statement
 
@@ -93,6 +94,12 @@ not show that evidence was collected on the schedule the task requires.
   only tasks with no evidence in the current window, then evaluates what it
   captured or what was already there and not yet evaluated. It does not
   submit, and it does not call a model API.
+- FR-011: `grctool evidence package` builds the response to an auditor
+  request list, as specified under Evidence package. The response is the
+  request list with one added summary column, and a zip with one folder per
+  requested item. Each folder holds a description and the raw evidence
+  already collected. The command does not collect, evaluate, submit, or call
+  a model API.
 
 ### Non-functional
 
@@ -250,6 +257,101 @@ Exit 0 when every selected task was skipped or completed. Exit 1 when any
 task failed or was blocked. Exit 2 when the period, the window, or the
 config is invalid.
 
+## Evidence package
+
+`grctool evidence package` is the command that answers an auditor's list.
+It does not collect or evaluate. Those steps are `grctool evidence update`
+and `grctool evidence generate`. This command only packs what is already
+stored.
+
+The pieces already exist and are not the response. `grctool request` holds
+the list and the mappings. `grctool evidence generate` and `grctool tool
+evidence-writer` write per-task files under `evidence/<task-id>/<window>/`.
+`grctool evidence update` stores the source-attributed summary, the
+collection time, and the window. `grctool evidence evaluate` stores a score.
+`grctool evidence generate --all` walks the task corpus, not the auditor's
+list. Nothing today emits the annotated list or the one-folder-per-item zip.
+This command is that assembly. It is not a FEAT-008 tool.
+
+It is also not the multi-framework `evidence package --framework` command
+described in older compliance notes. This command takes no `--framework`
+flag and does not merge frameworks into one narrative.
+
+### Input
+
+The input is the request list for `--period`, using the same period rules as
+`grctool evidence update`. Row order is the list order.
+
+`--from <file.csv>` uses that file as the input instead. Every original
+column is copied unchanged. Rows match a recorded request when
+`--match-column` equals a request id or the request statement. With no
+`--match-column`, a row matches when one cell equals a request statement
+exactly. A row that matches nothing is still a requested item.
+
+### Annotated list
+
+The annotated list is the input with one column appended, `included_summary`.
+An existing column of that name is not overwritten; the command fails before
+writing. The column says what was included for that row:
+
+- The stored summary for each mapped task whose window was packed, prefixed
+  with the task ref. A summary a human or external agent has already stored
+  is used as stored.
+- When a mapped task has raw files but no stored summary, the cell says which
+  task and window were included and that no summary is stored. It does not
+  invent prose.
+- When a row has no mapped task, or a mapped task has no evidence in the
+  packed window, the cell says that, naming the task and window.
+
+The same bytes are written twice: `<output-basename>.csv` next to the zip,
+and `request.csv` at the root of the zip.
+
+### Zip
+
+`--output` is required and is the zip path. The command writes only that
+zip, the csv beside it, and nothing in the master index. Running it again
+replaces those two files. It does not append.
+
+The zip contains one folder per input row, in input order. A folder is named
+`<request-id>_<sanitized statement>` using the existing task-name sanitizer.
+An unmatched `--from` row uses its 1-based row number instead of a request
+id. The folder always contains:
+
+- `description.md` — the request id and statement, each mapped task's name
+  and ref, the window packed, the collection time and evaluation result when
+  those are stored, the summary text or an explicit "no summary stored", and
+  the list of raw files copied. A gap is stated here. It is not a narrative
+  rewrite.
+- `raw/<task-ref>/<window>/` — a copy of that task's evidence files for the
+  packed window. Paths inside the window directory are preserved.
+
+Files are copied. They are not reformatted. Hidden pipeline state is not
+raw evidence and is not copied: `.submitted`, `archive`, and `.validation`.
+
+A request mapped to several tasks still gets one folder. Each task's files
+sit under their own `raw/<task-ref>/<window>/`. Tasks on different intervals
+can contribute different window labels. `--window` packs that window for
+every selected task instead of each task's current window. The current-window
+rule is the one Collection update uses. A weekly task has no window label, so
+its raw directory is absent and the description says so.
+
+An empty item still gets its folder and description. `raw/` is omitted when
+there is nothing to copy.
+
+### What it refuses to do
+
+The command does not run a collection tool, does not evaluate, does not
+submit, and does not call a model. It does not change requests, mappings,
+tasks, or evidence files.
+
+`--dry-run` prints each row, the folder name, and whether raw files would be
+copied. It writes nothing.
+
+By default a gap does not stop the package. The summary column and the
+description carry it, and the command exits 0 when the zip is written.
+`--strict` writes nothing and exits 1 when any row has no raw data. Exit 2
+when the period, the window, `--output`, or the `--from` file is invalid.
+
 ## User Stories
 
 ### US-129: See the auditor's list separately from the task corpus [FEAT-013]
@@ -375,6 +477,36 @@ task by hand.
 - Given tool output and no model API, when the summary and the evaluation
   are produced, then neither calls a model and nothing is submitted.
 
+### US-135: Answer the request with an annotated list and a zip [FEAT-013]
+
+**As an** operator sending evidence back against an auditor's list
+**I want** the response to be that list plus one folder of evidence per row
+**so that** an auditor can read what was included and open the raw data
+without learning the task corpus.
+
+**Acceptance criteria**:
+
+- Given two requests, the first mapped to `ET-0047` and `ET-0048` and the
+  second mapped to nothing, when the operator runs `grctool evidence package`,
+  then the annotated list has both rows, in that order, with an
+  `included_summary` column, and the zip has two folders.
+- Given the first request, when the zip is opened, then its folder contains
+  `description.md` and `raw/ET-0047/<window>/` and `raw/ET-0048/<window>/`
+  copies of the collected files, and no `.submitted`, `archive`, or
+  `.validation` directory.
+- Given a stored summary on `ET-0047` and none on `ET-0048`, when the
+  annotated list is read, then the first row's summary column contains the
+  stored summary and states that `ET-0048` has no summary, and no model is
+  called.
+- Given `--from requests.csv` whose columns do not include `included_summary`,
+  when the package is written, then every original column is unchanged and
+  `included_summary` is the last column.
+- Given a request whose window has no files, when the command runs without
+  `--strict`, then that folder still exists, its description says the raw
+  data is missing, and the master index is unchanged.
+- Given the same inputs, when the command runs again, then the zip and the
+  csv are replaced and no second copy is nested inside the zip.
+
 ## Out of Scope
 
 - Generating a narrative audit report that replaces the evidence package.
@@ -384,6 +516,9 @@ task by hand.
   period inside `grctool request`.
 - Submitting, reviewing, or replacing evidence from `grctool evidence update`.
 - Recapturing a window that already has evidence.
+- Collecting, evaluating, or submitting from `grctool evidence package`.
+- A multi-framework package command, or a `--framework` flag on
+  `grctool evidence package`.
 - Pushing augmented tasks or summaries to Tugboat as documents.
 - First-party LLM API synthesis (hx-c912ba38, FEAT-009).
 - Interactive conflict adjudication and multi-framework control models.
@@ -397,13 +532,14 @@ task by hand.
 - FEAT-003 — collection schedule and period
 - FEAT-004 — native IDs for augmented tasks
 - FEAT-010 — evidence evaluation scorer called by `grctool evidence update`; submission stays a separate step
-- FEAT-009 — external narrative synthesis when a summary must be rewritten
-  in prose; not required for the source-attributed tool summary
+- FEAT-009 — per-task evidence files the package copies, and external narrative
+  synthesis when a summary must be rewritten in prose; not required for the
+  source-attributed summary column
 
 ## Success Metric
 
 An operator can take an auditor's list, map it onto the existing task
-corpus, and add only the missing tasks with `grctool request`, then bring
-the current window current with `grctool evidence update` — capture only the
-gaps, evaluate them, and keep a period-stamped summary — without re-keying
-the Tugboat export and without an undated pile of tool output.
+corpus, and add only the missing tasks with `grctool request`, bring the
+current window current with `grctool evidence update`, and answer the list
+with `grctool evidence package`: the same list plus a summary column, and a
+zip with one folder of description and raw data per requested item.
