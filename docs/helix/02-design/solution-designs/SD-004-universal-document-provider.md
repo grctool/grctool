@@ -5,7 +5,7 @@ category: "solution-design"
 tags: ["provider", "adapter", "multi-source", "domain-model", "sync", "hexagonal-architecture"]
 related: ["adr-006", "adr-010", "adr-011", "SD-001", "data-design"]
 created: 2026-03-17
-updated: 2026-04-02
+updated: 2026-09-21
 ---
 
 # SD-004: Universal Document Provider Framework
@@ -14,12 +14,19 @@ updated: 2026-04-02
 
 This document describes the solution design for the Universal Document Provider Framework in GRCTool. The framework introduces a pluggable provider abstraction for compliance data sources, fixes inconsistent domain model ID types, adds external ID tracking for multi-provider scenarios, and refactors the existing Tugboat integration as the first provider implementation. It implements the system-of-record vision from ADR-010 and the provider framework decision from ADR-011.
 
-Scope note: this design is the target architecture for the provider-framework
-roadmap. The current shipped repository still operates primarily as a
-Tugboat-centered CLI with local persistence. Present-tense statements in this
-document describe the intended end state of FEAT-004 and related roadmap work,
-not a claim that GRCTool already behaves as a fully authoritative
-multi-provider system of record.
+Scope note: this design documents the provider-framework architecture. As of
+2026-09-21, the framework itself is implemented: the `DataProvider`,
+`SyncProvider`, and `ProviderRegistry` interfaces exist in
+`internal/interfaces/provider.go`, and three provider implementations exist
+that register into it when enabled in `.grctool.yaml` —
+`TugboatDataProvider` (read-only plus evidence submission), and
+`AccountableHQSyncProvider` and `GDriveSyncProvider` (bidirectional, scaffold
+and partial respectively — see SD-001 and SD-002). `grctool provider status`
+and `grctool index list` surface registry and master-index state for
+whichever providers are enabled. `SyncService`'s primary sync orchestration
+still calls `*tugboat.Client` directly rather than routing exclusively
+through the `ProviderRegistry` (Phase 5 below); that wiring migration is the
+main remaining gap between this document and the shipped sync path.
 
 ---
 
@@ -49,12 +56,14 @@ The provider framework introduces new **port interfaces** (`DataProvider`, `Sync
               +------+--------+  +---------+  +------+-------+
                      |                               |
           +----------+----------+         +----------+-----------+
-          | TugboatDataProvider |         | Future: AccountableHQ|
-          | (proof of concept)  |         | SyncProvider         |
-          +---------------------+         +----------------------+
+          | TugboatDataProvider |         | AccountableHQSync-   |
+          | (DataProvider,      |         | Provider (scaffold), |
+          | EvidenceSubmitter)  |         | GDriveSyncProvider   |
+          +---------------------+         | (partial)            |
+                     |                     +----------------------+
                      |                               |
                      v                               v
-              [Tugboat Logic API]          [AccountableHQ API]
+              [Tugboat Logic API]      [AccountableHQ API / Google Drive API]
 ```
 
 ---

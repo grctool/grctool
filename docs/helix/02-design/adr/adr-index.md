@@ -5,7 +5,7 @@ category: "adr"
 tags: ["architecture", "decisions", "design", "rationale"]
 related: ["system-design", "security-design", "requirements"]
 created: 2025-01-10
-updated: 2026-03-17
+updated: 2026-09-21
 helix_mapping: "Backfilled from codebase evidence"
 ---
 
@@ -521,9 +521,9 @@ We will implement an agentic workflow architecture where the evidence orchestrat
 
 ### Decision
 
-GRCTool will become the **system of record** for compliance data. Policies, controls, control mappings, and evidence tasks will be first-class entities managed by GRCTool with a local master index as the canonical registry. External systems (Tugboat Logic, GitHub, Terraform, Google Workspace, future platforms) will integrate through bidirectional adapter interfaces — import, export, and sync — rather than serving as the upstream source of truth.
+GRCTool will become the **system of record** for compliance data. Policies, controls, control mappings, and evidence tasks will be first-class entities managed by GRCTool with a local master index as the canonical registry. External systems integrate through the `DataProvider`/`SyncProvider` adapter interfaces defined in ADR-011: a provider may be read-only (`DataProvider`) or bidirectional (`SyncProvider`), depending on what the platform supports and what the integration needs. Tugboat Logic integrates as a `DataProvider` plus an `EvidenceSubmitter` — GRCTool reads policies, controls, and evidence tasks from Tugboat and submits evidence to it, but does not push policy or control documents back. Bidirectional document sync (`SyncProvider`) is implemented for platforms where round-tripping documents is the goal, such as AccountableHQ and Google Drive.
 
-**Key Points**: Master index with GRCTool-native identifiers | Bidirectional integration adapters (import/export/sync) | Configurable conflict resolution (local_wins, remote_wins, manual, newest_wins) | Tugboat Logic becomes one integration target, not THE source | Phased migration from aggregator to system of record
+**Key Points**: Master index with GRCTool-native identifiers | Adapter interfaces support read-only or bidirectional integration depending on the platform | Configurable conflict resolution (local_wins, remote_wins, manual, newest_wins) | Tugboat Logic becomes one integration target, not THE source, and remains read-plus-submission rather than full document sync | Phased migration from aggregator to system of record
 
 ### Alternatives
 
@@ -571,7 +571,8 @@ GRCTool will become the **system of record** for compliance data. Policies, cont
 | Success Metric | Review Trigger |
 |----------------|----------------|
 | All compliance artifacts have GRCTool-native IDs in the master index | Artifacts found without canonical IDs |
-| Bidirectional sync with Tugboat Logic operates without data loss | Sync produces data inconsistencies or silent data loss |
+| Read integration with Tugboat Logic (`DataProvider` + `EvidenceSubmitter`) operates without data loss | Sync or submission produces data inconsistencies or silent data loss |
+| Bidirectional sync with `SyncProvider`-capable platforms (AccountableHQ, Google Drive) operates without data loss | Sync produces data inconsistencies or silent data loss |
 | New integration target can be added by implementing adapter interface only | Adding a platform requires modifying core logic |
 | Migration from Tugboat-as-source completes without manual data repair | Migration requires manual intervention for > 5% of artifacts |
 
@@ -583,21 +584,33 @@ GRCTool will become the **system of record** for compliance data. Policies, cont
 |------|--------|----------|---------|------------|
 | 2026-03-17 | Accepted | Engineering Team | ADR-006, ADR-010 | Med |
 
-**Implementation status (2026-04-02):** This ADR's decision has been partially
-implemented. All domain entity IDs are unified as `string`. `ExternalIDs` and
-`SyncMetadata` fields exist on all domain entities. `DataProvider`,
-`SyncProvider`, and `ProviderRegistry` interfaces are defined and tested. The
-Tugboat adapter is refactored as `TugboatDataProvider`. Remaining gaps:
-ContentHash computation, CLI index surface, ProviderInfo metadata.
-Status upgraded from "Proposed" to "Accepted" to reflect that the architectural
-decision is committed and partially shipped.
+**Implementation status (2026-09-21):** This ADR's decision is fully
+implemented for the core framework. All domain entity IDs are unified as
+`string`. `ExternalIDs` and `SyncMetadata` fields exist on all domain
+entities. `DataProvider`, `SyncProvider`, and `ProviderRegistry` interfaces
+are defined and tested in `internal/interfaces/provider.go`, including
+`Capabilities()` and `ListProviderInfo()`. The Tugboat adapter is refactored
+as `TugboatDataProvider`, implementing `DataProvider`, `EvidenceSubmitter`,
+and `RelationshipQuerier` — it does not implement `SyncProvider`, since
+Tugboat remains a read-plus-evidence-submission integration rather than a
+bidirectional document sync target. The three gaps noted in the prior status
+update are now closed: `ContentHash` computation is implemented
+(`internal/domain/content_hash.go`, used by the AccountableHQ and Google
+Drive providers), the CLI index surface is implemented (`grctool index list`,
+`grctool provider status`), and `ProviderInfo` metadata is implemented and
+served by `ProviderRegistry.ListProviderInfo()`. AccountableHQ and Google
+Drive implement `SyncProvider` as scaffold/partial integrations (see SD-001,
+SD-002); their production maturity is tracked by those solution designs, not
+by this ADR's framework scope.
+Status remains "Accepted": the architectural decision is committed and the
+framework is shipped.
 
 ### Context
 
 | Aspect | Description |
 |--------|-------------|
 | Problem | GRCTool's domain model originally had inconsistent ID types: `Policy.ID` was `string`, while `Control.ID` and `EvidenceTask.ID` were `int`. Tugboat Logic was the only data source, hardwired through `SyncService`. The system-of-record vision (ADR-010) required pluggable providers, but no provider abstraction existed. |
-| Current State | As of 2026-04-02, the core provider framework is implemented: all domain IDs are `string`, `ExternalIDs` and `SyncMetadata` fields exist on all entities, `DataProvider`/`SyncProvider`/`ProviderRegistry` interfaces are defined in `internal/interfaces/provider.go`, and the Tugboat adapter implements `DataProvider`. The `SyncService` uses the provider registry alongside a direct `tugboat.Client` reference. ContentHash computation and some CLI surfaces remain unimplemented. |
+| Current State | As of 2026-09-21, the provider framework is implemented: all domain IDs are `string`, `ExternalIDs` and `SyncMetadata` fields exist on all entities, `DataProvider`/`SyncProvider`/`ProviderRegistry` interfaces (including `Capabilities()`, `ContentHash`, and `ProviderInfo`) are defined in `internal/interfaces/provider.go`, and the Tugboat, AccountableHQ, and Google Drive adapters implement them. `SyncService`'s main sync path (`syncPolicies`, `syncControls`, `syncEvidenceTasks`) still calls `*tugboat.Client` directly alongside holding a provider registry reference; migrating that path to route exclusively through the registry (SD-004 Phase 5) is the main outstanding wiring gap. |
 | Requirements | Pluggable data providers that return domain entities; consistent ID types across all domain entities; external ID tracking per provider; backward-compatible migration path for existing Tugboat-synced data; conflict detection for bidirectional sync scenarios |
 
 ### Decision

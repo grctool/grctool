@@ -5,7 +5,7 @@ category: "contracts"
 tags: ["contracts", "interfaces", "api", "cli", "tools"]
 related: ["system-design", "adr-index", "data-design"]
 created: 2025-01-10
-updated: 2025-01-10
+updated: 2026-09-21
 helix_mapping: "Backfilled from codebase evidence"
 ---
 
@@ -23,7 +23,7 @@ This document defines the external and internal interface contracts for GRCTool.
 | API-004 | Storage Interface | Library | Approved |
 | API-005 | Configuration Interface | Library | Approved |
 | API-006 | Authentication Interface | Library | Approved |
-| API-007 | Provider Registry Interface | Library | Proposed |
+| API-007 | Provider Registry Interface | Library | Approved |
 
 ---
 
@@ -937,8 +937,8 @@ Authentication errors must be categorized:
 ## API-007: Provider Registry Interface
 
 **Type**: Library (Go Interface)
-**Status**: Proposed
-**Version**: 0.1.0
+**Status**: Approved
+**Version**: 1.0.0
 **Source**: `internal/interfaces/provider.go`, `internal/providers/registry.go`
 **Design**: [SD-004: Universal Document Provider Framework](docs/helix/02-design/solution-designs/SD-004-universal-document-provider.md)
 
@@ -1018,21 +1018,23 @@ type RelationshipQuerier interface {
 
 ### Provider Registry
 
-Currently a concrete struct in `internal/providers/registry.go`. Target: extract interface into `internal/interfaces/`.
+The `ProviderRegistry` interface is defined in `internal/interfaces/provider.go` and implemented by the concrete struct in `internal/providers/registry.go`. Service-layer consumers depend on the interface, not the concrete type.
 
-**Current signatures**:
+**Interface signatures** (`internal/interfaces/provider.go`):
 
 ```go
-func (r *ProviderRegistry) Register(provider DataProvider) error
-func (r *ProviderRegistry) Get(name string) (DataProvider, error)
-func (r *ProviderRegistry) GetSyncProvider(name string) (SyncProvider, error)
-func (r *ProviderRegistry) List() []string
-func (r *ProviderRegistry) ListSyncProviders() []string
-func (r *ProviderRegistry) Remove(name string)
-func (r *ProviderRegistry) Has(name string) bool
-func (r *ProviderRegistry) Count() int
-func (r *ProviderRegistry) HealthCheck(ctx context.Context) map[string]error
+type ProviderRegistry interface {
+    Register(provider DataProvider) error
+    Get(name string) (DataProvider, error)
+    GetSyncProvider(name string) (SyncProvider, error)
+    List() []string
+    ListSyncProviders() []string
+    HealthCheck(ctx context.Context) map[string]error
+    ListProviderInfo(ctx context.Context) ([]ProviderInfo, error)
+}
 ```
+
+**Additional concrete-only methods** (on the struct, not the interface): `Remove(name string)`, `Has(name string) bool`, `Count() int` — implementation conveniences not needed by service consumers.
 
 ### Registered Providers
 
@@ -1044,7 +1046,7 @@ func (r *ProviderRegistry) HealthCheck(ctx context.Context) map[string]error
 
 ### Provider Configuration
 
-Providers are declared in `.grctool.yaml`. The `ProvidersConfig` type exists in `internal/config/config.go` but is not yet wired to provider initialization:
+Providers are declared in `.grctool.yaml`. The `ProvidersConfig` type in `internal/config/config.go` is wired to provider initialization via `InitGlobalRegistry`/`InitFromConfig` in `internal/providers/factory.go`:
 
 ```yaml
 providers:
