@@ -1,0 +1,11 @@
+{"event":"acquire","lock_name":"tracker.lock","operation":"pre_dispatch_commits","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.16401627Z"}
+{"event":"acquire","lock_name":"index.lock","operation":"index.add","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.168149367Z"}
+{"event":"release","lock_name":"index.lock","operation":"index.add","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.168149367Z","released_at":"2026-09-21T15:39:33.173843686Z","duration_ms":5}
+{"event":"acquire","lock_name":"index.lock","operation":"index.commit","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.176923404Z"}
+{"event":"release","lock_name":"index.lock","operation":"index.commit","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.176923404Z","released_at":"2026-09-21T15:39:33.208851141Z","duration_ms":31}
+{"event":"release","lock_name":"tracker.lock","operation":"pre_dispatch_commits","holder_pid":960904,"acquired_at":"2026-09-21T15:39:33.16401627Z","released_at":"2026-09-21T15:39:33.229556303Z","duration_ms":65}
+{"event":"acquire","lock_name":"tracker.lock","operation":"pre_dispatch_commits","holder_pid":963656,"acquired_at":"2026-09-21T15:42:58.487268429Z"}
+{"event":"acquire","lock_name":"index.lock","operation":"index.add","holder_pid":963656,"acquired_at":"2026-09-21T15:42:58.491629374Z"}
+{"event":"release","lock_name":"index.lock","operation":"index.add","holder_pid":963656,"acquired_at":"2026-09-21T15:42:58.491629374Z","released_at":"2026-09-21T15:42:58.497038666Z","duration_ms":5}
+{"event":"acquire","lock_name":"index.lock","operation":"index.commit","holder_pid":963656,"acquired_at":"2026-09-21T15:42:58.500381428Z"}
+{"event":"release","lock_name":"index.lock","operation":"index.commit","holder_pid":963656,"acquired_at":"2026-09-21T15:42:58.500381428Z","released_at":"2026-09-21T15:42:58.532996642Z","duration_ms":32}
