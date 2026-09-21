@@ -5,7 +5,7 @@ category: "product-vision"
 tags: ["vision", "compliance", "automation", "grctool"]
 status: "Approved"
 created: 2025-01-10
-updated: 2026-04-01
+updated: 2026-09-21
 ---
 
 # Product Vision: GRCTool
@@ -16,16 +16,40 @@ Eliminate the manual toil of compliance evidence collection by providing securit
 
 ## Vision Statement
 
-GRCTool is the compliance engineer's command line — a tool that understands your infrastructure (Terraform, GitHub, Google Workspace), knows your compliance framework (SOC 2, ISO 27001), and uses AI to generate audit-ready evidence automatically. It evolves from a compliance data aggregator into the **system of record** for an organization's GRC data, with bidirectional sync to any compliance platform.
+GRCTool is the **system of record** for an organization's GRC data — a compliance engineer's command line that owns policies, controls, and evidence locally, understands your infrastructure (Terraform, GitHub, Google Workspace), knows your compliance framework (SOC 2, ISO 27001), and assembles AI-ready evidence with source attribution for a human or external agent to synthesize. Compliance platforms are providers that GRCTool syncs bidirectionally, not the authority it mirrors. First-party model-API synthesis is not current product.
 
 ## Current Product Boundary
 
-As of 2026-04-01, the shipped product is still a Tugboat-centric CLI for sync,
-evidence collection, and evidence submission. Local JSON storage is the durable
-working store for synced artifacts and generated evidence, but it is not yet a
-fully authoritative multi-provider master index. References to GRCTool as a
-future system of record in this document describe roadmap intent, not current
-runtime guarantees.
+As of 2026-09-21, GRCTool's primary purpose is **ownership of the compliance
+system of record**, not mirroring an external one. The shipped product is
+multi-provider: the provider framework, registry, and sync orchestrator are
+active at runtime, and Tugboat Logic, AccountableHQ, and Google Drive are
+registered provider types alongside one another. Local storage is the
+authoritative store — GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are
+the primary keys, and provider-native identifiers are recorded as external IDs
+against them.
+
+Current product, with named quality gaps rather than roadmap status:
+
+- **Append-only native-ID allocation** via reference ledgers (`POL-NNNN`,
+  `ET-NNNN`, control references). The remaining gap is crash-safe persistence:
+  ledger `save()` must not truncate the live file in place.
+- **Audit-period lifecycle state machine** (FEAT-003). The remaining gap is
+  operator-facing wiring of that machine through the lifecycle/schedule
+  surfaces.
+
+What this boundary does **not** yet include, and which remains roadmap:
+
+- Conflict resolution beyond the configured automatic strategies — manual
+  conflict adjudication is reported, not interactively resolved
+- Multi-framework control models beyond the currently supported frameworks
+- First-party LLM API synthesis of evidence narratives (prompt assembly ships;
+  an external agent or human writes the evidence)
+
+Providers vary in capability, and each declares what it supports: Tugboat is
+read-only (`SupportsWrite: false`), while AccountableHQ and Google Drive are
+bidirectional sync providers. Capability, not provider identity, determines
+what a sync may do.
 
 ## Problem Space
 
@@ -53,8 +77,8 @@ Modern SaaS companies invest heavily in security infrastructure — infrastructu
 ## Value Propositions
 
 ### For Compliance Teams
-- **80% reduction in manual evidence collection** through automated tool execution and AI generation
-- **Roadmap: single source of truth** for policies, controls, and evidence across compliance platforms once the master-index architecture is fully implemented
+- **80% reduction in manual evidence collection** through automated tool execution and AI-augmented prompt assembly
+- **Single source of truth** for policies, controls, and evidence — the local master index is authoritative across every connected compliance platform
 - **Repeatable, auditable process** that eliminates tribal knowledge dependencies
 
 ### For Security Engineers
@@ -64,24 +88,30 @@ Modern SaaS companies invest heavily in security infrastructure — infrastructu
 
 ### For Organizations
 - **Data sovereignty** — all compliance data stored locally in human-readable formats, version-controlled via git
-- **Roadmap: no platform lock-in** — the planned master index will be complete and self-contained, with external platforms treated as integration targets rather than dependencies
-- **Extensible architecture** — today this is provider-framework groundwork around Tugboat; broader multi-platform adapters remain roadmap work
+- **No platform lock-in** — the master index is complete and self-contained; external platforms are integration targets, and any one of them can be disconnected without losing the compliance record
+- **Extensible architecture** — a provider framework with a registry and standardized adapter interfaces; new platforms are added as providers without changing the core
 
 ## Strategic Direction
 
-### Phase 1: Compliance Automation (Current — v1.x)
-GRCTool automates evidence collection from a single compliance platform (Tugboat Logic) with deep infrastructure integration:
+### Phase 1: Compliance Automation (Delivered — v1.x)
+GRCTool automates evidence collection with deep infrastructure integration:
 - Browser-based authentication and data synchronization
 - 30 evidence collection tools across Terraform, GitHub, and Google Workspace
-- AI-powered evidence generation, evaluation, review, and submission
+- AI-augmented evidence prompt assembly, evaluation, review, and submission
+  (synthesis is performed by a human or external agent)
 - Local storage with caching and template interpolation
 
-### Phase 2: System of Record (Next — v2.x)
-GRCTool becomes the canonical registry for all compliance artifacts:
-- Master index with GRCTool-native identifiers for all entities
+### Phase 2: System of Record (Current — v2.x)
+GRCTool is the canonical registry for all compliance artifacts:
+- Master index with GRCTool-native identifiers for all entities, and
+  provider-native IDs recorded as external identifiers
 - Bidirectional sync with multiple platforms (Tugboat, AccountableHQ, Google Drive)
+  through an active provider registry (Tugboat document sync is read-only)
 - Universal document provider framework with standardized adapter interfaces
-- Audit lifecycle scheduling and automated cadence management
+- Append-only native-ID allocation via reference ledgers
+  *(known gap: crash-safe ledger persistence)*
+- Audit lifecycle scheduling, including the audit-period state machine
+  *(known gap: operator-facing wiring of the period machine)*
 
 ### Phase 3: Compliance Platform (Future — v3.x)
 GRCTool evolves into a full compliance orchestration platform:
@@ -94,16 +124,17 @@ GRCTool evolves into a full compliance orchestration platform:
 
 1. **CLI-first, automation-friendly**: Every capability is scriptable and composable. No operation requires a GUI.
 2. **Infrastructure-aware**: Evidence tools understand the semantics of Terraform, GitHub Actions, and cloud-native tooling — not just file contents.
-3. **AI-augmented, human-governed**: AI generates evidence drafts; humans review and approve. Reasoning and sources are always transparent.
-4. **Local-first, sync-optional**: All data lives on the local filesystem in git-friendly formats. Cloud sync is an opt-in integration, not a requirement.
+3. **AI-augmented, human-governed**: GRCTool assembles structured prompts, tool outputs, and source attribution; a human or external agent synthesizes the narrative; humans review and approve. Reasoning and sources are always transparent. GRCTool does not call a model API as current product.
+4. **Local-first, provider-optional**: The authoritative record lives on the local filesystem in git-friendly formats. Every external platform is an optional provider — GRCTool must remain fully usable with all of them disconnected.
 5. **Framework-agnostic, tool-rich**: The tool framework supports any compliance framework. Specialized tools encode domain knowledge for specific infrastructure.
+6. **Provider-neutral core**: No compliance platform is privileged in the domain model. Provider-specific behavior lives behind the DataProvider/SyncProvider interfaces and is declared through capabilities.
 
 ## Success Metrics
 
 | Metric | Target | Rationale |
 |--------|--------|-----------|
 | Sync reliability | >99% success rate | Data integrity is foundational |
-| Evidence auto-generation success | ≥80% without manual intervention | Core value proposition |
+| Evidence prompt completeness | ≥80% of tasks produce a reviewable prompt package without manual context assembly | Core value proposition while synthesis remains external |
 | Time savings vs. manual | ≥60% reduction | Justifies adoption |
 | Evidence acceptance rate | ≥90% after single review | Quality threshold |
 | Tool coverage | ≥80% of evidence tasks addressable | Breadth of automation |
@@ -115,7 +146,7 @@ GRCTool occupies a unique position at the intersection of **developer tooling** 
 
 - **vs. Enterprise GRC platforms** (ServiceNow, Archer): Lighter, faster, infrastructure-native, open-source
 - **vs. Compliance automation SaaS** (Drata, Vanta): CLI-first, local-first, no vendor lock-in, deeper IaC integration
-- **vs. Manual processes** (spreadsheets, docs): 80% time savings, automated tool execution, AI generation
+- **vs. Manual processes** (spreadsheets, docs): 80% time savings, automated tool execution, AI-augmented evidence assembly
 - **vs. Custom scripts**: Maintained, tested, extensible, with domain knowledge built in
 
 ---
