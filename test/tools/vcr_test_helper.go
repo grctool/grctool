@@ -73,6 +73,7 @@ func SetupVCRTest(t *testing.T, testConfig *VCRTestConfig) (*http.Client, *vcr.V
 	vcrConfig := &vcr.Config{
 		Enabled:         true,
 		Mode:            testConfig.Mode,
+		CassetteName:    testConfig.CassetteName,
 		CassetteDir:     cassetteDir,
 		SanitizeHeaders: testConfig.SanitizeData,
 		SanitizeParams:  testConfig.SanitizeData,
@@ -136,6 +137,7 @@ func SetupLayerVCR(t *testing.T, config *VCRTestConfig) (*http.Client, *vcr.VCR)
 	vcrConfig := &vcr.Config{
 		Enabled:         true,
 		Mode:            config.Mode,
+		CassetteName:    config.CassetteName,
 		CassetteDir:     cassetteDir,
 		SanitizeHeaders: config.SanitizeData,
 		SanitizeParams:  config.SanitizeData,
