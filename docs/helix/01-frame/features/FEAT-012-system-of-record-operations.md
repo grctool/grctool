@@ -7,7 +7,7 @@ related: ["FEAT-004", "FEAT-007", "adr-010", "adr-011", "prd"]
 status: "Implemented"
 priority: "P0"
 created: 2026-08-27
-updated: 2026-08-27
+updated: 2026-09-21
 backfill: true
 ---
 
@@ -37,11 +37,11 @@ rather than validating one provider's inbound feed.
 
 Gaps between shipped behavior and the feature as specified are recorded as
 unchecked acceptance criteria and collected under *Known Gaps*. The most
-significant: `index list` does not display sync metadata despite advertising it;
-`provider status` reports health as a bare boolean with the underlying error
-discarded; `sync status` reports freshness and conflicts but computes no
-staleness; and `validate-data` can never return a failing exit code because no
-validator emits a critical issue.
+significant remaining ones: `provider status` reports health as a bare
+boolean with the underlying error discarded; `sync status` reports freshness
+and conflicts but computes no staleness; and `SyncMetadata.ConflictState` is
+not per-provider, so a multi-provider conflict cannot name which provider it
+is against.
 
 ---
 
@@ -168,7 +168,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] A per-type count summary is printed after the table
 - [x] `--json` emits the same entries as structured JSON
 - [x] An empty index produces a clear message, not an error or an empty table
-- [ ] Sync state is shown alongside external IDs — the command's own help promises "reference IDs, external provider IDs, and sync metadata", but the entry record carries no sync metadata field and none is rendered (see *Known Gaps*)
+- [x] Sync state is shown alongside external IDs — `indexEntry` (`cmd/index.go`) carries `last_synced` (the newest per-provider `LastSyncTime`) and `conflict` (from `SyncMetadata.ConflictState`), rendered as `LAST SYNCED`/`CONFLICT` table columns and JSON fields; the command's help describes exactly this (grctool-592c47c7, closes G1)
 
 ### US-122: Narrow the Index to What I Am Working On [FEAT-012]
 
@@ -184,7 +184,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [ ] An unrecognized `--type` value is rejected — an unknown value currently matches no branch and silently produces an empty listing indistinguishable from a genuinely empty index
 - [ ] An unrecognized `--provider` value is distinguished from a provider with zero mapped entities
 - [ ] Entities native to the master index (no external IDs at all) can be selected directly — the inverse of `--provider` has no flag
-- [ ] Reverse lookup is exposed: resolving a provider-native ID back to its master-index entity. `StorageService` implements and tests `Get{Policy,Control,EvidenceTask}ByExternalID`, but no CLI surface calls it, so FEAT-004 US-005's bidirectional-lookup criterion is only half-served at the operator level
+- [x] Reverse lookup is exposed: `grctool index lookup --provider <name> --external-id <id> [--type policy|control|evidence_task] [--json]` resolves a provider-native ID to its master-index entity via the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters, satisfying FEAT-004 US-005's bidirectional-lookup criterion at the operator level (grctool-592c47c7, closes G6)
 
 ### US-123: Know Which Providers Are Live and What They May Do [FEAT-012]
 
@@ -313,19 +313,18 @@ criterion above.
 
 | # | Gap | Evidence | Impact |
 |---|-----|----------|--------|
-| G1 | `index list` advertises sync metadata it never renders | The command's `Long` help says entities are shown with "reference IDs, external provider IDs, and sync metadata"; the `indexEntry` struct in `cmd/index.go` has only Type, ID, ReferenceID, Name, ExternalIDs | Operators reading the help expect one command to answer "what exists and how fresh is it" and must instead cross-reference `sync status` by ID. Either the help or the struct is wrong; the struct is what ships. |
+| G1 | ~~`index list` advertises sync metadata it never renders~~ **Satisfied** | `indexEntry` (`cmd/index.go`) now carries `last_synced` and `conflict`, derived from each entity's `SyncMetadata` by `syncSummary`; both render as table columns and JSON fields, and the `Long` help for `index` and `index list` describes exactly this (grctool-592c47c7) | Operators see sync state alongside external IDs in one command, matching the help text. |
 | G2 | Provider health is a boolean with the cause discarded | `ProviderRegistry.ListProviderInfo` computes `healthy := p.TestConnection(ctx) == nil`; `ProviderInfo` has no error field | An unhealthy provider gives the operator nothing to act on — bad credentials, wrong base URL, and network failure are indistinguishable. |
 | G3 | `sync status` computes no staleness | `cmd/sync_status.go` renders `LastSyncTime` verbatim; there is no threshold, no age computation, and no `--stale` flag | CD-4 assigns staleness to this command. As shipped, an operator must eyeball timestamps across every entity to spot a stale record, which does not scale past a few dozen entities. |
 | G4 | ~~`validate-data` can never fail~~ **Satisfied** | Validators emit `Type: "critical"` for missing IDs, broken references, and duplicate identifiers (`internal/services/validation/service.go`; grctool-808d4468) | Non-zero exit is reachable; the command can serve as a CI gate. |
 | G5 | ~~Relationship validation is a stub~~ **Satisfied** | `ValidateRelationships` resolves policy/control/evidence-task references and reports broken edges as critical | Broken references are detected. |
-| G6 | No CLI reverse lookup from external ID to master-index entity | `Get{Policy,Control,EvidenceTask}ByExternalID` are implemented and tested in `internal/storage/` but called from no command | The natural operator question "which entity is Tugboat 327992?" requires grepping JSON, even though the index supports the lookup. |
+| G6 | ~~No CLI reverse lookup from external ID to master-index entity~~ **Satisfied** | `grctool index lookup --provider <name> --external-id <id> [--type policy\|control\|evidence_task] [--json]` (`cmd/index.go`) calls the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters; a miss exits non-zero with a clear message, `--json` emits a machine-readable `found: false` result (grctool-592c47c7) | The operator question "which entity is Tugboat 327992?" is answered directly from the CLI without grepping JSON. |
 | G7 | Conflict state is not per-provider | `SyncMetadata.ConflictState` is a single string, unlike `LastSyncTime` and `ContentHash`, which are keyed by provider | With multiple write-capable providers registered, `sync status` can say an entity is in conflict but not with whom. |
 
 Related: append-only native-ID allocation now ships in `internal/registry`
-ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). Remaining FEAT-012
-gaps are G1 (index list sync metadata), G2 (health error), G3 (staleness),
-G6 (CLI reverse lookup), and G7 (per-provider conflict), tracked as
-grctool-cc9e54c6.
+ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). G1 and G6 are
+satisfied (grctool-592c47c7). Remaining FEAT-012 gaps are G2 (health error),
+G3 (staleness), and G7 (per-provider conflict), tracked as grctool-cc9e54c6.
 
 ---
 
@@ -385,7 +384,7 @@ grctool-cc9e54c6.
 - **Depended By**: FEAT-001, FEAT-002 (bidirectional sync operators rely on these surfaces to verify provider activation and reconcile state), FEAT-003 (scheduled sync operations are verified through them)
 
 ### FEAT-004 Criteria Realized Here
-- US-005 (master index): `grctool index list` — forward listing shipped, reverse lookup not exposed (G6)
+- US-005 (master index): `grctool index list` (forward) and `grctool index lookup` (reverse, grctool-592c47c7) — both shipped (G6 satisfied)
 - US-006 (provider registry): `grctool provider status` via `ListProviderInfo` — shipped, without failure diagnostics (G2)
 - US-007 (sync metadata): `grctool sync status` — freshness and conflicts shipped, staleness not computed (G3)
 
