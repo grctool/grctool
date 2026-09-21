@@ -7,6 +7,8 @@ package gdrive
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -55,6 +57,28 @@ type DriveClient interface {
 	UpdateSheetData(ctx context.Context, fileID string, data *SheetData) error
 	// CreateSheet creates a new spreadsheet.
 	CreateSheet(ctx context.Context, folderID, title string, data *SheetData) (string, error)
+	// CreateFolder creates a subfolder under parentID and returns its ID.
+	CreateFolder(ctx context.Context, parentID, name string) (string, error)
+	// ListPermissions returns the sharing permissions on a file or folder.
+	ListPermissions(ctx context.Context, fileID string) ([]Permission, error)
+	// CreatePermission grants a sharing permission and returns its ID.
+	// When notify is true Drive emails the grantee.
+	CreatePermission(ctx context.Context, fileID string, perm Permission, notify bool) (string, error)
+	// DeletePermission revokes a sharing permission by ID.
+	DeletePermission(ctx context.Context, fileID, permissionID string) error
+}
+
+// Permission describes a Google Drive sharing grant on a file or folder.
+type Permission struct {
+	ID string `json:"id,omitempty"`
+	// Type is the principal kind: "user", "group", "domain", or "anyone".
+	Type string `json:"type"`
+	// Role is the access level: "reader", "commenter", "writer", "owner", ...
+	Role string `json:"role"`
+	// EmailAddress identifies user and group principals.
+	EmailAddress string `json:"email_address,omitempty"`
+	// Domain identifies domain principals.
+	Domain string `json:"domain,omitempty"`
 }
 
 // DriveFile represents a file in Google Drive.
@@ -492,10 +516,19 @@ func (p *GDriveSyncProvider) DetectChanges(ctx context.Context, since time.Time)
 	for _, f := range files {
 		if f.Modified.After(since) {
 			entityType := entityTypeFromMIME(f.MimeType)
+			// Honor the configured sync scope on the inbound side too: an
+			// entity type that is switched off is not pulled back from Drive.
+			// Filtering here is by entity type only — per-entity include and
+			// exclude globs match on reference IDs, which a Drive file listing
+			// does not carry.
+			if !p.entityTypeInScope(entityType) {
+				continue
+			}
 			changes = append(changes, interfaces.ChangeEntry{
 				EntityType: entityType,
 				EntityID:   f.ID,
 				ChangeType: "updated",
+				Hash:       driveChangeHash(f),
 				ModifiedAt: f.Modified,
 			})
 		}
@@ -553,6 +586,30 @@ func directionForAction(action string) string {
 	default:
 		return "unknown"
 	}
+}
+
+// entityTypeInScope reports whether an entity type is enabled by the current
+// sync scope. Spreadsheets carry both controls and evidence tasks, so a
+// spreadsheet stays in scope while either of those types is enabled. Entity
+// types the provider cannot classify are left in scope so that unrecognized
+// Drive content is still surfaced to the caller.
+func (p *GDriveSyncProvider) entityTypeInScope(entityType string) bool {
+	switch entityType {
+	case "policy":
+		return p.scope.Policies.Enabled
+	case "control", "evidence_task":
+		return p.scope.Controls.Enabled || p.scope.EvidenceTasks.Enabled
+	default:
+		return true
+	}
+}
+
+// driveChangeHash is a stable fingerprint of a Drive file's identity and
+// modification time. DetectChanges must populate ChangeEntry.Hash: an empty
+// hash is stored on pull and then classifies every later edit as in_sync.
+func driveChangeHash(f DriveFile) string {
+	sum := sha256.Sum256([]byte(f.ID + "\n" + f.Modified.UTC().Format(time.RFC3339Nano)))
+	return hex.EncodeToString(sum[:])
 }
 
 func entityTypeFromMIME(mimeType string) string {

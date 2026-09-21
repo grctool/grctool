@@ -33,13 +33,44 @@ type stubDriveClient struct {
 	updateErr error
 	deleteErr error
 	revisions map[string][]Revision
+
+	// Folder and permission state, used by the auditor-folder tests.
+	folders      []stubFolder            // folders created via CreateFolder
+	permissions  map[string][]Permission // fileID → sharing grants
+	createdPerms []stubPermissionGrant   // grants created, in order
+	revokedPerms []string                // permission IDs revoked, in order
+	nextPermID   int
+	// filesByFolder, when non-nil, makes ListFiles folder-aware; otherwise
+	// every folder sees the flat `files` slice.
+	filesByFolder    map[string][]DriveFile
+	createFolderErr  error
+	listPermsErr     error
+	createPermErr    error
+	deletePermErr    error
+	createDocTitles  []string // titles passed to CreateDoc, in order
+	createDocFolders []string // folder IDs passed to CreateDoc, in order
+}
+
+// stubFolder records a CreateFolder call.
+type stubFolder struct {
+	ID       string
+	ParentID string
+	Name     string
+}
+
+// stubPermissionGrant records a CreatePermission call.
+type stubPermissionGrant struct {
+	FileID string
+	Perm   Permission
+	Notify bool
 }
 
 func newStubDriveClient() *stubDriveClient {
 	return &stubDriveClient{
-		contents:  make(map[string]string),
-		sheets:    make(map[string]*SheetData),
-		revisions: make(map[string][]Revision),
+		contents:    make(map[string]string),
+		sheets:      make(map[string]*SheetData),
+		revisions:   make(map[string][]Revision),
+		permissions: make(map[string][]Permission),
 	}
 }
 
@@ -49,11 +80,15 @@ func (s *stubDriveClient) ListFiles(ctx context.Context, folderID, mimeType stri
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
+	source := s.files
+	if s.filesByFolder != nil {
+		source = s.filesByFolder[folderID]
+	}
 	if mimeType == "" {
-		return s.files, nil
+		return source, nil
 	}
 	var filtered []DriveFile
-	for _, f := range s.files {
+	for _, f := range source {
 		if f.MimeType == mimeType {
 			filtered = append(filtered, f)
 		}
@@ -78,8 +113,75 @@ func (s *stubDriveClient) CreateDoc(ctx context.Context, folderID, title, conten
 	}
 	id := fmt.Sprintf("new-doc-%d", len(s.created)+1)
 	s.created = append(s.created, id)
+	s.createDocTitles = append(s.createDocTitles, title)
+	s.createDocFolders = append(s.createDocFolders, folderID)
 	s.contents[id] = content
+	s.addFile(folderID, DriveFile{ID: id, Name: title, MimeType: mimeDocument})
 	return id, nil
+}
+
+// addFile registers a file with the folder-aware listing, when enabled.
+func (s *stubDriveClient) addFile(folderID string, f DriveFile) {
+	if s.filesByFolder == nil {
+		return
+	}
+	s.filesByFolder[folderID] = append(s.filesByFolder[folderID], f)
+}
+
+// removeFile drops a file from every folder in the folder-aware listing.
+func (s *stubDriveClient) removeFile(fileID string) {
+	for folder, files := range s.filesByFolder {
+		kept := files[:0]
+		for _, f := range files {
+			if f.ID != fileID {
+				kept = append(kept, f)
+			}
+		}
+		s.filesByFolder[folder] = kept
+	}
+}
+
+func (s *stubDriveClient) CreateFolder(ctx context.Context, parentID, name string) (string, error) {
+	if s.createFolderErr != nil {
+		return "", s.createFolderErr
+	}
+	id := fmt.Sprintf("new-folder-%d", len(s.folders)+1)
+	s.folders = append(s.folders, stubFolder{ID: id, ParentID: parentID, Name: name})
+	s.addFile(parentID, DriveFile{ID: id, Name: name, MimeType: folderMIMEType})
+	return id, nil
+}
+
+func (s *stubDriveClient) ListPermissions(ctx context.Context, fileID string) ([]Permission, error) {
+	if s.listPermsErr != nil {
+		return nil, s.listPermsErr
+	}
+	return s.permissions[fileID], nil
+}
+
+func (s *stubDriveClient) CreatePermission(ctx context.Context, fileID string, perm Permission, notify bool) (string, error) {
+	if s.createPermErr != nil {
+		return "", s.createPermErr
+	}
+	s.nextPermID++
+	perm.ID = fmt.Sprintf("perm-%d", s.nextPermID)
+	s.permissions[fileID] = append(s.permissions[fileID], perm)
+	s.createdPerms = append(s.createdPerms, stubPermissionGrant{FileID: fileID, Perm: perm, Notify: notify})
+	return perm.ID, nil
+}
+
+func (s *stubDriveClient) DeletePermission(ctx context.Context, fileID, permissionID string) error {
+	if s.deletePermErr != nil {
+		return s.deletePermErr
+	}
+	kept := make([]Permission, 0, len(s.permissions[fileID]))
+	for _, p := range s.permissions[fileID] {
+		if p.ID != permissionID {
+			kept = append(kept, p)
+		}
+	}
+	s.permissions[fileID] = kept
+	s.revokedPerms = append(s.revokedPerms, permissionID)
+	return nil
 }
 
 func (s *stubDriveClient) UpdateDoc(ctx context.Context, fileID, content string) error {
@@ -96,6 +198,7 @@ func (s *stubDriveClient) DeleteFile(ctx context.Context, fileID string) error {
 		return s.deleteErr
 	}
 	s.deleted = append(s.deleted, fileID)
+	s.removeFile(fileID)
 	return nil
 }
 
@@ -265,15 +368,29 @@ func TestGDriveSyncProvider_DetectChanges(t *testing.T) {
 	assert.Equal(t, "gdrive", changes.Provider)
 	assert.Len(t, changes.Changes, 1) // only doc-1 is after `since`
 	assert.Equal(t, "doc-1", changes.Changes[0].EntityID)
+	assert.NotEmpty(t, changes.Changes[0].Hash, "DetectChanges must populate Hash so later edits are not classified in_sync")
 }
 
-func TestGDriveSyncProvider_ListControls_NotImplemented(t *testing.T) {
+// ListControls is fully implemented (see TestGDrive_ListControls_* for the
+// populated cases). This test pins the empty-folder behaviour: a Drive folder
+// with no spreadsheets yields no controls and no error.
+func TestGDriveSyncProvider_ListControls_EmptyFolderReturnsNoControls(t *testing.T) {
 	t.Parallel()
 	p := NewGDriveSyncProvider(newStubDriveClient(), "root", testhelpers.NewStubLogger())
 	controls, count, err := p.ListControls(context.Background(), interfaces.ListOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, 0, count)
 	assert.Nil(t, controls)
+}
+
+// Same for evidence tasks: no spreadsheets in the folder means no tasks.
+func TestGDriveSyncProvider_ListEvidenceTasks_EmptyFolderReturnsNoTasks(t *testing.T) {
+	t.Parallel()
+	p := NewGDriveSyncProvider(newStubDriveClient(), "root", testhelpers.NewStubLogger())
+	tasks, count, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, 0, count)
+	assert.Nil(t, tasks)
 }
 
 func TestGDriveSyncProvider_CompileTimeInterface(t *testing.T) {
@@ -317,15 +434,26 @@ func TestGDriveSyncProvider_RegisterWith_Duplicate(t *testing.T) {
 // The DataProviderContractSuite is in package providers_test and cannot be
 // imported here. We replicate the essential contract checks inline.
 
+// Fixture IDs seeded by newContractProvider.
+const (
+	contractDocID          = "contract-doc-1"
+	contractControlSheetID = "contract-sheet-controls"
+	contractTaskSheetID    = "contract-sheet-tasks"
+)
+
+// newContractProvider seeds one policy Doc, one Control Matrix Sheet and one
+// Evidence Tasks Sheet, so the contract checks exercise all three entity types
+// against data rather than an empty folder.
 func newContractProvider() (*GDriveSyncProvider, string) {
 	client := newStubDriveClient()
-	docID := "contract-doc-1"
 	client.files = []DriveFile{
-		{ID: docID, Name: "Contract Policy", MimeType: "application/vnd.google-apps.document"},
+		{ID: contractDocID, Name: "Contract Policy", MimeType: "application/vnd.google-apps.document"},
 	}
-	client.contents[docID] = "# Contract Policy\n\nContent for contract testing."
+	client.contents[contractDocID] = "# Contract Policy\n\nContent for contract testing."
+	seedControlSheet(client, contractControlSheetID, fixtureControls()...)
+	seedEvidenceTaskSheet(client, contractTaskSheetID, fixtureEvidenceTasks()...)
 	p := NewGDriveSyncProvider(client, "root", testhelpers.NewStubLogger())
-	return p, docID
+	return p, contractDocID
 }
 
 func TestGDriveContract_Name(t *testing.T) {
@@ -390,15 +518,24 @@ func TestGDriveContract_GetPolicy_NotFound(t *testing.T) {
 	assert.Error(t, err, "GetPolicy with unknown ID must return an error")
 }
 
-func TestGDriveContract_ListControls_Stub(t *testing.T) {
+func TestGDriveContract_ListControls_ReturnsResults(t *testing.T) {
 	t.Parallel()
 	p, _ := newContractProvider()
-	// Controls are not yet implemented (Sheets integration pending).
-	// Contract: must not error, returns empty.
 	controls, count, err := p.ListControls(context.Background(), interfaces.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 0, count)
-	assert.Empty(t, controls)
+	assert.Greater(t, count, 0, "count must be > 0 when a Control Matrix sheet is present")
+	assert.NotEmpty(t, controls, "controls slice must not be empty")
+	assert.Equal(t, count, len(controls))
+}
+
+func TestGDriveContract_GetControl_Exists(t *testing.T) {
+	t.Parallel()
+	p, _ := newContractProvider()
+	control, err := p.GetControl(context.Background(), contractControlSheetID)
+	require.NoError(t, err)
+	require.NotNil(t, control)
+	assert.NotEmpty(t, control.ReferenceID, "control ReferenceID must not be empty")
+	assert.Equal(t, contractControlSheetID, control.ExternalIDs["gdrive"])
 }
 
 func TestGDriveContract_GetControl_NotFound(t *testing.T) {
@@ -408,14 +545,24 @@ func TestGDriveContract_GetControl_NotFound(t *testing.T) {
 	assert.Error(t, err, "GetControl with unknown ID must return an error")
 }
 
-func TestGDriveContract_ListEvidenceTasks_Stub(t *testing.T) {
+func TestGDriveContract_ListEvidenceTasks_ReturnsResults(t *testing.T) {
 	t.Parallel()
 	p, _ := newContractProvider()
-	// Evidence tasks are not yet implemented (Sheets integration pending).
 	tasks, count, err := p.ListEvidenceTasks(context.Background(), interfaces.ListOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, 0, count)
-	assert.Empty(t, tasks)
+	assert.Greater(t, count, 0, "count must be > 0 when an Evidence Tasks sheet is present")
+	assert.NotEmpty(t, tasks, "evidence task slice must not be empty")
+	assert.Equal(t, count, len(tasks))
+}
+
+func TestGDriveContract_GetEvidenceTask_Exists(t *testing.T) {
+	t.Parallel()
+	p, _ := newContractProvider()
+	task, err := p.GetEvidenceTask(context.Background(), contractTaskSheetID)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	assert.NotEmpty(t, task.ReferenceID, "evidence task ReferenceID must not be empty")
+	assert.Equal(t, contractTaskSheetID, task.ExternalIDs["gdrive"])
 }
 
 func TestGDriveContract_GetEvidenceTask_NotFound(t *testing.T) {

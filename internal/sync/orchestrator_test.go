@@ -159,6 +159,16 @@ type stubStorageService struct {
 	controls map[string]*domain.Control      // keyed by "provider:externalID"
 	tasks    map[string]*domain.EvidenceTask // keyed by "provider:externalID"
 	saved    []interface{}                   // track all saved entities
+
+	// The local sets an outbound-only run publishes, and the failures a test
+	// can make enumeration produce.
+	allPolicies    []domain.Policy
+	allControls    []domain.Control
+	allTasks       []domain.EvidenceTask
+	allPoliciesErr error
+	allControlsErr error
+	allTasksErr    error
+	savePolicyErr  error
 }
 
 func newStubStorageService() *stubStorageService {
@@ -170,6 +180,9 @@ func newStubStorageService() *stubStorageService {
 }
 
 func (s *stubStorageService) SavePolicy(p *domain.Policy) error {
+	if s.savePolicyErr != nil {
+		return s.savePolicyErr
+	}
 	s.saved = append(s.saved, p)
 	// Store by external IDs for lookup.
 	for prov, eid := range p.ExternalIDs {
@@ -182,7 +195,10 @@ func (s *stubStorageService) GetPolicy(_ string) (*domain.Policy, error) { retur
 func (s *stubStorageService) GetPolicyByReferenceAndID(_, _ string) (*domain.Policy, error) {
 	return nil, nil
 }
-func (s *stubStorageService) GetAllPolicies() ([]domain.Policy, error)         { return nil, nil }
+func (s *stubStorageService) GetAllPolicies() ([]domain.Policy, error) {
+	return s.allPolicies, s.allPoliciesErr
+}
+
 func (s *stubStorageService) GetPolicySummary() (*domain.PolicySummary, error) { return nil, nil }
 
 func (s *stubStorageService) GetPolicyByExternalID(provider, externalID string) (*domain.Policy, error) {
@@ -205,7 +221,10 @@ func (s *stubStorageService) GetControl(_ string) (*domain.Control, error) { ret
 func (s *stubStorageService) GetControlByReferenceAndID(_, _ string) (*domain.Control, error) {
 	return nil, nil
 }
-func (s *stubStorageService) GetAllControls() ([]domain.Control, error)          { return nil, nil }
+func (s *stubStorageService) GetAllControls() ([]domain.Control, error) {
+	return s.allControls, s.allControlsErr
+}
+
 func (s *stubStorageService) GetControlSummary() (*domain.ControlSummary, error) { return nil, nil }
 
 func (s *stubStorageService) GetControlByExternalID(provider, externalID string) (*domain.Control, error) {
@@ -230,7 +249,10 @@ func (s *stubStorageService) GetEvidenceTask(_ string) (*domain.EvidenceTask, er
 func (s *stubStorageService) GetEvidenceTaskByReferenceAndID(_, _ string) (*domain.EvidenceTask, error) {
 	return nil, nil
 }
-func (s *stubStorageService) GetAllEvidenceTasks() ([]domain.EvidenceTask, error) { return nil, nil }
+func (s *stubStorageService) GetAllEvidenceTasks() ([]domain.EvidenceTask, error) {
+	return s.allTasks, s.allTasksErr
+}
+
 func (s *stubStorageService) GetEvidenceTaskSummary() (*domain.EvidenceTaskSummary, error) {
 	return nil, nil
 }
@@ -315,6 +337,190 @@ func TestSyncOrchestrator_PullNewEntities(t *testing.T) {
 	// Verify entities were saved to storage.
 	if len(storage.saved) != 2 {
 		t.Errorf("expected 2 saved entities, got %d", len(storage.saved))
+	}
+}
+
+type stubNativeIdentity struct {
+	policies int
+	controls int
+	tasks    int
+}
+
+func (s *stubNativeIdentity) BindPolicy(p *domain.Policy) error {
+	s.policies++
+	if p.ReferenceID == "" {
+		p.ReferenceID = fmt.Sprintf("P%d", 1000+s.policies)
+	}
+	return nil
+}
+
+func (s *stubNativeIdentity) BindControl(c *domain.Control) error {
+	s.controls++
+	if c.ReferenceID == "" {
+		c.ReferenceID = fmt.Sprintf("C%d", s.controls)
+	}
+	return nil
+}
+
+func (s *stubNativeIdentity) BindEvidenceTask(t *domain.EvidenceTask) error {
+	s.tasks++
+	if t.ReferenceID == "" {
+		t.ReferenceID = fmt.Sprintf("ET-%04d", s.tasks)
+	}
+	return nil
+}
+
+func TestSyncOrchestrator_PullMergesOntoLocalNativeID(t *testing.T) {
+	t.Parallel()
+
+	sp := newStubSyncProvider("gdrive")
+	sp.changeSet = &interfaces.ChangeSet{
+		Provider: "gdrive",
+		Changes: []interfaces.ChangeEntry{
+			{EntityType: "policy", EntityID: "drive-abc", ChangeType: "updated", Hash: "remote-hash", ModifiedAt: time.Now()},
+		},
+	}
+	sp.policies["drive-abc"] = &domain.Policy{
+		ID:          "drive-abc",
+		Name:        "Remote title",
+		Content:     "remote body",
+		ExternalIDs: map[string]string{"gdrive": "drive-abc"},
+	}
+
+	storage := newStubStorageService()
+	existing := &domain.Policy{
+		ID:          "POL-0001",
+		ReferenceID: "P36",
+		Name:        "Local title",
+		Content:     "local body",
+		ExternalIDs: map[string]string{"gdrive": "drive-abc", "tugboat": "99"},
+	}
+	if err := storage.SavePolicy(existing); err != nil {
+		t.Fatalf("seed local policy: %v", err)
+	}
+
+	orch := newTestOrchestrator(t, storage, ConflictPolicyRemoteWins, sp)
+	identity := &stubNativeIdentity{}
+	orch.SetNativeIdentity(identity)
+
+	result, err := orch.SyncProvider(context.Background(), "gdrive", time.Time{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.PullCount != 1 {
+		t.Fatalf("expected PullCount=1, got %d errors=%v", result.PullCount, result.Errors)
+	}
+	if identity.policies != 0 {
+		t.Errorf("existing mapped entity must not allocate a new native ID, binds=%d", identity.policies)
+	}
+
+	got, err := storage.GetPolicyByExternalID("gdrive", "drive-abc")
+	if err != nil {
+		t.Fatalf("lookup saved policy: %v", err)
+	}
+	if got.ID != "POL-0001" {
+		t.Errorf("native ID: got %q want POL-0001", got.ID)
+	}
+	if got.ReferenceID != "P36" {
+		t.Errorf("reference: got %q want P36", got.ReferenceID)
+	}
+	if got.Name != "Remote title" {
+		t.Errorf("content not copied: name=%q", got.Name)
+	}
+	if got.ExternalIDs["tugboat"] != "99" {
+		t.Errorf("other external IDs dropped: %v", got.ExternalIDs)
+	}
+	if got.SyncMetadata == nil || got.SyncMetadata.ContentHash["gdrive"] != "remote-hash" {
+		t.Errorf("hash not stored: %+v", got.SyncMetadata)
+	}
+}
+
+func TestSyncOrchestrator_PullUsesRemoteHashWhenChangeHashEmpty(t *testing.T) {
+	t.Parallel()
+
+	sp := newStubSyncProvider("gdrive")
+	sp.changeSet = &interfaces.ChangeSet{
+		Provider: "gdrive",
+		Changes: []interfaces.ChangeEntry{
+			{EntityType: "policy", EntityID: "drive-1", ChangeType: "created", Hash: "", ModifiedAt: time.Now()},
+		},
+	}
+	sp.policies["drive-1"] = &domain.Policy{
+		ID:          "drive-1",
+		Name:        "Doc",
+		ExternalIDs: map[string]string{"gdrive": "drive-1"},
+		SyncMetadata: &domain.SyncMetadata{
+			ContentHash: map[string]string{"gdrive": "computed-hash"},
+		},
+	}
+
+	storage := newStubStorageService()
+	orch := newTestOrchestrator(t, storage, ConflictPolicyRemoteWins, sp)
+
+	result, err := orch.SyncProvider(context.Background(), "gdrive", time.Time{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.PullCount != 1 {
+		t.Fatalf("expected PullCount=1, got %d errors=%v", result.PullCount, result.Errors)
+	}
+	got, err := storage.GetPolicyByExternalID("gdrive", "drive-1")
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if got.SyncMetadata.ContentHash["gdrive"] != "computed-hash" {
+		t.Errorf("stored hash=%q want computed-hash", got.SyncMetadata.ContentHash["gdrive"])
+	}
+
+	// A later detect with an empty hash must not classify as in_sync just
+	// because both sides are empty: the stored hash is the computed one.
+	sp.changeSet.Changes[0].Hash = "computed-hash"
+	result, err = orch.SyncProvider(context.Background(), "gdrive", time.Time{})
+	if err != nil {
+		t.Fatalf("second sync: %v", err)
+	}
+	if result.PullCount != 0 {
+		t.Errorf("matching hash should be in_sync, pulled %d", result.PullCount)
+	}
+}
+
+func TestSyncOrchestrator_PullNewEntityAllocatesNativeReference(t *testing.T) {
+	t.Parallel()
+
+	sp := newStubSyncProvider("gdrive")
+	sp.changeSet = &interfaces.ChangeSet{
+		Provider: "gdrive",
+		Changes: []interfaces.ChangeEntry{
+			{EntityType: "policy", EntityID: "drive-new", ChangeType: "created", Hash: "h1", ModifiedAt: time.Now()},
+		},
+	}
+	sp.policies["drive-new"] = &domain.Policy{
+		ID:          "drive-new",
+		Name:        "New policy",
+		ExternalIDs: map[string]string{"gdrive": "drive-new"},
+	}
+
+	storage := newStubStorageService()
+	orch := newTestOrchestrator(t, storage, ConflictPolicyRemoteWins, sp)
+	identity := &stubNativeIdentity{}
+	orch.SetNativeIdentity(identity)
+
+	result, err := orch.SyncProvider(context.Background(), "gdrive", time.Time{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.PullCount != 1 {
+		t.Fatalf("expected PullCount=1, got %d errors=%v", result.PullCount, result.Errors)
+	}
+	if identity.policies != 1 {
+		t.Errorf("expected one native allocation, got %d", identity.policies)
+	}
+	got, err := storage.GetPolicyByExternalID("gdrive", "drive-new")
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if got.ReferenceID != "P1001" {
+		t.Errorf("reference=%q want P1001", got.ReferenceID)
 	}
 }
 
