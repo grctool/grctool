@@ -27,6 +27,13 @@ coverage_*.out
 # source of truth is .ddx/plugins.lock.yaml)
 .agents/skills/
 
+# DDx worker runtime (agent loops, session transcripts, lock files)
+.ddx/agent-logs/
+.ddx/*.lock
+.ddx/*.lock.*
+.ddx/coordination/
+.ddx/dirty-root-guard.json
+
 # AI Context Cache (generated files)
 .ai-context/*.json
 .ai-context/*.txt
