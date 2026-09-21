@@ -3,7 +3,7 @@ title: "FEAT-013: Auditor Request Mapping and Evidence Packages"
 phase: "01-frame"
 category: "features"
 tags: ["evidence", "audit", "evidence-tasks", "schedule", "system-of-record"]
-related: ["FEAT-003", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-012", "prd"]
+related: ["FEAT-003", "FEAT-005", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-012", "prd"]
 status: "Specified"
 priority: "P0"
 created: 2026-09-21
@@ -18,7 +18,7 @@ updated: 2026-09-21
 |-------|-------|
 | Status | Specified — not yet shipped |
 | Priority | P0 |
-| Implementation | none yet |
+| Implementation | none yet; intended command `grctool request` |
 
 ---
 
@@ -38,6 +38,11 @@ keep the collection time against the task's schedule (FEAT-003).
 
 The master index stays authoritative. Augmented tasks are GRCTool-native.
 Tugboat is not pushed a new document set.
+
+The operator maintains the request list, the mappings, and the local task
+set with one command, `grctool request` (see Operator tool). Collecting,
+summarizing, and stamping a schedule period are a later step on the package.
+They are not part of that command.
 
 ## Problem Statement
 
@@ -78,13 +83,68 @@ not show that evidence was collected on the schedule the task requires.
   a later period does not overwrite the earlier record.
 - FR-008: An operator can list, for a request or for a task, the collections
   in period order: period, collected-at, tool, summary present or missing.
+- FR-009: The operator maintains the request list, the mappings, and local
+  additions to the task set through `grctool request`, as specified under
+  Operator tool. A suggestion is not a mapping. Creating a task allocates a
+  native reference and does not write a provider document.
 
 ### Non-functional
 
 - NFR-001: Mapping and augmentation of a request list is a local operation.
-  It must not require a live provider call.
+  Every `grctool request` subcommand must complete with no live provider call.
 - NFR-002: Re-running collection for a new period appends a record. It does
   not destroy earlier periods.
+
+## Operator tool
+
+`grctool request` is the command that maintains auditor-request mappings and
+extends the evidence-task set. It reads and writes the local request list
+and the master index only.
+
+It is not a FEAT-008 collection tool. It does not register in
+`grctool tool list`, and it does not take a tool `Execute` request. Those
+tools gather evidence from upstream systems. This command decides which
+local tasks answer which asks.
+
+It is also not `grctool evidence map`. That command already draws
+relationships among evidence tasks, controls, and policies. It does not
+store an auditor request list, and it is not how a request becomes covered.
+
+Collection, the source-attributed summary, and the schedule-period stamp
+(FR-005 through FR-008, US-132) stay on the package workflow. `grctool
+request` does not run a collection tool.
+
+| Command | What it does |
+|---------|----------------|
+| `grctool request list --period Q1-2026` | Lists the requests recorded for that audit period. |
+| `grctool request add --period Q1-2026 --statement "..."` | Adds a request. Allocates `AR-NNNN` from a request sequence that is not the evidence-task ledger. Does not create an evidence task. Optional `--notes`. |
+| `grctool request edit AR-0001` | Corrects `--statement` or `--notes`. Does not change mappings or tasks. |
+| `grctool request remove AR-0001` | Drops that request and its mappings. Does not delete evidence tasks. |
+| `grctool request map AR-0001 ET-0047` | Records an explicit mapping. The task's native id and any Tugboat external id stay as they are. Mapping the same pair again changes nothing. |
+| `grctool request unmap AR-0001 ET-0047` | Removes that one link. The task stays in the master index. |
+| `grctool request coverage --period Q1-2026` | Uncovered requests, covered requests with their task refs, and tasks that support no request in that period. |
+| `grctool request suggest --period Q1-2026` | Title-similarity candidates. Writes no mapping. |
+| `grctool request task add --for AR-0001 --name "..." --interval quarterly` | Allocates a new `ET-NNNN` through the evidence-task ledger, maps it to that request, stores no provider external id, and does not write a provider document. |
+| `grctool request task edit ET-0047` | Changes the local `--name` or `--interval` only. No provider document write. |
+
+Period labels are the ones FEAT-003 already uses (`Q1-2026`, `Annual-2026`).
+A request belongs to one period. The same wording in a later period is a new
+`AR-NNNN`. Coverage is for the named period: a task mapped only in another
+period is unused for this one. A task may be mapped to more than one request,
+including requests in different periods.
+
+`list`, `coverage`, and `suggest` require `--period`. `map`, `unmap`,
+`edit`, `remove`, and `task add` identify the period through the request id.
+A missing request id or task ref fails. The command does not contact a
+provider to resolve either.
+
+Default output is a table. `--output json` prints the same records so the
+list, the coverage gaps, and the suggestions can be scripted.
+
+The request list and its mappings live locally with the master index, in a
+git-friendly form, separate from evidence-task files. They are not provider
+documents. The file layout is an implementation choice; the behavior above
+is the requirement.
 
 ## User Stories
 
@@ -154,9 +214,41 @@ which scheduled period
   GRCTool, then it is assembled from the tool output and source attribution
   only.
 
+### US-133: Maintain mappings and extend the task set from one command [FEAT-013]
+
+**As an** operator closing the gap between the auditor's list and the task
+corpus
+**I want** one local command that records requests, maps and unmaps tasks,
+shows coverage, and adds or edits tasks
+**so that** I can do that work quickly without hand-editing the index and
+without a provider round-trip.
+
+**Acceptance criteria**:
+
+- Given an audit period and no provider configured, when the operator adds a
+  request, maps `ET-0047`, asks for coverage, and unmaps that task, then no
+  provider call is made and the task's native id and Tugboat external id are
+  unchanged.
+- Given title-similarity output from `grctool request suggest`, when the
+  operator has not run `grctool request map`, then coverage still shows that
+  request as a gap.
+- Given an uncovered request, when the operator runs `grctool request task
+  add` for it, then the new task's reference comes from the evidence-task
+  ledger, the task is mapped to that request, and the task has no provider
+  external id.
+- Given `grctool request remove` on a request that was mapped to a task, when
+  the operator lists evidence tasks, then the task is still present.
+- Given `grctool tool list` and `grctool evidence map`, when the operator
+  looks for this workflow, then it is `grctool request` and neither of those
+  commands stores the auditor request list.
+
 ## Out of Scope
 
 - Generating a narrative audit report that replaces the evidence package.
+- Registering the mapping command as a FEAT-008 collection tool, or storing
+  auditor requests in `grctool evidence map`.
+- Running collection, writing the package summary, or stamping a schedule
+  period inside `grctool request`.
 - Pushing augmented tasks or summaries to Tugboat as documents.
 - First-party LLM API synthesis (hx-c912ba38, FEAT-009).
 - Interactive conflict adjudication and multi-framework control models.
@@ -164,8 +256,9 @@ which scheduled period
 
 ## Dependencies
 
+- FEAT-005 — CLI for `grctool request`
 - FEAT-007 — prepopulated task corpus
-- FEAT-008 — upstream collection tools
+- FEAT-008 — upstream collection tools (used by the package, not by `grctool request`)
 - FEAT-003 — collection schedule and period
 - FEAT-004 — native IDs for augmented tasks
 - FEAT-009 — external narrative synthesis when a summary must be rewritten
@@ -174,6 +267,6 @@ which scheduled period
 ## Success Metric
 
 An operator can take an auditor's list, map it onto the existing task
-corpus, add only the missing tasks, and produce a period-stamped summary
-per collection without re-keying the Tugboat export and without an undated
-pile of tool output.
+corpus, and add only the missing tasks with `grctool request`, then produce
+a period-stamped summary per collection without re-keying the Tugboat export
+and without an undated pile of tool output.

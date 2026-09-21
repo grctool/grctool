@@ -132,6 +132,11 @@ evidence's own schedule.
    interval and the scheduled window (FEAT-003). A package shows coverage
    over those periods, not one undated dump.
 
+The operator command for the request list, the mappings, and local task
+additions is `grctool request`. It is local. It is not one of the collection
+tools, and it is not `grctool evidence map` (that command relates tasks,
+controls, and policies). Collection and the period stamp stay on the package.
+
 ### Explicitly not this requirement
 
 - A separate "audit report" artifact that replaces the evidence package.

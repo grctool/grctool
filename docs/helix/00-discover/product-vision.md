@@ -37,10 +37,12 @@ Current product, with named quality gaps rather than roadmap status:
   operator-facing wiring of that machine through the lifecycle/schedule
   surfaces.
 - **Evidence packages for an audit** (FEAT-013, specified, not yet shipped).
-  An evidence package answers an auditor's request list. Tasks prepopulated
-  by a provider are mapped onto that list and augmented locally where they
-  do not cover the ask. Collection runs against upstream sources. Each run
-  is summarized and recorded against that evidence's collection schedule.
+  An evidence package answers an auditor's request list. The operator
+  maintains that list, the mappings onto evidence tasks, and local additions
+  to the task set with `grctool request`. Tasks prepopulated by a provider
+  are mapped onto that list and augmented locally where they do not cover
+  the ask. Collection runs against upstream sources. Each run is summarized
+  and recorded against that evidence's collection schedule.
 
 What this boundary does **not** yet include, and which remains roadmap:
 
@@ -117,8 +119,9 @@ GRCTool is the canonical registry for all compliance artifacts:
   *(known gap: operator-facing wiring of the period machine)*
 - Evidence packages that answer an auditor's request list: map provider
   tasks, augment gaps, collect from upstream sources, summarize, and record
-  collection time against each task's schedule *(specified in FEAT-013;
-  not yet shipped)*
+  collection time against each task's schedule. The mapping and the local
+  task additions are the operator command `grctool request` *(specified in
+  FEAT-013; not yet shipped)*
 
 ### Phase 3: Compliance Platform (Future — v3.x)
 GRCTool evolves into a full compliance orchestration platform:
