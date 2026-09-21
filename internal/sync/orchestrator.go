@@ -358,12 +358,13 @@ func (o *SyncOrchestrator) syncProvider(ctx context.Context, providerName string
 		runLog.recordPull(providerName, item.entry.EntityType, item.entry.EntityID, item.beforeHash, item.entry.Hash)
 	}
 
-	// 6. PUBLISH — an outbound-only run exports local state. The detect phase
-	// only sees entities the provider already knows about, so without this pass
-	// `--direction outbound` could never publish anything new, which is the
-	// main thing an operator asks it for.
-	if o.direction == SyncDirectionOutbound {
-		o.publishLocalEntities(ctx, sp, providerName, result, runLog)
+	// 6. PUBLISH — export local entities the detect phase cannot see.
+	// Detect only reports remote changes, so a locally created policy is never
+	// pushed unless we walk local storage. Bidirectional (the default) must do
+	// this for unpublished locals; outbound still exports the full set.
+	if o.direction.AllowsPush() {
+		unpublishedOnly := o.direction.normalize() != SyncDirectionOutbound
+		o.publishLocalEntities(ctx, sp, providerName, result, runLog, unpublishedOnly)
 	}
 
 	result.Duration = time.Since(start)
@@ -598,7 +599,7 @@ func mergePulledTask(local, remote *domain.EvidenceTask, provider, extID, hash s
 // Entity types the provider does not support are skipped. Failures are
 // collected rather than fatal, so one unpublishable entity does not abandon the
 // rest of the export.
-func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfaces.SyncProvider, providerName string, result *OrchestratorResult, runLog *AuditLog) {
+func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfaces.SyncProvider, providerName string, result *OrchestratorResult, runLog *AuditLog, unpublishedOnly bool) {
 	caps := sp.Capabilities()
 	if !caps.SupportsWrite {
 		msg := fmt.Sprintf("provider %s does not support writes", providerName)
@@ -615,6 +616,9 @@ func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfac
 		for i := range policies {
 			policy := &policies[i]
 			before := externalIDFor(policy.ExternalIDs, providerName)
+			if unpublishedOnly && before != "" {
+				continue
+			}
 			if pushErr := sp.PushPolicy(ctx, policy); pushErr != nil {
 				o.recordPublishError(providerName, "policy", policy.ID, pushErr, result, runLog)
 				continue
@@ -640,6 +644,9 @@ func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfac
 		for i := range controls {
 			control := &controls[i]
 			before := externalIDFor(control.ExternalIDs, providerName)
+			if unpublishedOnly && before != "" {
+				continue
+			}
 			if pushErr := sp.PushControl(ctx, control); pushErr != nil {
 				o.recordPublishError(providerName, "control", control.ID, pushErr, result, runLog)
 				continue
@@ -662,6 +669,9 @@ func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfac
 		for i := range tasks {
 			task := &tasks[i]
 			before := externalIDFor(task.ExternalIDs, providerName)
+			if unpublishedOnly && before != "" {
+				continue
+			}
 			if pushErr := sp.PushEvidenceTask(ctx, task); pushErr != nil {
 				o.recordPublishError(providerName, "evidence_task", task.ID, pushErr, result, runLog)
 				continue

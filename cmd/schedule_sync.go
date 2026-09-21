@@ -52,29 +52,33 @@ func newProviderSyncFunc(scheduleName string) scheduler.ProviderSyncFunc {
 			return nil, fmt.Errorf("initializing storage: %w", err)
 		}
 
-		policy, err := conflictPolicyForProvider(cfg, providerName)
-		if err != nil {
-			return nil, err
-		}
-
 		log := logger.WithComponent("sync-orchestrator")
-		orch := syncpkg.NewSyncOrchestrator(registry, store, policy, log)
-		attachNativeIdentity(orch, cfg, log)
-		orch.SetAuditTrail(syncAuditTrail(cfg))
-		if scheduleName != "" {
-			orch.SetActor("schedule:" + scheduleName)
-		}
-
+		names := []string{providerName}
 		if providerName == "" {
-			results, syncErr := orch.SyncAll(ctx, since)
-			return toProviderSyncResults(results), syncErr
+			names = registry.ListSyncProviders()
 		}
 
-		result, syncErr := orch.SyncProvider(ctx, providerName, since)
-		if syncErr != nil {
-			return nil, syncErr
+		var all []scheduler.ProviderSyncResult
+		for _, name := range names {
+			policy, polErr := conflictPolicyForProvider(cfg, name)
+			if polErr != nil {
+				return all, polErr
+			}
+			orch := syncpkg.NewSyncOrchestrator(registry, store, policy, log)
+			attachNativeIdentity(orch, cfg, log)
+			orch.SetAuditTrail(syncAuditTrail(cfg))
+			if scheduleName != "" {
+				orch.SetActor("schedule:" + scheduleName)
+			}
+			result, syncErr := orch.SyncProvider(ctx, name, since)
+			if result != nil {
+				all = append(all, toProviderSyncResults([]*syncpkg.OrchestratorResult{result})...)
+			}
+			if syncErr != nil {
+				return all, syncErr
+			}
 		}
-		return toProviderSyncResults([]*syncpkg.OrchestratorResult{result}), nil
+		return all, nil
 	}
 }
 
