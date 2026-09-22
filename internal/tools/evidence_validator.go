@@ -245,7 +245,7 @@ func (e *EvidenceValidatorTool) validateEvidenceFile(ctx context.Context, filePa
 			"file_path": filePath,
 			"file_size": len(content),
 			"format":    format,
-			"task_id":   e.extractTaskIDFromContent(string(content)),
+			"task_id":   e.extractTaskIDFromContent(ctx, string(content)),
 		},
 		ValidatedAt: time.Now(),
 	}
@@ -275,11 +275,14 @@ func (e *EvidenceValidatorTool) validateEvidenceFile(ctx context.Context, filePa
 
 // validateTaskEvidence validates evidence for a specific task
 func (e *EvidenceValidatorTool) validateTaskEvidence(ctx context.Context, taskRef string, validationLevel string) (*EvidenceValidationResult, error) {
-	// Resolve task ID
-	taskID, err := e.resolveTaskID(ctx, taskRef)
+	// Resolve task ID - the data service resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := e.dataService.GetEvidenceTask(ctx, taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve task ID: %w", err)
 	}
+	taskID := task.ID
 
 	// Get evidence records for the task
 	records, err := e.dataService.GetEvidenceRecords(ctx, taskID)
@@ -708,7 +711,7 @@ func (e *EvidenceValidatorTool) detectFormat(filePath, content string) string {
 	}
 }
 
-func (e *EvidenceValidatorTool) extractTaskIDFromContent(content string) string {
+func (e *EvidenceValidatorTool) extractTaskIDFromContent(ctx context.Context, content string) string {
 	// Try to extract task ID from content
 	// Look for patterns like "ET1", "task 123", "ID: 123", etc.
 
@@ -719,41 +722,16 @@ func (e *EvidenceValidatorTool) extractTaskIDFromContent(content string) string 
 			re := regexp.MustCompile(`ET(\d+)`)
 			matches := re.FindStringSubmatch(strings.ToUpper(line))
 			if len(matches) > 1 {
-				if num := parseIntSafe(matches[1]); num > 0 {
-					return strconv.Itoa(327991 + num) // Convert ET reference to internal ID
+				// Resolve the extracted ET reference through the canonical
+				// storage resolver rather than an arithmetic offset.
+				if task, err := e.dataService.GetEvidenceTask(ctx, matches[0]); err == nil {
+					return task.ID
 				}
 			}
 		}
 	}
 
 	return "" // Unknown task ID
-}
-
-func (e *EvidenceValidatorTool) resolveTaskID(ctx context.Context, taskRef string) (string, error) {
-	// First try to parse as numeric string (keep as-is)
-	if _, err := strconv.Atoi(taskRef); err == nil {
-		return taskRef, nil
-	}
-
-	// Try to parse as reference ID (e.g., "ET1", "ET42")
-	if strings.HasPrefix(strings.ToUpper(taskRef), "ET") {
-		// Get all tasks to find by reference ID
-		tasks, err := e.dataService.GetAllEvidenceTasks(ctx)
-		if err != nil {
-			return "", fmt.Errorf("failed to get evidence tasks: %w", err)
-		}
-
-		// Search for matching reference ID
-		upperRef := strings.ToUpper(taskRef)
-		for _, task := range tasks {
-			if task.ReferenceID == upperRef {
-				return task.ID, nil
-			}
-		}
-		return "", fmt.Errorf("evidence task with reference ID %s not found", taskRef)
-	}
-
-	return "", fmt.Errorf("invalid task identifier: %s", taskRef)
 }
 
 // Helper functions

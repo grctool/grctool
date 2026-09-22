@@ -115,8 +115,8 @@ func TestValidator_ValidateTaskReference_UsesResolver(t *testing.T) {
 
 	t.Run("unknown ID returns no offset-derived ID", func(t *testing.T) {
 		t.Parallel()
-		// ET-1000 would have been calculated as 327991+1000=328991 by the
-		// old arithmetic-offset fallback. It must not resolve to anything.
+		// ET-1000 would have been calculated via a hardcoded arithmetic
+		// offset by the old fallback. It must not resolve to anything.
 		result, err := v.ValidateTaskReference("ET-1000")
 		require.NoError(t, err)
 		assert.False(t, result.Valid)

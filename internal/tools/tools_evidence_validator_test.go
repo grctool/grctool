@@ -4,10 +4,13 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/testhelpers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +29,30 @@ func newMinimalEvidenceValidator(t *testing.T, dataDir string) *EvidenceValidato
 	return &EvidenceValidatorTool{
 		config: newTestConfig(dataDir),
 		logger: testhelpers.NewStubLogger(),
+	}
+}
+
+// newEvidenceValidatorWithTasks creates a validator backed by a real storage
+// instance seeded with the given tasks, for tests that exercise task-ref
+// resolution.
+func newEvidenceValidatorWithTasks(t *testing.T, tasks ...*domain.EvidenceTask) *EvidenceValidatorTool {
+	t.Helper()
+
+	dataDir := t.TempDir()
+	cfg := newTestConfig(dataDir)
+
+	st, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+
+	for _, task := range tasks {
+		require.NoError(t, st.SaveEvidenceTask(task))
+	}
+
+	return &EvidenceValidatorTool{
+		config:      cfg,
+		logger:      testhelpers.NewStubLogger(),
+		dataService: &SimpleDataService{storage: st},
+		storage:     st,
 	}
 }
 
@@ -97,27 +124,71 @@ func TestEvidenceValidator_IsPathSafe(t *testing.T) {
 func TestEvidenceValidator_ExtractTaskIDFromContent(t *testing.T) {
 	t.Parallel()
 
-	evt := newMinimalEvidenceValidator(t, t.TempDir())
+	ctx := context.Background()
+	evt := newEvidenceValidatorWithTasks(t,
+		&domain.EvidenceTask{ID: "327992", ReferenceID: "ET-0001"},
+		&domain.EvidenceTask{ID: "328038", ReferenceID: "ET-0047"},
+		&domain.EvidenceTask{ID: "327996", ReferenceID: "ET-0005"},
+	)
 
 	t.Run("finds ET reference", func(t *testing.T) {
 		t.Parallel()
 		content := "# Evidence for ET47\nSome evidence content here"
-		taskID := evt.extractTaskIDFromContent(content)
+		taskID := evt.extractTaskIDFromContent(ctx, content)
 		assert.Equal(t, "328038", taskID)
 	})
 
-	t.Run("no ET reference returns 0", func(t *testing.T) {
+	t.Run("no ET reference returns empty string", func(t *testing.T) {
 		t.Parallel()
 		content := "Just some random content\nNo task references"
-		taskID := evt.extractTaskIDFromContent(content)
+		taskID := evt.extractTaskIDFromContent(ctx, content)
 		assert.Equal(t, "", taskID)
 	})
 
 	t.Run("ET in later lines still found if within first 10", func(t *testing.T) {
 		t.Parallel()
 		content := "line 1\nline 2\nline 3\nline 4\nTask ET5 evidence\n"
-		taskID := evt.extractTaskIDFromContent(content)
+		taskID := evt.extractTaskIDFromContent(ctx, content)
 		assert.Equal(t, "327996", taskID)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// resolveTaskID (via canonical storage resolver)
+// ---------------------------------------------------------------------------
+
+func TestEvidenceValidator_ResolveTask_NativeExternalUnknown(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	task := &domain.EvidenceTask{
+		ID:          "327992",
+		ReferenceID: "ET-0001",
+		Name:        "GitHub Repository Access Controls",
+		ExternalIDs: map[string]string{"tugboat": "789"},
+	}
+	evt := newEvidenceValidatorWithTasks(t, task)
+
+	t.Run("native reference", func(t *testing.T) {
+		t.Parallel()
+		got, err := evt.dataService.GetEvidenceTask(ctx, "ET-0001")
+		require.NoError(t, err)
+		assert.Equal(t, "327992", got.ID)
+	})
+
+	t.Run("external ID", func(t *testing.T) {
+		t.Parallel()
+		got, err := evt.dataService.GetEvidenceTask(ctx, "789")
+		require.NoError(t, err)
+		assert.Equal(t, "327992", got.ID)
+	})
+
+	t.Run("unknown ID returns resolver not-found error", func(t *testing.T) {
+		t.Parallel()
+		_, err := evt.dataService.GetEvidenceTask(ctx, "ET-9999")
+		require.Error(t, err)
+		var notFound *storage.TaskNotFoundError
+		assert.ErrorAs(t, err, &notFound)
 	})
 }
 

@@ -64,13 +64,9 @@ func BenchmarkEvidenceGenerator_GeneratePrompt(b *testing.B) {
 	b.ReportAllocs()
 
 	for i := 0; i < b.N; i++ {
-		// Simulate prompt generation by resolving task ID and building prompt
-		taskID, err := generator.resolveTaskID(ctx, taskRef)
-		if err != nil {
-			b.Fatalf("Failed to resolve task ID: %v", err)
-		}
-
-		task, err := generator.dataService.GetEvidenceTask(ctx, taskID)
+		// Simulate prompt generation by resolving the task reference and
+		// building the prompt.
+		task, err := generator.dataService.GetEvidenceTask(ctx, taskRef)
 		if err != nil {
 			b.Fatalf("Failed to get evidence task: %v", err)
 		}
@@ -165,7 +161,7 @@ func BenchmarkEvidenceGenerator_TaskIDResolution(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		taskRef := taskRefs[i%len(taskRefs)]
-		_, err := generator.resolveTaskID(ctx, taskRef)
+		_, err := generator.dataService.GetEvidenceTask(ctx, taskRef)
 		if err != nil {
 			b.Fatalf("Failed to resolve task ID for %s: %v", taskRef, err)
 		}
@@ -174,10 +170,11 @@ func BenchmarkEvidenceGenerator_TaskIDResolution(b *testing.B) {
 
 // BenchmarkEvidenceGenerator_PromptExtractionFromFile benchmarks prompt extraction
 func BenchmarkEvidenceGenerator_PromptExtractionFromFile(b *testing.B) {
+	ctx := context.Background()
 	generator := setupBenchmarkEvidenceGenerator(b)
 
 	promptContent := `
-Evidence Task: ET-42
+Evidence Task: ET-1
 Generate comprehensive evidence for access control implementation.
 Requirements:
 1. Document user access provisioning process
@@ -190,7 +187,7 @@ Requirements:
 	b.ReportAllocs()
 
 	for i := 0; i < b.N; i++ {
-		taskID := generator.extractTaskIDFromPrompt(promptContent)
+		taskID := generator.extractTaskIDFromPrompt(ctx, promptContent)
 		if taskID == "" {
 			b.Fatal("Failed to extract task ID from prompt")
 		}

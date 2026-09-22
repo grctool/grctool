@@ -250,7 +250,7 @@ func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, prom
 		logger.Field{Key: "size", Value: len(promptContent)})
 
 	// Try to extract task reference from prompt content
-	taskID := e.extractTaskIDFromPrompt(string(promptContent))
+	taskID := e.extractTaskIDFromPrompt(ctx, string(promptContent))
 
 	// Generate evidence using the prompt
 	result := &EvidenceGenerationResult{
@@ -298,17 +298,14 @@ func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, prom
 
 // generateFromTaskRef generates evidence from a task reference
 func (e *EvidenceGeneratorTool) generateFromTaskRef(ctx context.Context, taskRef string, tools []string, format string, outputDir string) (*EvidenceGenerationResult, error) {
-	// Resolve task ID from reference
-	taskID, err := e.resolveTaskID(ctx, taskRef)
-	if err != nil {
-		return nil, fmt.Errorf("failed to resolve task ID: %w", err)
-	}
-
-	// Get task details
-	task, err := e.dataService.GetEvidenceTask(ctx, taskID)
+	// Get task details - the data service resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := e.dataService.GetEvidenceTask(ctx, taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get evidence task: %w", err)
 	}
+	taskID := task.ID
 
 	e.logger.Info("Generating evidence for task",
 		logger.Field{Key: "task_id", Value: taskID},
@@ -590,7 +587,7 @@ func (e *EvidenceGeneratorTool) isPathSafe(path string) bool {
 	return strings.HasPrefix(absPath, dataDir)
 }
 
-func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(prompt string) string {
+func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(ctx context.Context, prompt string) string {
 	// Try to extract task ID from prompt content
 	// Look for patterns like "ET1", "task 123", "ID: 123", etc.
 
@@ -602,8 +599,13 @@ func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(prompt string) string {
 			for _, word := range words {
 				if strings.HasPrefix(strings.ToUpper(word), "ET") {
 					if numStr := strings.TrimPrefix(strings.ToUpper(word), "ET"); numStr != "" {
-						if num, err := strconv.Atoi(numStr); err == nil {
-							return strconv.Itoa(327991 + num) // Convert ET reference to internal ID
+						if _, err := strconv.Atoi(numStr); err == nil {
+							// Resolve the extracted ET reference through the
+							// canonical storage resolver rather than an
+							// arithmetic offset.
+							if task, err := e.dataService.GetEvidenceTask(ctx, word); err == nil {
+								return task.ID
+							}
 						}
 					}
 				}
@@ -612,33 +614,6 @@ func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(prompt string) string {
 	}
 
 	return "" // Unknown task ID
-}
-
-func (e *EvidenceGeneratorTool) resolveTaskID(ctx context.Context, taskRef string) (string, error) {
-	// First try to parse as numeric string (keep as-is)
-	if _, err := strconv.Atoi(taskRef); err == nil {
-		return taskRef, nil
-	}
-
-	// Try to parse as reference ID (e.g., "ET1", "ET42")
-	if strings.HasPrefix(strings.ToUpper(taskRef), "ET") {
-		// Get all tasks to find by reference ID
-		tasks, err := e.dataService.GetAllEvidenceTasks(ctx)
-		if err != nil {
-			return "", fmt.Errorf("failed to get evidence tasks: %w", err)
-		}
-
-		// Search for matching reference ID
-		upperRef := strings.ToUpper(taskRef)
-		for _, task := range tasks {
-			if task.ReferenceID == upperRef {
-				return task.ID, nil
-			}
-		}
-		return "", fmt.Errorf("evidence task with reference ID %s not found", taskRef)
-	}
-
-	return "", fmt.Errorf("invalid task identifier: %s", taskRef)
 }
 
 func (e *EvidenceGeneratorTool) saveEvidenceToFile(result *EvidenceGenerationResult, outputDir string) (string, error) {
