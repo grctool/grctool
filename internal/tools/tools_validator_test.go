@@ -6,6 +6,9 @@ package tools
 import (
 	"testing"
 
+	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,71 +20,40 @@ import (
 func TestValidateTaskReference(t *testing.T) {
 	t.Parallel()
 
-	// Use a temp dir so the registry load silently fails (no data)
-	// which is fine — we test fallback calculation path.
+	// Use a temp dir with no evidence tasks: every non-empty reference is
+	// unresolvable, and ValidateTaskReference must report that via the
+	// resolver's not-found error rather than fabricating an ID.
 	v := NewValidator(t.TempDir())
 
 	tests := map[string]struct {
-		input       string
-		wantValid   bool
-		wantNorm    string // expected normalized value (empty = don't check)
-		wantErrMsg  string // substring in first error message, if invalid
-		wantWarning bool
+		input      string
+		wantValid  bool
+		wantErrMsg string // substring in first error message, if invalid
 	}{
 		"empty string": {
 			input:      "",
 			wantValid:  false,
 			wantErrMsg: "required",
 		},
-		"plain numeric ID": {
-			input:     "328001",
-			wantValid: true,
-			wantNorm:  "328001",
-		},
-		"ET-1 dash format": {
-			input:       "ET-1",
-			wantValid:   true,
-			wantNorm:    "327992",
-			wantWarning: true,
-		},
-		"ET-101 dash format": {
-			input:       "ET-101",
-			wantValid:   true,
-			wantNorm:    "328092",
-			wantWarning: true,
-		},
-		"et-101 lowercase": {
-			input:       "et-101",
-			wantValid:   true,
-			wantNorm:    "328092",
-			wantWarning: true,
-		},
-		"ET 101 space format": {
-			input:       "ET 101",
-			wantValid:   true,
-			wantNorm:    "328092",
-			wantWarning: true,
-		},
-		"ET101 no separator": {
-			input:       "ET101",
-			wantValid:   true,
-			wantNorm:    "328092",
-			wantWarning: true,
-		},
-		"direct numeric in 32xxxx range": {
-			input:     "327992",
-			wantValid: true,
-			wantNorm:  "327992",
-		},
-		"invalid format - random text": {
-			input:      "foobar",
-			wantValid:  false,
-			wantErrMsg: "invalid task reference format",
-		},
 		"whitespace only": {
 			input:      "   ",
 			wantValid:  false,
-			wantErrMsg: "invalid task reference format",
+			wantErrMsg: "evidence task not found",
+		},
+		"unresolvable native reference": {
+			input:      "ET-101",
+			wantValid:  false,
+			wantErrMsg: "evidence task not found",
+		},
+		"unresolvable numeric ID": {
+			input:      "328001",
+			wantValid:  false,
+			wantErrMsg: "evidence task not found",
+		},
+		"unresolvable random text": {
+			input:      "foobar",
+			wantValid:  false,
+			wantErrMsg: "evidence task not found",
 		},
 	}
 
@@ -94,23 +66,65 @@ func TestValidateTaskReference(t *testing.T) {
 			require.NotNil(t, result)
 
 			assert.Equal(t, tc.wantValid, result.Valid, "valid flag mismatch")
-
-			if tc.wantValid {
-				assert.Empty(t, result.Errors, "expected no errors for valid input")
-				if tc.wantNorm != "" {
-					assert.Equal(t, tc.wantNorm, result.Normalized["task_ref"])
-				}
-				if tc.wantWarning {
-					assert.NotEmpty(t, result.Warnings, "expected a warning for format conversion")
-				}
-			} else {
-				assert.NotEmpty(t, result.Errors, "expected errors for invalid input")
-				if tc.wantErrMsg != "" {
-					assert.Contains(t, result.Errors[0].Message, tc.wantErrMsg)
-				}
+			require.NotEmpty(t, result.Errors, "expected errors for invalid input")
+			if tc.wantErrMsg != "" {
+				assert.Contains(t, result.Errors[0].Message, tc.wantErrMsg)
 			}
 		})
 	}
+}
+
+// ---------------------------------------------------------------------------
+// ValidateTaskReference — resolver-backed resolution
+// ---------------------------------------------------------------------------
+
+func TestValidator_ValidateTaskReference_UsesResolver(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	st, err := storage.NewStorage(config.StorageConfig{DataDir: dataDir})
+	require.NoError(t, err)
+
+	task := &domain.EvidenceTask{
+		ID:          "327992",
+		ReferenceID: "ET-0001",
+		Name:        "GitHub Repository Access Controls",
+		ExternalIDs: map[string]string{"tugboat": "789"},
+	}
+	require.NoError(t, st.SaveEvidenceTask(task))
+
+	v := NewValidator(dataDir)
+
+	t.Run("native reference", func(t *testing.T) {
+		t.Parallel()
+		for _, ref := range []string{"ET-1", "ET1", "et-1", "ET 1"} {
+			result, err := v.ValidateTaskReference(ref)
+			require.NoError(t, err)
+			assert.True(t, result.Valid, "ref %q should be valid", ref)
+			assert.Equal(t, "327992", result.Normalized["task_ref"])
+		}
+	})
+
+	t.Run("external ID", func(t *testing.T) {
+		t.Parallel()
+		result, err := v.ValidateTaskReference("789")
+		require.NoError(t, err)
+		assert.True(t, result.Valid)
+		assert.Equal(t, "327992", result.Normalized["task_ref"])
+	})
+
+	t.Run("unknown ID returns no offset-derived ID", func(t *testing.T) {
+		t.Parallel()
+		// ET-1000 would have been calculated as 327991+1000=328991 by the
+		// old arithmetic-offset fallback. It must not resolve to anything.
+		result, err := v.ValidateTaskReference("ET-1000")
+		require.NoError(t, err)
+		assert.False(t, result.Valid)
+		assert.Empty(t, result.Normalized["task_ref"])
+		require.NotEmpty(t, result.Errors)
+		assert.NotContains(t, result.Errors[0].Message, "328991")
+		assert.Contains(t, result.Errors[0].Message, "evidence task not found")
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -204,12 +218,12 @@ func TestNormalizeReferenceID_Evidence(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		"ET-1":         {input: "ET-1", want: "ET-0001"},
-		"ET-101":       {input: "ET-101", want: "ET-0101"},
-		"ET-0047":      {input: "ET-0047", want: "ET-0047"},
-		"et-47":        {input: "et-47", want: "ET-0047"},
-		"ET 47":        {input: "ET 47", want: "ET-0047"},
-		"ET47":         {input: "ET47", want: "ET-0047"},
+		"ET-1":          {input: "ET-1", want: "ET-0001"},
+		"ET-101":        {input: "ET-101", want: "ET-0101"},
+		"ET-0047":       {input: "ET-0047", want: "ET-0047"},
+		"et-47":         {input: "et-47", want: "ET-0047"},
+		"ET 47":         {input: "ET 47", want: "ET-0047"},
+		"ET47":          {input: "ET47", want: "ET-0047"},
 		"plain numeric": {input: "47", want: "ET-0047"},
 		"large number":  {input: "ET-9999", want: "ET-9999"},
 		"invalid":       {input: "FOOBAR", wantErr: true},
@@ -284,18 +298,18 @@ func TestNormalizeReferenceID_Control(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		"CC-6.1 with dot":   {input: "CC-6.1", want: "CC-06_1"},
-		"CC-06.1":           {input: "CC-06.1", want: "CC-06_1"},
+		"CC-6.1 with dot":    {input: "CC-6.1", want: "CC-06_1"},
+		"CC-06.1":            {input: "CC-06.1", want: "CC-06_1"},
 		"AC-1 no subsection": {input: "AC-1", want: "AC-01"},
-		"AC1 no dash":       {input: "AC1", want: "AC-01"},
-		"ac-1 lowercase":    {input: "ac-1", want: "AC-01"},
-		"SO-19":             {input: "SO-19", want: "SO-19"},
-		"CC 6.1 with space": {input: "CC 6.1", want: "CC-06_1"},
-		"CC 6 with space":   {input: "CC 6", want: "CC-06"},
-		"CC6.1 no dash dot": {input: "CC6.1", want: "CC-06_1"},
+		"AC1 no dash":        {input: "AC1", want: "AC-01"},
+		"ac-1 lowercase":     {input: "ac-1", want: "AC-01"},
+		"SO-19":              {input: "SO-19", want: "SO-19"},
+		"CC 6.1 with space":  {input: "CC 6.1", want: "CC-06_1"},
+		"CC 6 with space":    {input: "CC 6", want: "CC-06"},
+		"CC6.1 no dash dot":  {input: "CC6.1", want: "CC-06_1"},
 		"CC6 no dash no dot": {input: "CC6", want: "CC-06"},
-		"plain numeric":     {input: "42", wantErr: true},
-		"invalid prefix":    {input: "ZZ-1", wantErr: true},
+		"plain numeric":      {input: "42", wantErr: true},
+		"invalid prefix":     {input: "ZZ-1", wantErr: true},
 	}
 
 	for name, tc := range tests {

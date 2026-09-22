@@ -19,7 +19,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/interfaces"
@@ -98,20 +97,12 @@ func (ett *EvidenceTaskDetailsTool) Execute(ctx context.Context, params map[stri
 		return "", nil, fmt.Errorf("task_ref must be a string")
 	}
 
-	// Parse task reference to get numeric ID
-	taskID, err := ett.parseTaskReference(taskRef)
+	// Get task details from local data store - it resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := ett.dataStore.GetEvidenceTask(taskRef)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid task reference '%s': %w", taskRef, err)
-	}
-
-	// Get task details from local data store
-	task, err := ett.dataStore.GetEvidenceTask(taskID)
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to retrieve task %s: %w", taskID, err)
-	}
-
-	if task == nil {
-		return "", nil, fmt.Errorf("task %s not found", taskID)
+		return "", nil, fmt.Errorf("failed to retrieve task %s: %w", taskRef, err)
 	}
 
 	// Create detailed response
@@ -220,40 +211,11 @@ func (ett *EvidenceTaskDetailsTool) Execute(ctx context.Context, params map[stri
 	}
 
 	ett.logger.Info("Successfully retrieved evidence task details",
-		logger.Field{Key: "task_id", Value: taskID},
+		logger.Field{Key: "task_id", Value: task.ID},
 		logger.Field{Key: "reference_id", Value: task.ReferenceID},
 		logger.Field{Key: "framework", Value: task.Framework})
 
 	return string(jsonData), source, nil
-}
-
-// parseTaskReference converts various task reference formats to numeric ID
-func (ett *EvidenceTaskDetailsTool) parseTaskReference(taskRef string) (string, error) {
-	validator := NewValidator(ett.config.Storage.DataDir)
-
-	result, err := validator.ValidateTaskReference(taskRef)
-	if err != nil {
-		return "", err
-	}
-
-	if !result.Valid {
-		return "", fmt.Errorf("invalid task reference format")
-	}
-
-	normalizedRef := result.Normalized["task_ref"]
-	if normalizedRef == "" {
-		normalizedRef = taskRef
-	}
-
-	if _, err := strconv.Atoi(normalizedRef); err == nil {
-		return normalizedRef, nil
-	}
-
-	if taskID, exists := result.Normalized["task_id"]; exists && taskID != "" {
-		return taskID, nil
-	}
-
-	return normalizedRef, nil
 }
 
 // Category returns the tool category

@@ -23,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +54,6 @@ type EvidenceWriterTool struct {
 	config      *config.Config
 	logger      logger.Logger
 	dataStore   interfaces.LocalDataStore
-	validator   *Validator
 	planManager *CollectionPlanManager
 }
 
@@ -70,9 +68,6 @@ func NewEvidenceWriterTool(cfg *config.Config, log logger.Logger) Tool {
 		return nil
 	}
 
-	// Initialize validator
-	validator := NewValidator(cfg.Storage.DataDir)
-
 	// Initialize plan manager
 	planManager := NewCollectionPlanManager(cfg, log)
 
@@ -80,7 +75,6 @@ func NewEvidenceWriterTool(cfg *config.Config, log logger.Logger) Tool {
 		config:      cfg,
 		logger:      log,
 		dataStore:   localDataStore,
-		validator:   validator,
 		planManager: planManager,
 	}
 }
@@ -431,44 +425,12 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	return result, evidenceSource, nil
 }
 
-// resolveTaskReference resolves a task reference to a task object
+// resolveTaskReference resolves a task reference (native reference, external
+// ID, or raw task ID) to a task object via the canonical storage resolver.
 func (ewt *EvidenceWriterTool) resolveTaskReference(taskRef string) (*domain.EvidenceTask, error) {
-	// Use validator to resolve the task reference
-	if ewt.validator == nil {
-		return nil, fmt.Errorf("validator not initialized")
-	}
-
-	// Try to validate the task reference - this will resolve it
-	validation, err := ewt.validator.ValidateTaskReference(taskRef)
-	if err != nil {
-		return nil, fmt.Errorf("error validating task reference: %w", err)
-	}
-	if !validation.Valid {
-		return nil, fmt.Errorf("invalid task reference: %s", validation.Errors)
-	}
-
-	// Load the task using the validated reference
-	// For numeric IDs, convert to string for GetEvidenceTask call
-	var taskIDStr string
-	if taskID, parseErr := strconv.Atoi(taskRef); parseErr == nil {
-		taskIDStr = strconv.Itoa(taskID)
-	} else {
-		// For reference IDs like ET1, we need to convert to numeric ID
-		// Use the normalized ID from validation if available
-		if normalized, exists := validation.Normalized["task_id"]; exists {
-			taskIDStr = normalized
-		} else {
-			return nil, fmt.Errorf("could not resolve task reference to numeric ID: %s", taskRef)
-		}
-	}
-
-	task, err := ewt.dataStore.GetEvidenceTask(taskIDStr)
+	task, err := ewt.dataStore.GetEvidenceTask(taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load task: %w", err)
-	}
-
-	if task == nil {
-		return nil, fmt.Errorf("task not found: %s", taskRef)
 	}
 
 	return task, nil

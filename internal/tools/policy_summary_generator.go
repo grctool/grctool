@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -158,14 +157,10 @@ func (psgt *PolicySummaryGeneratorTool) Execute(ctx context.Context, params map[
 		}
 	}
 
-	// Parse task reference to get numeric ID
-	taskID, err := psgt.parseTaskReference(taskRef)
-	if err != nil {
-		return "", nil, fmt.Errorf("invalid task reference '%s': %w", taskRef, err)
-	}
-
-	// Get task details
-	task, err := psgt.dataService.GetEvidenceTask(ctx, taskID)
+	// Get task details - the data service resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := psgt.dataService.GetEvidenceTask(ctx, taskRef)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to get evidence task: %w", err)
 	}
@@ -256,7 +251,7 @@ func (psgt *PolicySummaryGeneratorTool) Execute(ctx context.Context, params map[
 	}
 
 	psgt.logger.Info("Successfully generated policy summary",
-		logger.Field{Key: "task_id", Value: taskID},
+		logger.Field{Key: "task_id", Value: task.ID},
 		logger.Field{Key: "task_reference", Value: task.ReferenceID},
 		logger.Field{Key: "policy_id", Value: policy.ID},
 		logger.Field{Key: "summary_length", Value: len(summaryText)},
@@ -425,34 +420,6 @@ func (psgt *PolicySummaryGeneratorTool) saveSummaryToFile(summaryText string, ta
 }
 
 // Helper methods
-
-func (psgt *PolicySummaryGeneratorTool) parseTaskReference(taskRef string) (string, error) {
-	validator := NewValidator(psgt.config.Storage.DataDir)
-
-	result, err := validator.ValidateTaskReference(taskRef)
-	if err != nil {
-		return "", err
-	}
-
-	if !result.Valid {
-		return "", fmt.Errorf("invalid task reference format")
-	}
-
-	normalizedRef := result.Normalized["task_ref"]
-	if normalizedRef == "" {
-		normalizedRef = taskRef
-	}
-
-	if _, err := strconv.Atoi(normalizedRef); err == nil {
-		return normalizedRef, nil
-	}
-
-	if taskID, exists := result.Normalized["task_id"]; exists && taskID != "" {
-		return taskID, nil
-	}
-
-	return normalizedRef, nil
-}
 
 func (psgt *PolicySummaryGeneratorTool) calculateRelevance(task *domain.EvidenceTask, policy *domain.Policy) float64 {
 	base := 0.7 // Base relevance for policy summary

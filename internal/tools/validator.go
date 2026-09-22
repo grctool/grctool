@@ -22,7 +22,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/storage"
 )
 
 // ValidationError represents a validation error with detailed context
@@ -48,20 +49,20 @@ type ValidationResult struct {
 
 // Validator provides input validation and path safety checks
 type Validator struct {
-	dataDir  string
-	registry *registry.EvidenceTaskRegistry
+	dataDir string
+	storage *storage.Storage
 }
 
 // NewValidator creates a new validator with the specified data directory
 func NewValidator(dataDir string) *Validator {
-	// Initialize evidence task registry
-	taskRegistry := registry.NewEvidenceTaskRegistry(dataDir)
-	// Load registry - ignore errors for now to maintain backward compatibility
-	_ = taskRegistry.LoadRegistry()
+	// Initialize storage for task-reference resolution. Ignore errors for now
+	// to maintain backward compatibility; a nil storage degrades
+	// ValidateTaskReference to an explicit error rather than a panic.
+	st, _ := storage.NewStorage(config.StorageConfig{DataDir: dataDir})
 
 	return &Validator{
-		dataDir:  dataDir,
-		registry: taskRegistry,
+		dataDir: dataDir,
+		storage: st,
 	}
 }
 
@@ -112,53 +113,28 @@ func (v *Validator) ValidateTaskReference(taskRef string) (*ValidationResult, er
 	return result, nil
 }
 
-// normalizeTaskReference converts various task reference formats to numeric ID
+// normalizeTaskReference resolves a task reference to its canonical task ID
+// using the internal/storage resolver, which understands native references
+// (ET-1, ET1, ET 1), raw task IDs, and provider external IDs. It never
+// derives a task ID from an arithmetic offset; an unresolvable reference is
+// reported via the resolver's not-found error.
 func (v *Validator) normalizeTaskReference(taskRef string) (string, string, error) {
 	trimmed := strings.TrimSpace(taskRef)
 
-	// If it's already a numeric ID, return as-is
-	if _, err := strconv.Atoi(trimmed); err == nil {
-		return trimmed, "", nil
+	if v.storage == nil {
+		return "", "", fmt.Errorf("evidence task storage unavailable for data directory %q", v.dataDir)
 	}
 
-	// Try registry lookup first for ET references
-	if v.registry != nil {
-		// Handle all ET reference formats and normalize them for registry lookup
-		normalizedRef := v.normalizeETReference(trimmed)
-		if normalizedRef != "" {
-			if taskID, found := v.registry.GetTaskID(normalizedRef); found {
-				return taskID, fmt.Sprintf("resolved %s to task ID %s from registry", trimmed, taskID), nil
-			}
-		}
+	task, err := v.storage.GetEvidenceTask(trimmed)
+	if err != nil {
+		return "", "", err
 	}
 
-	// Fallback to calculation for backward compatibility
-	return v.calculateTaskID(trimmed)
-}
-
-// normalizeETReference normalizes ET reference formats for registry lookup
-func (v *Validator) normalizeETReference(taskRef string) string {
-	upper := strings.ToUpper(taskRef)
-
-	// Handle ET-XXX format (with dash) -> ETXXX
-	if matched, _ := regexp.MatchString(`^ET-\d+$`, upper); matched {
-		return strings.Replace(upper, "-", "", 1)
+	if task.ID == trimmed {
+		return task.ID, "", nil
 	}
 
-	// Handle ET XXX format (with space) -> ETXXX
-	if matched, _ := regexp.MatchString(`^ET\s+\d+$`, upper); matched {
-		parts := strings.Fields(upper)
-		if len(parts) == 2 {
-			return "ET" + parts[1]
-		}
-	}
-
-	// Handle ETXXX format (already normalized)
-	if matched, _ := regexp.MatchString(`^ET\d+$`, upper); matched {
-		return upper
-	}
-
-	return ""
+	return task.ID, fmt.Sprintf("resolved %s to task ID %s", trimmed, task.ID), nil
 }
 
 // NormalizeReferenceID normalizes reference IDs to standardized format
@@ -371,51 +347,6 @@ func (v *Validator) normalizeControlReference(refID string) (string, error) {
 	}
 
 	return "", fmt.Errorf("invalid control reference format: %s", refID)
-}
-
-// calculateTaskID provides fallback calculation method
-func (v *Validator) calculateTaskID(taskRef string) (string, string, error) {
-	trimmed := strings.TrimSpace(taskRef)
-
-	// Handle ET-XXX format (with dash)
-	if matched, _ := regexp.MatchString(`^ET-\d+$`, strings.ToUpper(trimmed)); matched {
-		etNum := strings.TrimPrefix(strings.ToUpper(trimmed), "ET-")
-		etNumInt, _ := strconv.Atoi(etNum)
-
-		// Convert ET-1 to 327992, ET-2 to 327993, etc.
-		taskID := 327991 + etNumInt
-		return strconv.Itoa(taskID), fmt.Sprintf("calculated ET-%s to task ID %d (fallback)", etNum, taskID), nil
-	}
-
-	// Handle ET XXX format (with space)
-	if matched, _ := regexp.MatchString(`^ET\s+\d+$`, strings.ToUpper(trimmed)); matched {
-		parts := strings.Fields(strings.ToUpper(trimmed))
-		if len(parts) == 2 {
-			etNum := parts[1]
-			etNumInt, _ := strconv.Atoi(etNum)
-
-			// Convert ET 1 to 327992, ET 2 to 327993, etc.
-			taskID := 327991 + etNumInt
-			return strconv.Itoa(taskID), fmt.Sprintf("calculated ET %s to task ID %d (fallback)", etNum, taskID), nil
-		}
-	}
-
-	// Handle ETXXX format (no separator)
-	if matched, _ := regexp.MatchString(`^ET\d+$`, strings.ToUpper(trimmed)); matched {
-		etNum := strings.TrimPrefix(strings.ToUpper(trimmed), "ET")
-		etNumInt, _ := strconv.Atoi(etNum)
-
-		// Convert ET1 to 327992, ET2 to 327993, etc.
-		taskID := 327991 + etNumInt
-		return strconv.Itoa(taskID), fmt.Sprintf("calculated ET%s to task ID %d (fallback)", etNum, taskID), nil
-	}
-
-	// Handle direct numeric task IDs in various ranges
-	if matched, _ := regexp.MatchString(`^(32\d{4}|65\d{4}|82\d{4}|86\d{4})$`, trimmed); matched {
-		return trimmed, "", nil
-	}
-
-	return "", "", fmt.Errorf("invalid task reference format: '%s'. Expected formats: ET-101, ET 101, ET101, 328001, or plain numeric ID", taskRef)
 }
 
 // ValidatePathSafety ensures paths are safe and within allowed boundaries

@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -168,14 +167,10 @@ func (pat *PromptAssemblerTool) Execute(ctx context.Context, params map[string]i
 		}
 	}
 
-	// Parse task reference to get numeric ID
-	taskID, err := pat.parseTaskReference(taskRef)
-	if err != nil {
-		return "", nil, fmt.Errorf("invalid task reference '%s': %w", taskRef, err)
-	}
-
-	// Get task details directly from data service
-	task, err := pat.dataService.GetEvidenceTask(ctx, taskID)
+	// Get task details directly from data service - it resolves task_ref
+	// (native reference, external ID, or raw task ID) via the canonical
+	// storage resolver.
+	task, err := pat.dataService.GetEvidenceTask(ctx, taskRef)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to get evidence task: %w", err)
 	}
@@ -244,7 +239,7 @@ func (pat *PromptAssemblerTool) Execute(ctx context.Context, params map[string]i
 	}
 
 	pat.logger.Info("Successfully generated evidence prompt",
-		logger.Field{Key: "task_id", Value: taskID},
+		logger.Field{Key: "task_id", Value: task.ID},
 		logger.Field{Key: "reference_id", Value: task.ReferenceID},
 		logger.Field{Key: "context_level", Value: contextLevel},
 		logger.Field{Key: "prompt_length", Value: len(promptText)},
@@ -555,34 +550,6 @@ func (pat *PromptAssemblerTool) calculateRelevance(context *models.EvidenceConte
 	}
 
 	return base
-}
-
-func (pat *PromptAssemblerTool) parseTaskReference(taskRef string) (string, error) {
-	validator := NewValidator(pat.config.Storage.DataDir)
-
-	result, err := validator.ValidateTaskReference(taskRef)
-	if err != nil {
-		return "", err
-	}
-
-	if !result.Valid {
-		return "", fmt.Errorf("invalid task reference format")
-	}
-
-	normalizedRef := result.Normalized["task_ref"]
-	if normalizedRef == "" {
-		normalizedRef = taskRef
-	}
-
-	if _, err := strconv.Atoi(normalizedRef); err == nil {
-		return normalizedRef, nil
-	}
-
-	if taskID, exists := result.Normalized["task_id"]; exists && taskID != "" {
-		return taskID, nil
-	}
-
-	return normalizedRef, nil
 }
 
 func (pat *PromptAssemblerTool) Category() string {

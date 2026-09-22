@@ -23,8 +23,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCalculateEvidenceWindow(t *testing.T) {
@@ -541,4 +545,47 @@ func TestCalculateFileChecksumUniqueness(t *testing.T) {
 
 	// Verify checksums are different
 	assert.NotEqual(t, checksum1, checksum2, "Different file contents should produce different checksums")
+}
+
+// ---------------------------------------------------------------------------
+// resolveTaskReference
+// ---------------------------------------------------------------------------
+
+func TestEvidenceWriter_ResolveTaskReference_NativeExternalUnknown(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	paths := config.StoragePaths{}.WithDefaults().ResolveRelativeTo(dataDir)
+	lds, err := storage.NewLocalDataStore(dataDir, paths)
+	require.NoError(t, err)
+
+	task := &domain.EvidenceTask{
+		ID:          "327992",
+		ReferenceID: "ET-0001",
+		Name:        "GitHub Repository Access Controls",
+		ExternalIDs: map[string]string{"tugboat": "789"},
+	}
+	require.NoError(t, lds.SaveEvidenceTask(task))
+
+	ewt := &EvidenceWriterTool{dataStore: lds}
+
+	t.Run("native reference", func(t *testing.T) {
+		t.Parallel()
+		got, err := ewt.resolveTaskReference("ET-1")
+		require.NoError(t, err)
+		assert.Equal(t, "327992", got.ID)
+	})
+
+	t.Run("external ID", func(t *testing.T) {
+		t.Parallel()
+		got, err := ewt.resolveTaskReference("789")
+		require.NoError(t, err)
+		assert.Equal(t, "327992", got.ID)
+	})
+
+	t.Run("unknown reference", func(t *testing.T) {
+		t.Parallel()
+		_, err := ewt.resolveTaskReference("does-not-exist")
+		require.Error(t, err)
+	})
 }

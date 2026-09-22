@@ -55,34 +55,26 @@ func (ett *TypedEvidenceTaskDetailsTool) ExecuteTyped(ctx context.Context, req t
 	ett.logger.Debug("Executing evidence task details with typed request",
 		logger.Field{Key: "task_ref", Value: taskReq.TaskRef})
 
-	// Parse task reference to get numeric ID
-	taskID, err := ett.parseTaskReference(taskReq.TaskRef)
+	// Get task details from local data store - it resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := ett.dataStore.GetEvidenceTask(taskReq.TaskRef)
 	if err != nil {
-		return types.NewErrorResponse(ett.Name(), fmt.Sprintf("invalid task reference '%s': %v", taskReq.TaskRef, err), nil), nil
-	}
-
-	// Get task details from local data store
-	task, err := ett.dataStore.GetEvidenceTask(taskID)
-	if err != nil {
-		return types.NewErrorResponse(ett.Name(), fmt.Sprintf("failed to retrieve task %s: %v", taskID, err), nil), nil
-	}
-
-	if task == nil {
-		return types.NewErrorResponse(ett.Name(), fmt.Sprintf("task %s not found", taskID), nil), nil
+		return types.NewErrorResponse(ett.Name(), fmt.Sprintf("failed to retrieve task %s: %v", taskReq.TaskRef, err), nil), nil
 	}
 
 	// Get related controls and policies
 	controls, err := ett.getRelatedControlsTyped(ctx, task)
 	if err != nil {
 		ett.logger.Warn("Failed to get related controls",
-			logger.Field{Key: "task_id", Value: taskID},
+			logger.Field{Key: "task_id", Value: task.ID},
 			logger.Field{Key: "error", Value: err})
 	}
 
 	policies, err := ett.getRelatedPoliciesTyped(ctx, task)
 	if err != nil {
 		ett.logger.Warn("Failed to get related policies",
-			logger.Field{Key: "task_id", Value: taskID},
+			logger.Field{Key: "task_id", Value: task.ID},
 			logger.Field{Key: "error", Value: err})
 	}
 
@@ -100,7 +92,7 @@ func (ett *TypedEvidenceTaskDetailsTool) ExecuteTyped(ctx context.Context, req t
 		Relevance:   1.0, // Task details are always fully relevant
 		ExtractedAt: time.Now(),
 		Metadata: map[string]interface{}{
-			"task_id":   taskID,
+			"task_id":   task.ID,
 			"task_ref":  taskReq.TaskRef,
 			"task_name": task.Name,
 			"controls":  len(controls),

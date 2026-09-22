@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -158,20 +157,16 @@ func (csgt *ControlSummaryGeneratorTool) Execute(ctx context.Context, params map
 		}
 	}
 
-	// Parse task reference to get numeric ID
-	taskID, err := csgt.parseTaskReference(taskRef)
-	if err != nil {
-		return "", nil, fmt.Errorf("invalid task reference '%s': %w", taskRef, err)
-	}
-
 	// Parse control ID to get storage ID
 	controlStorageID, err := csgt.parseControlID(controlID)
 	if err != nil {
 		return "", nil, fmt.Errorf("invalid control ID '%s': %w", controlID, err)
 	}
 
-	// Get task details
-	task, err := csgt.dataService.GetEvidenceTask(ctx, taskID)
+	// Get task details - the data service resolves task_ref (native
+	// reference, external ID, or raw task ID) via the canonical storage
+	// resolver.
+	task, err := csgt.dataService.GetEvidenceTask(ctx, taskRef)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to get evidence task: %w", err)
 	}
@@ -262,7 +257,7 @@ func (csgt *ControlSummaryGeneratorTool) Execute(ctx context.Context, params map
 	}
 
 	csgt.logger.Info("Successfully generated control summary",
-		logger.Field{Key: "task_id", Value: taskID},
+		logger.Field{Key: "task_id", Value: task.ID},
 		logger.Field{Key: "task_reference", Value: task.ReferenceID},
 		logger.Field{Key: "control_id", Value: control.ID},
 		logger.Field{Key: "summary_length", Value: len(summaryText)},
@@ -430,36 +425,6 @@ func (csgt *ControlSummaryGeneratorTool) saveSummaryToFile(summaryText string, t
 }
 
 // Helper methods
-
-func (csgt *ControlSummaryGeneratorTool) parseTaskReference(taskRef string) (string, error) {
-	validator := NewValidator(csgt.config.Storage.DataDir)
-
-	result, err := validator.ValidateTaskReference(taskRef)
-	if err != nil {
-		return "", err
-	}
-
-	if !result.Valid {
-		return "", fmt.Errorf("invalid task reference format")
-	}
-
-	normalizedRef := result.Normalized["task_ref"]
-	if normalizedRef == "" {
-		normalizedRef = taskRef
-	}
-
-	// If numeric, return as-is; otherwise return the normalized ref
-	if _, err := strconv.Atoi(normalizedRef); err == nil {
-		return normalizedRef, nil
-	}
-
-	// For non-numeric references like "ET-0001", the validator should have resolved to a task_id
-	if taskID, exists := result.Normalized["task_id"]; exists && taskID != "" {
-		return taskID, nil
-	}
-
-	return normalizedRef, nil
-}
 
 func (csgt *ControlSummaryGeneratorTool) parseControlID(controlID string) (string, error) {
 	// Handle different control ID formats (CC1.1, 11057785, etc.)
