@@ -233,6 +233,122 @@ func TestHTTPClient_CompileTimeInterface(t *testing.T) {
 	var _ AccountableHQClient = (*HTTPClient)(nil)
 }
 
+func TestHTTPClient_ControlsCRUD(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	var createdBody, updatedBody []byte
+	var deletedID string
+
+	mux.HandleFunc("/api/v1/controls", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			assert.Equal(t, "1", r.URL.Query().Get("page"))
+			assert.Equal(t, "25", r.URL.Query().Get("per_page"))
+			json.NewEncoder(w).Encode(apiResponse{
+				Data: json.RawMessage(`[{"id":"c1","name":"Control One"},{"id":"c2","name":"Control Two"}]`),
+				Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
+			})
+		case "POST":
+			createdBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"data": map[string]string{"id": "c-new-1"},
+			})
+		}
+	})
+
+	mux.HandleFunc("/api/v1/controls/c1", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			json.NewEncoder(w).Encode(AHQControl{ID: "c1", Name: "Control One", Status: "implemented"})
+		case "PUT":
+			updatedBody, _ = io.ReadAll(r.Body)
+			w.WriteHeader(http.StatusOK)
+		case "DELETE":
+			deletedID = "c1"
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := NewHTTPClient(HTTPClientConfig{BaseURL: server.URL, APIKey: "test-api-key"})
+
+	controls, total, err := client.ListControls(context.Background(), 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, controls, 2)
+	assert.Equal(t, "c1", controls[0].ID)
+
+	control, err := client.GetControl(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, "Control One", control.Name)
+
+	id, err := client.CreateControl(context.Background(), &AHQControl{Name: "New Control"})
+	require.NoError(t, err)
+	assert.Equal(t, "c-new-1", id)
+	assert.Contains(t, string(createdBody), "New Control")
+
+	err = client.UpdateControl(context.Background(), "c1", &AHQControl{Name: "Updated Control"})
+	require.NoError(t, err)
+	assert.Contains(t, string(updatedBody), "Updated Control")
+
+	err = client.DeleteControl(context.Background(), "c1")
+	require.NoError(t, err)
+	assert.Equal(t, "c1", deletedID)
+}
+
+func TestHTTPClient_GetControl_NotFound(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	defer server.Close()
+
+	_, err := client.GetControl(context.Background(), "nonexistent")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "404")
+}
+
+func TestHTTPClient_CreateControl_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		w.Write([]byte("validation failed"))
+	})
+	defer server.Close()
+
+	_, err := client.CreateControl(context.Background(), &AHQControl{Name: "Bad"})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "422")
+}
+
+func TestHTTPClient_UpdateControl_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte("forbidden"))
+	})
+	defer server.Close()
+
+	err := client.UpdateControl(context.Background(), "c1", &AHQControl{Name: "Fail"})
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "403")
+}
+
+func TestHTTPClient_DeleteControl_Error(t *testing.T) {
+	t.Parallel()
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte("not found"))
+	})
+	defer server.Close()
+
+	err := client.DeleteControl(context.Background(), "nonexistent")
+	assert.Error(t, err)
+}
+
 func TestHTTPClient_EvidenceTasksCRUD(t *testing.T) {
 	t.Parallel()
 

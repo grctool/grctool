@@ -40,10 +40,24 @@ type stubAHQClient struct {
 	createdTasks  []AHQEvidenceTask
 	updatedTasks  map[string]*AHQEvidenceTask
 	deletedTasks  []string
+
+	controls         []AHQControl
+	listControlsErr  error
+	getControlErr    error
+	createControlErr error
+	updateControlErr error
+	deleteControlErr error
+	createdControls  []AHQControl
+	updatedControls  map[string]*AHQControl
+	deletedControls  []string
 }
 
 func newStubClient() *stubAHQClient {
-	return &stubAHQClient{updated: make(map[string]*AHQPolicy), updatedTasks: make(map[string]*AHQEvidenceTask)}
+	return &stubAHQClient{
+		updated:         make(map[string]*AHQPolicy),
+		updatedTasks:    make(map[string]*AHQEvidenceTask),
+		updatedControls: make(map[string]*AHQControl),
+	}
 }
 
 func (c *stubAHQClient) TestConnection(ctx context.Context) error { return c.connErr }
@@ -157,6 +171,62 @@ func (c *stubAHQClient) DeleteEvidenceTask(ctx context.Context, id string) error
 		return c.deleteTaskErr
 	}
 	c.deletedTasks = append(c.deletedTasks, id)
+	return nil
+}
+
+func (c *stubAHQClient) ListControls(ctx context.Context, page, pageSize int) ([]AHQControl, int, error) {
+	if c.listControlsErr != nil {
+		return nil, 0, c.listControlsErr
+	}
+	total := len(c.controls)
+	if pageSize <= 0 {
+		return c.controls, total, nil
+	}
+	start := page * pageSize
+	if start >= total {
+		return nil, total, nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return c.controls[start:end], total, nil
+}
+
+func (c *stubAHQClient) GetControl(ctx context.Context, id string) (*AHQControl, error) {
+	if c.getControlErr != nil {
+		return nil, c.getControlErr
+	}
+	for _, ctrl := range c.controls {
+		if ctrl.ID == id {
+			return &ctrl, nil
+		}
+	}
+	return nil, fmt.Errorf("control not found: %s", id)
+}
+
+func (c *stubAHQClient) CreateControl(ctx context.Context, control *AHQControl) (string, error) {
+	if c.createControlErr != nil {
+		return "", c.createControlErr
+	}
+	id := fmt.Sprintf("ahq-control-new-%d", len(c.createdControls)+1)
+	c.createdControls = append(c.createdControls, *control)
+	return id, nil
+}
+
+func (c *stubAHQClient) UpdateControl(ctx context.Context, id string, control *AHQControl) error {
+	if c.updateControlErr != nil {
+		return c.updateControlErr
+	}
+	c.updatedControls[id] = control
+	return nil
+}
+
+func (c *stubAHQClient) DeleteControl(ctx context.Context, id string) error {
+	if c.deleteControlErr != nil {
+		return c.deleteControlErr
+	}
+	c.deletedControls = append(c.deletedControls, id)
 	return nil
 }
 
@@ -330,20 +400,109 @@ func TestAccountableHQ_DetectChanges_Error(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestAccountableHQ_ControlsNotManaged(t *testing.T) {
+func TestAccountableHQ_ListControls(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	c.controls = []AHQControl{
+		{ID: "ahq-ctrl-1", Name: "Access Control", Description: "Restrict access", Status: "implemented", Framework: "SOC2"},
+		{ID: "ahq-ctrl-2", Name: "Data Protection", Description: "Protect data", Status: "not_applicable", Framework: "SOC2"},
+	}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	controls, total, err := p.ListControls(context.Background(), interfaces.ListOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.Len(t, controls, 2)
+	assert.Equal(t, "Access Control", controls[0].Name)
+	assert.Equal(t, "ahq-ctrl-1", controls[0].ExternalIDs["accountablehq"])
+	assert.Empty(t, controls[0].ReferenceID) // native ReferenceID is allocated only by NativeIdentity
+	assert.NotNil(t, controls[0].SyncMetadata)
+}
+
+func TestAccountableHQ_GetControl(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	c.controls = []AHQControl{{ID: "ahq-ctrl-1", Name: "Access Control"}}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	ctrl, err := p.GetControl(context.Background(), "ahq-ctrl-1")
+	require.NoError(t, err)
+	assert.Equal(t, "ahq-ctrl-1", ctrl.ID)
+	assert.Equal(t, "Access Control", ctrl.Name)
+	assert.Equal(t, "ahq-ctrl-1", ctrl.ExternalIDs["accountablehq"])
+}
+
+func TestAccountableHQ_GetControl_NotFound(t *testing.T) {
 	t.Parallel()
 	p := NewAccountableHQSyncProvider(newStubClient(), testhelpers.NewStubLogger())
-
-	controls, n, err := p.ListControls(context.Background(), interfaces.ListOptions{})
-	assert.NoError(t, err)
-	assert.Equal(t, 0, n)
-	assert.Nil(t, controls)
-
-	_, err = p.GetControl(context.Background(), "any")
+	_, err := p.GetControl(context.Background(), "nonexistent")
 	assert.Error(t, err)
+}
 
-	assert.Error(t, p.PushControl(context.Background(), &domain.Control{}))
-	assert.Error(t, p.DeleteControl(context.Background(), "any"))
+func TestAccountableHQ_PushControl_Create(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	ctrl := &domain.Control{ID: "CC-01", Name: "New Control"}
+	err := p.PushControl(context.Background(), ctrl)
+	require.NoError(t, err)
+	assert.Len(t, c.createdControls, 1)
+	assert.Equal(t, "ahq-control-new-1", ctrl.ExternalIDs["accountablehq"])
+}
+
+func TestAccountableHQ_PushControl_Update(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	ctrl := &domain.Control{
+		ID:          "CC-01",
+		Name:        "Updated Control",
+		ExternalIDs: map[string]string{"accountablehq": "ahq-control-existing"},
+	}
+	err := p.PushControl(context.Background(), ctrl)
+	require.NoError(t, err)
+	assert.Contains(t, c.updatedControls, "ahq-control-existing")
+}
+
+func TestAccountableHQ_DeleteControl(t *testing.T) {
+	t.Parallel()
+	c := newStubClient()
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	err := p.DeleteControl(context.Background(), "ahq-control-delete-me")
+	require.NoError(t, err)
+	assert.Contains(t, c.deletedControls, "ahq-control-delete-me")
+}
+
+func TestAccountableHQ_DetectChanges_Controls(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	c := newStubClient()
+	c.controls = []AHQControl{
+		{ID: "ahq-ctrl-1", Name: "Changed", UpdatedAt: now},
+		{ID: "ahq-ctrl-2", Name: "Old", UpdatedAt: now.Add(-2 * time.Hour)},
+	}
+	p := NewAccountableHQSyncProvider(c, testhelpers.NewStubLogger())
+
+	changes, err := p.DetectChanges(context.Background(), now.Add(-1*time.Hour))
+	require.NoError(t, err)
+
+	var controlChanges []interfaces.ChangeEntry
+	for _, ch := range changes.Changes {
+		if ch.EntityType == "control" {
+			controlChanges = append(controlChanges, ch)
+		}
+	}
+	require.Len(t, controlChanges, 1)
+	assert.Equal(t, "ahq-ctrl-1", controlChanges[0].EntityID)
+}
+
+func TestAccountableHQ_Capabilities_Controls(t *testing.T) {
+	t.Parallel()
+	p := NewAccountableHQSyncProvider(newStubClient(), testhelpers.NewStubLogger())
+	assert.True(t, p.Capabilities().SupportsControls)
 }
 
 func TestAccountableHQ_Capabilities_EvidenceTasks(t *testing.T) {
@@ -575,15 +734,15 @@ func TestResolveConflict_AllStrategies(t *testing.T) {
 	}
 }
 
-func TestResolveConflict_RejectsNonPolicy(t *testing.T) {
+func TestResolveConflict_RejectsUnsupportedEntityType(t *testing.T) {
 	t.Parallel()
 	log := testhelpers.NewStubLogger()
 	p := NewAccountableHQSyncProvider(&stubAHQClient{}, log)
 
-	conflict := interfaces.Conflict{EntityType: "control", EntityID: "C1"}
+	conflict := interfaces.Conflict{EntityType: "widget", EntityID: "W1"}
 	err := p.ResolveConflict(context.Background(), conflict, interfaces.ConflictResolutionLocalWins)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "only policy conflicts")
+	assert.Contains(t, err.Error(), "only policy, control, and evidence_task conflicts")
 }
 
 func TestAuditLog_RecordsEntries(t *testing.T) {

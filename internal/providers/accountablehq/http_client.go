@@ -208,6 +208,131 @@ func (c *HTTPClient) DeletePolicy(ctx context.Context, id string) error {
 	return nil
 }
 
+func (c *HTTPClient) ListControls(ctx context.Context, page, pageSize int) ([]AHQControl, int, error) {
+	if pageSize == 0 {
+		pageSize = 25
+	}
+	url := fmt.Sprintf("%s/api/v1/controls?page=%d&per_page=%d", c.baseURL, page+1, pageSize) // API is 1-indexed
+
+	body, meta, err := c.doGet(ctx, url)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	var controls []AHQControl
+	if err := json.Unmarshal(body, &controls); err != nil {
+		return nil, 0, fmt.Errorf("parse controls: %w", err)
+	}
+
+	total := len(controls)
+	if meta != nil {
+		total = meta.Total
+	}
+	return controls, total, nil
+}
+
+func (c *HTTPClient) GetControl(ctx context.Context, id string) (*AHQControl, error) {
+	url := fmt.Sprintf("%s/api/v1/controls/%s", c.baseURL, id)
+
+	body, _, err := c.doGet(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+
+	var control AHQControl
+	if err := json.Unmarshal(body, &control); err != nil {
+		return nil, fmt.Errorf("parse control: %w", err)
+	}
+	return &control, nil
+}
+
+func (c *HTTPClient) CreateControl(ctx context.Context, control *AHQControl) (string, error) {
+	url := fmt.Sprintf("%s/api/v1/controls", c.baseURL)
+
+	data, err := json.Marshal(control)
+	if err != nil {
+		return "", fmt.Errorf("marshal control: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(data)))
+	if err != nil {
+		return "", fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("create control: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return "", fmt.Errorf("create control failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+
+	var result struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", fmt.Errorf("parse create response: %w", err)
+	}
+	return result.Data.ID, nil
+}
+
+func (c *HTTPClient) UpdateControl(ctx context.Context, id string, control *AHQControl) error {
+	url := fmt.Sprintf("%s/api/v1/controls/%s", c.baseURL, id)
+
+	data, err := json.Marshal(control)
+	if err != nil {
+		return fmt.Errorf("marshal control: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "PUT", url, strings.NewReader(string(data)))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("update control: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("update control failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+	return nil
+}
+
+func (c *HTTPClient) DeleteControl(ctx context.Context, id string) error {
+	url := fmt.Sprintf("%s/api/v1/controls/%s", c.baseURL, id)
+
+	req, err := http.NewRequestWithContext(ctx, "DELETE", url, nil)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	c.setHeaders(req)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("delete control: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("delete control failed (%d): %s", resp.StatusCode, string(respBody))
+	}
+	return nil
+}
+
 func (c *HTTPClient) ListEvidenceTasks(ctx context.Context, page, pageSize int) ([]AHQEvidenceTask, int, error) {
 	if pageSize == 0 {
 		pageSize = 25

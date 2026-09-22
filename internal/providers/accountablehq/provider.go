@@ -33,6 +33,16 @@ type AccountableHQClient interface {
 	UpdatePolicy(ctx context.Context, id string, policy *AHQPolicy) error
 	// DeletePolicy deletes a policy.
 	DeletePolicy(ctx context.Context, id string) error
+	// ListControls returns all controls, optionally filtered.
+	ListControls(ctx context.Context, page, pageSize int) ([]AHQControl, int, error)
+	// GetControl returns a single control by ID.
+	GetControl(ctx context.Context, id string) (*AHQControl, error)
+	// CreateControl creates a new control.
+	CreateControl(ctx context.Context, control *AHQControl) (string, error)
+	// UpdateControl updates an existing control.
+	UpdateControl(ctx context.Context, id string, control *AHQControl) error
+	// DeleteControl deletes a control.
+	DeleteControl(ctx context.Context, id string) error
 	// ListEvidenceTasks returns all evidence tasks, optionally filtered.
 	ListEvidenceTasks(ctx context.Context, page, pageSize int) ([]AHQEvidenceTask, int, error)
 	// GetEvidenceTask returns a single evidence task by ID.
@@ -57,6 +67,18 @@ type AHQPolicy struct {
 	Category   string    `json:"category,omitempty"`
 	Owner      string    `json:"owner,omitempty"`
 	ReviewDate string    `json:"review_date,omitempty"`
+}
+
+// AHQControl represents a control in AccountableHQ's data model.
+type AHQControl struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Status      string    `json:"status,omitempty"`
+	Category    string    `json:"category,omitempty"`
+	Framework   string    `json:"framework,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // AHQEvidenceTask represents an evidence task in AccountableHQ's data model.
@@ -102,13 +124,12 @@ func (p *AccountableHQSyncProvider) RegisterWith(reg interfaces.ProviderRegistry
 
 func (p *AccountableHQSyncProvider) Name() string { return "accountablehq" }
 
-// Capabilities reports that AccountableHQ supports policies and evidence
-// tasks, with write and change detection. Controls are not managed in
-// AccountableHQ.
+// Capabilities reports that AccountableHQ supports policies, controls, and
+// evidence tasks, with write and change detection.
 func (p *AccountableHQSyncProvider) Capabilities() interfaces.ProviderCapabilities {
 	return interfaces.ProviderCapabilities{
 		SupportsPolicies:      true,
-		SupportsControls:      false,
+		SupportsControls:      true,
 		SupportsEvidenceTasks: true,
 		SupportsWrite:         true,
 		SupportsChangeDetect:  true,
@@ -150,13 +171,35 @@ func (p *AccountableHQSyncProvider) GetPolicy(ctx context.Context, id string) (*
 	return &pol, nil
 }
 
-// Controls are not managed in AccountableHQ.
 func (p *AccountableHQSyncProvider) ListControls(ctx context.Context, opts interfaces.ListOptions) ([]domain.Control, int, error) {
-	return nil, 0, nil
+	page := opts.Page
+	pageSize := opts.PageSize
+	if pageSize == 0 {
+		pageSize = 100
+	}
+
+	ahqControls, total, err := p.client.ListControls(ctx, page, pageSize)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list AccountableHQ controls: %w", err)
+	}
+
+	controls := make([]domain.Control, 0, len(ahqControls))
+	for _, ac := range ahqControls {
+		ctrl := convertControlToDomain(ac)
+		setControlContentHash(&ctrl, p.logger)
+		controls = append(controls, ctrl)
+	}
+	return controls, total, nil
 }
 
 func (p *AccountableHQSyncProvider) GetControl(ctx context.Context, id string) (*domain.Control, error) {
-	return nil, fmt.Errorf("controls not managed in AccountableHQ")
+	ac, err := p.client.GetControl(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get AccountableHQ control %s: %w", id, err)
+	}
+	ctrl := convertControlToDomain(*ac)
+	setControlContentHash(&ctrl, p.logger)
+	return &ctrl, nil
 }
 
 func (p *AccountableHQSyncProvider) ListEvidenceTasks(ctx context.Context, opts interfaces.ListOptions) ([]domain.EvidenceTask, int, error) {
@@ -221,7 +264,33 @@ func (p *AccountableHQSyncProvider) PushPolicy(ctx context.Context, policy *doma
 }
 
 func (p *AccountableHQSyncProvider) PushControl(ctx context.Context, control *domain.Control) error {
-	return fmt.Errorf("controls not managed in AccountableHQ")
+	ahqID := ""
+	if control.ExternalIDs != nil {
+		ahqID = control.ExternalIDs["accountablehq"]
+	}
+
+	ahqControl := convertControlFromDomain(control)
+
+	if ahqID != "" {
+		if err := p.client.UpdateControl(ctx, ahqID, ahqControl); err != nil {
+			p.recordAudit(control.ID, ahqID, "exported", "error", "", err.Error())
+			return err
+		}
+		p.recordAudit(control.ID, ahqID, "exported", "", "", "")
+		return nil
+	}
+
+	newID, err := p.client.CreateControl(ctx, ahqControl)
+	if err != nil {
+		p.recordAudit(control.ID, "", "exported", "error", "", err.Error())
+		return err
+	}
+	if control.ExternalIDs == nil {
+		control.ExternalIDs = make(map[string]string)
+	}
+	control.ExternalIDs["accountablehq"] = newID
+	p.recordAudit(control.ID, newID, "exported", "", "", "")
+	return nil
 }
 
 func (p *AccountableHQSyncProvider) PushEvidenceTask(ctx context.Context, task *domain.EvidenceTask) error {
@@ -259,7 +328,7 @@ func (p *AccountableHQSyncProvider) DeletePolicy(ctx context.Context, id string)
 }
 
 func (p *AccountableHQSyncProvider) DeleteControl(ctx context.Context, id string) error {
-	return fmt.Errorf("controls not managed in AccountableHQ")
+	return p.client.DeleteControl(ctx, id)
 }
 
 func (p *AccountableHQSyncProvider) DeleteEvidenceTask(ctx context.Context, id string) error {
@@ -273,8 +342,8 @@ func (p *AccountableHQSyncProvider) DeleteEvidenceTask(ctx context.Context, id s
 //   - newest_wins: Compare timestamps; most recently modified version wins
 //   - manual:      Flag conflict as unresolved; skip until user resolves
 func (p *AccountableHQSyncProvider) ResolveConflict(ctx context.Context, conflict interfaces.Conflict, resolution interfaces.ConflictResolution) error {
-	if conflict.EntityType != "policy" && conflict.EntityType != "evidence_task" {
-		return fmt.Errorf("accountablehq: only policy conflicts and evidence_task conflicts are supported, got %s", conflict.EntityType)
+	if conflict.EntityType != "policy" && conflict.EntityType != "control" && conflict.EntityType != "evidence_task" {
+		return fmt.Errorf("accountablehq: only policy, control, and evidence_task conflicts are supported, got %s", conflict.EntityType)
 	}
 
 	switch resolution {
@@ -335,6 +404,28 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 				ChangeType: "updated",
 				Hash:       hash,
 				ModifiedAt: ap.UpdatedAt,
+			})
+		}
+	}
+
+	ahqControls, _, err := p.client.ListControls(ctx, 0, 1000)
+	if err != nil {
+		return nil, fmt.Errorf("detect changes: %w", err)
+	}
+	for _, ac := range ahqControls {
+		if ac.UpdatedAt.After(since) {
+			ctrl := convertControlToDomain(ac)
+			setControlContentHash(&ctrl, p.logger)
+			hash := ""
+			if ctrl.SyncMetadata != nil {
+				hash = ctrl.SyncMetadata.ContentHash["accountablehq"]
+			}
+			changes = append(changes, interfaces.ChangeEntry{
+				EntityType: "control",
+				EntityID:   ac.ID,
+				ChangeType: "updated",
+				Hash:       hash,
+				ModifiedAt: ac.UpdatedAt,
 			})
 		}
 	}
@@ -507,5 +598,57 @@ func convertTaskFromDomain(t *domain.EvidenceTask) *AHQEvidenceTask {
 		Description: t.Description,
 		Status:      t.Status,
 		Category:    t.Category,
+	}
+}
+
+// setControlContentHash computes and stores the SHA-256 content hash on a domain control.
+func setControlContentHash(control *domain.Control, log logger.Logger) {
+	if control.SyncMetadata == nil {
+		control.SyncMetadata = &domain.SyncMetadata{}
+	}
+	if control.SyncMetadata.ContentHash == nil {
+		control.SyncMetadata.ContentHash = make(map[string]string)
+	}
+	if control.SyncMetadata.LastSyncTime == nil {
+		control.SyncMetadata.LastSyncTime = make(map[string]time.Time)
+	}
+
+	hash, err := domain.ComputeContentHash(control)
+	if err != nil {
+		log.Warn("failed to compute content hash for AccountableHQ control",
+			logger.String("id", control.ID), logger.String("error", err.Error()))
+		return
+	}
+	control.SyncMetadata.ContentHash["accountablehq"] = hash
+	control.SyncMetadata.LastSyncTime["accountablehq"] = time.Now()
+}
+
+// convertControlToDomain converts an AccountableHQ control to a domain
+// control. The AHQ id becomes the native ID and is recorded in
+// ExternalIDs; it is never used as the native ReferenceID, which is
+// allocated only by NativeIdentity.
+func convertControlToDomain(ac AHQControl) domain.Control {
+	return domain.Control{
+		ID:          ac.ID,
+		Name:        ac.Name,
+		Description: ac.Description,
+		Status:      ac.Status,
+		Category:    ac.Category,
+		Framework:   ac.Framework,
+		ExternalIDs: map[string]string{"accountablehq": ac.ID},
+		SyncMetadata: &domain.SyncMetadata{
+			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
+		},
+	}
+}
+
+// convertControlFromDomain converts a domain control to an AccountableHQ control.
+func convertControlFromDomain(c *domain.Control) *AHQControl {
+	return &AHQControl{
+		Name:        c.Name,
+		Description: c.Description,
+		Status:      c.Status,
+		Category:    c.Category,
+		Framework:   c.Framework,
 	}
 }
