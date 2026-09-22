@@ -22,6 +22,7 @@ import (
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/taskref"
 )
 
 // Compile-time assertion that StubStorageService implements StorageService.
@@ -247,14 +248,17 @@ func (s *StubStorageService) SaveEvidenceTask(task *domain.EvidenceTask) error {
 	return nil
 }
 
+// GetEvidenceTask resolves id via the shared taskref resolver (the same one
+// storage.ResolveEvidenceTask delegates to) so stub behavior matches
+// Storage and LocalDataStore.
 func (s *StubStorageService) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	t, ok := s.tasks[id]
-	if !ok {
-		return nil, fmt.Errorf("evidence task not found: %s", id)
+	tasks := make([]domain.EvidenceTask, 0, len(s.tasks))
+	for _, t := range s.tasks {
+		tasks = append(tasks, *t)
 	}
-	return t, nil
+	return taskref.Resolve(tasks, id)
 }
 
 func (s *StubStorageService) GetEvidenceTaskByReferenceAndID(referenceID, numericID string) (*domain.EvidenceTask, error) {

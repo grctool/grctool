@@ -218,7 +218,7 @@ func TestDataServiceImpl_GetRelationships_InvalidID(t *testing.T) {
 
 	_, err := svc.GetRelationships(context.Background(), "evidence_task", "not-a-number")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid task ID format")
+	assert.Contains(t, err.Error(), "evidence task not found")
 }
 
 func TestDataServiceImpl_GetEvidenceRecords(t *testing.T) {

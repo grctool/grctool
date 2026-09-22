@@ -173,7 +173,7 @@ func TestStorage_GetEvidenceTask_InvalidFormat(t *testing.T) {
 
 	_, err := s.GetEvidenceTask("invalid-format")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid task ID format")
+	assert.Contains(t, err.Error(), "not found")
 }
 
 func TestStorage_GetEvidenceTask_NotFound(t *testing.T) {
@@ -188,11 +188,10 @@ func TestStorage_GetEvidenceTask_NotFound(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 
-	// Reference format pointing to non-existent task returns invalid format
-	// (because lookupTaskByReferenceNumber returns 0 -> parseTaskID returns 0)
+	// Reference format pointing to non-existent task
 	_, err = s.GetEvidenceTask("ET-9999")
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid task ID format")
+	assert.Contains(t, err.Error(), "not found")
 }
 
 // --- GetPolicyByReferenceAndID ---
@@ -418,35 +417,4 @@ func TestStorage_GetBaseDir(t *testing.T) {
 	t.Parallel()
 	s := newTestStorage(t)
 	assert.NotEmpty(t, s.GetBaseDir())
-}
-
-// --- parseTaskID ---
-
-func TestStorage_ParseTaskID_Formats(t *testing.T) {
-	t.Parallel()
-	s := newTestStorage(t)
-
-	task := testhelpers.SampleEvidenceTask()
-	require.NoError(t, s.SaveEvidenceTask(task))
-
-	// Pure numeric
-	assert.Equal(t, "327992", s.parseTaskID("327992"))
-
-	// ET-XXXX format
-	assert.Equal(t, "327992", s.parseTaskID("ET-0047"))
-
-	// ETXXXX format
-	assert.Equal(t, "327992", s.parseTaskID("ET0047"))
-
-	// lowercase
-	assert.Equal(t, "327992", s.parseTaskID("et-0047"))
-
-	// Non-matching reference
-	assert.Equal(t, "", s.parseTaskID("ET-9999"))
-
-	// Invalid format
-	assert.Equal(t, "", s.parseTaskID("INVALID"))
-
-	// Whitespace trimmed
-	assert.Equal(t, "327992", s.parseTaskID("  327992  "))
 }

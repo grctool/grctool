@@ -507,19 +507,16 @@ func (lds *LocalDataStore) SaveEvidenceTask(task *domain.EvidenceTask) error {
 	return lds.fileStorage.Save(lds.evidenceTasksPath, filename[:len(filename)-5], task)
 }
 
+// GetEvidenceTask retrieves an evidence task by ID, native reference
+// (ET-0001, ET0001, ET 0001), or external ID. See ResolveEvidenceTask for
+// the resolution order.
 func (lds *LocalDataStore) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
 	tasks, err := lds.GetAllEvidenceTasks()
 	if err != nil {
 		return nil, err
 	}
 
-	for _, task := range tasks {
-		if task.ID == id {
-			return &task, nil
-		}
-	}
-
-	return nil, fmt.Errorf("evidence task not found: %s", id)
+	return ResolveEvidenceTask(tasks, id)
 }
 
 func (lds *LocalDataStore) GetEvidenceTaskByReferenceAndID(referenceID, numericID string) (*domain.EvidenceTask, error) {

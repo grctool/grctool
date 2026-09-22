@@ -17,8 +17,6 @@ package storage
 
 import (
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -315,80 +313,16 @@ func (us *Storage) GetControl(id string) (*domain.Control, error) {
 	return nil, fmt.Errorf("control not found: %s", id)
 }
 
-// GetEvidenceTask retrieves an evidence task by ID or task reference (ET-0001, ET0001, or 327992)
+// GetEvidenceTask retrieves an evidence task by ID, native reference
+// (ET-0001, ET0001, ET 0001), or external ID. See ResolveEvidenceTask for
+// the resolution order.
 func (us *Storage) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
 	tasks, err := us.GetAllEvidenceTasks()
 	if err != nil {
 		return nil, err
 	}
 
-	// Parse the ID to get the task ID string
-	taskID := us.parseTaskID(id)
-	if taskID == "" {
-		return nil, fmt.Errorf("invalid task ID format: %s (expected: numeric ID, ET-0001, or ET0001)", id)
-	}
-
-	// Find task by ID
-	for _, task := range tasks {
-		if task.ID == taskID {
-			return &task, nil
-		}
-	}
-
-	return nil, fmt.Errorf("evidence task not found: %s (parsed as ID %s)", id, taskID)
-}
-
-// parseTaskID extracts the task ID from various formats:
-// - "327992" -> "327992" (pure numeric string)
-// - "ET-0001" -> looks up by ReferenceID, returns the task's ID
-// - "ET0001" -> looks up by ReferenceID, returns the task's ID
-func (us *Storage) parseTaskID(id string) string {
-	trimmed := strings.TrimSpace(id)
-
-	// Try pure numeric ID first - return as-is (it's a valid string ID)
-	if _, err := strconv.Atoi(trimmed); err == nil {
-		return trimmed
-	}
-
-	// Try parsing as task reference (ET-0001 or ET0001)
-	upper := strings.ToUpper(trimmed)
-
-	// Match ET-XXXX format (with dash)
-	if matched, _ := regexp.MatchString(`^ET-\d+$`, upper); matched {
-		refNum := strings.TrimPrefix(upper, "ET-")
-		if num, err := strconv.Atoi(refNum); err == nil {
-			return us.lookupTaskByReferenceNumber(num)
-		}
-	}
-
-	// Match ETXXXX format (without dash)
-	if matched, _ := regexp.MatchString(`^ET\d+$`, upper); matched {
-		refNum := strings.TrimPrefix(upper, "ET")
-		if num, err := strconv.Atoi(refNum); err == nil {
-			return us.lookupTaskByReferenceNumber(num)
-		}
-	}
-
-	return ""
-}
-
-// lookupTaskByReferenceNumber finds a task by its reference number (e.g., 1 for ET-0001)
-func (us *Storage) lookupTaskByReferenceNumber(refNum int) string {
-	tasks, err := us.GetAllEvidenceTasks()
-	if err != nil {
-		return ""
-	}
-
-	// Format as ET-XXXX with zero padding
-	refID := fmt.Sprintf("ET-%04d", refNum)
-
-	for _, task := range tasks {
-		if task.ReferenceID == refID {
-			return task.ID
-		}
-	}
-
-	return ""
+	return ResolveEvidenceTask(tasks, id)
 }
 
 // GetAllPolicies retrieves all policies regardless of filename format
