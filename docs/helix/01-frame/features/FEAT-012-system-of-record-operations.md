@@ -36,12 +36,9 @@ validates the master index and attributes findings to providers via external IDs
 rather than validating one provider's inbound feed.
 
 Gaps between shipped behavior and the feature as specified are recorded as
-unchecked acceptance criteria and collected under *Known Gaps*. The most
-significant remaining ones: `provider status` reports health as a bare
-boolean with the underlying error discarded; `sync status` reports freshness
-and conflicts but computes no staleness; and `SyncMetadata.ConflictState` is
-not per-provider, so a multi-provider conflict cannot name which provider it
-is against.
+unchecked acceptance criteria and collected under *Known Gaps*. The remaining
+one: `SyncMetadata.ConflictState` is not per-provider, so a multi-provider
+conflict cannot name which provider it is against.
 
 ---
 
@@ -219,7 +216,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] Timestamps render as RFC 3339
 - [x] `--json` emits the full per-entity sync records
 - [x] Entities with no sync metadata are listed with `sync=-` rather than omitted, so gaps in coverage are visible
-- [ ] Staleness is computed — the command reports raw timestamps only. There is no age threshold, no `--stale` filter, and no staleness column, though CD-4 scopes this command to "freshness, conflicts, **staleness**" (see *Known Gaps*)
+- [x] Staleness is computed — `isStale` (`cmd/sync_status.go`) flags an entity stale when it has never synced or its newest per-provider `LastSyncTime` is older than `--stale-after` (default 7d, Go duration or day-suffix syntax); `sync status --stale` filters to stale entities, the summary line reports a stale count, table rows carry a `[STALE]` marker, and `--json` entries carry a `stale` field (grctool-d2064827)
 - [ ] Output can be narrowed by entity type or provider — neither filter exists, so a large index prints in full
 
 ### US-125: Find and Understand Sync Conflicts [FEAT-012]
@@ -315,16 +312,17 @@ criterion above.
 |---|-----|----------|--------|
 | G1 | ~~`index list` advertises sync metadata it never renders~~ **Satisfied** | `indexEntry` (`cmd/index.go`) now carries `last_synced` and `conflict`, derived from each entity's `SyncMetadata` by `syncSummary`; both render as table columns and JSON fields, and the `Long` help for `index` and `index list` describes exactly this (grctool-592c47c7) | Operators see sync state alongside external IDs in one command, matching the help text. |
 | G2 | ~~Provider health is a boolean with the cause discarded~~ **Satisfied** | `ProviderInfo.Error` (`internal/interfaces/provider.go`) carries `TestConnection(ctx)`'s error text; `ListProviderInfo` (`internal/providers/registry.go`) populates it whenever a provider is unhealthy, and `provider status` renders it (truncated in the table, full under `--json`) (grctool-4e4ac3c0) | An unhealthy provider now reports its cause — bad credentials, wrong base URL, and network failure read as distinct messages. |
-| G3 | `sync status` computes no staleness | `cmd/sync_status.go` renders `LastSyncTime` verbatim; there is no threshold, no age computation, and no `--stale` flag | CD-4 assigns staleness to this command. As shipped, an operator must eyeball timestamps across every entity to spot a stale record, which does not scale past a few dozen entities. |
+| G3 | ~~`sync status` computes no staleness~~ **Satisfied** | `isStale` (`cmd/sync_status.go`) classifies an entity as stale when it has never synced or its newest per-provider `LastSyncTime` predates `--stale-after` (default 7d); `--stale` filters the listing, the summary counts stale entities, table rows mark them `[STALE]`, and `--json` carries a `stale` field per entity (grctool-d2064827) | An operator can list stale entities directly instead of eyeballing timestamps across the whole index. |
 | G4 | ~~`validate-data` can never fail~~ **Satisfied** | Validators emit `Type: "critical"` for missing IDs, broken references, and duplicate identifiers (`internal/services/validation/service.go`; grctool-808d4468) | Non-zero exit is reachable; the command can serve as a CI gate. |
 | G5 | ~~Relationship validation is a stub~~ **Satisfied** | `ValidateRelationships` resolves policy/control/evidence-task references and reports broken edges as critical | Broken references are detected. |
 | G6 | ~~No CLI reverse lookup from external ID to master-index entity~~ **Satisfied** | `grctool index lookup --provider <name> --external-id <id> [--type policy\|control\|evidence_task] [--json]` (`cmd/index.go`) calls the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters; a miss exits non-zero with a clear message, `--json` emits a machine-readable `found: false` result (grctool-592c47c7) | The operator question "which entity is Tugboat 327992?" is answered directly from the CLI without grepping JSON. |
 | G7 | Conflict state is not per-provider | `SyncMetadata.ConflictState` is a single string, unlike `LastSyncTime` and `ContentHash`, which are keyed by provider | With multiple write-capable providers registered, `sync status` can say an entity is in conflict but not with whom. |
 
 Related: append-only native-ID allocation now ships in `internal/registry`
-ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). G1, G2, and G6 are
-satisfied (grctool-592c47c7, grctool-4e4ac3c0). Remaining FEAT-012 gaps are
-G3 (staleness) and G7 (per-provider conflict), tracked as grctool-cc9e54c6.
+ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). G1, G2, G3, and G6
+are satisfied (grctool-592c47c7, grctool-4e4ac3c0, grctool-d2064827). The
+remaining FEAT-012 gap is G7 (per-provider conflict), tracked as
+grctool-cc9e54c6.
 
 ---
 
@@ -336,7 +334,7 @@ G3 (staleness) and G7 (per-provider conflict), tracked as grctool-cc9e54c6.
 | Provider transparency | Every configured provider appears with capabilities and a live health result | Met |
 | Provider diagnosability | An unhealthy provider reports why | Met |
 | Sync freshness visibility | Per-entity, per-provider sync times and hashes reported | Met |
-| Staleness detection | Stale entities identifiable without manual timestamp comparison | **Not met** (G3) |
+| Staleness detection | Stale entities identifiable without manual timestamp comparison | Met (G3 satisfied) |
 | Conflict visibility | 100% of entities in a conflict state surfaced | Met (provider attribution missing, G7) |
 | Provider-neutral validation | Validation rules identical for every entity regardless of source provider | Met |
 | Validation as a gate | Non-zero exit on an unusable index | **Not met** (G4) |
@@ -386,7 +384,7 @@ G3 (staleness) and G7 (per-provider conflict), tracked as grctool-cc9e54c6.
 ### FEAT-004 Criteria Realized Here
 - US-005 (master index): `grctool index list` (forward) and `grctool index lookup` (reverse, grctool-592c47c7) — both shipped (G6 satisfied)
 - US-006 (provider registry): `grctool provider status` via `ListProviderInfo` — shipped, including failure diagnostics (G2 satisfied)
-- US-007 (sync metadata): `grctool sync status` — freshness and conflicts shipped, staleness not computed (G3)
+- US-007 (sync metadata): `grctool sync status` — freshness, conflicts, and staleness all shipped (G3 satisfied)
 
 ---
 *Backfill spec: documents functionality that is already implemented in the codebase. Unchecked acceptance criteria are gaps between shipped behavior and the feature as specified, not planned scope creep.*

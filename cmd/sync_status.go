@@ -6,23 +6,32 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
 )
+
+// defaultStaleAfter is the staleness threshold used when --stale-after is
+// not given.
+const defaultStaleAfter = 7 * 24 * time.Hour
 
 // syncStatusCmd shows entity-level sync metadata.
 var syncStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show entity-level sync freshness, conflicts, and staleness",
 	Long: `Display sync metadata for all entities, including last sync time per provider,
-content hash status, and conflict state.
+content hash status, conflict state, and staleness.
 
 Per CD-4 (FEAT-004): this queries StorageService + SyncMetadata on domain entities,
 not the ProviderRegistry.
+
+An entity is stale when it has never synced, or when its newest per-provider
+last sync time is older than the --stale-after threshold (default 7d).
 
 Examples:
   # Show sync status for all entities
@@ -31,165 +40,254 @@ Examples:
   # Filter by conflict state
   grctool sync status --conflicts
 
+  # Show only stale entities, using the default 7-day threshold
+  grctool sync status --stale
+
+  # Show only entities that haven't synced in the last 24 hours
+  grctool sync status --stale --stale-after 24h
+
   # Output as JSON
   grctool sync status --json`,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := config.Load()
+	RunE: runSyncStatus,
+}
+
+type syncEntry struct {
+	Type          string            `json:"type"`
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	LastSyncTime  map[string]string `json:"last_sync_time,omitempty"`
+	ContentHash   map[string]string `json:"content_hash,omitempty"`
+	ConflictState string            `json:"conflict_state,omitempty"`
+	Stale         bool              `json:"stale"`
+}
+
+func runSyncStatus(cmd *cobra.Command, args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return fmt.Errorf("failed to initialize storage: %w", err)
+	}
+
+	conflictsOnly, _ := cmd.Flags().GetBool("conflicts")
+	staleOnly, _ := cmd.Flags().GetBool("stale")
+	jsonOutput, _ := cmd.Flags().GetBool("json")
+	staleAfterFlag, _ := cmd.Flags().GetString("stale-after")
+
+	threshold, err := parseStaleAfter(staleAfterFlag)
+	if err != nil {
+		return err
+	}
+
+	now := time.Now()
+	includeEntry := func(meta *domain.SyncMetadata, conflictState string) (bool, bool) {
+		stale := isStale(meta, now, threshold)
+		if conflictsOnly && conflictState == "" {
+			return false, stale
+		}
+		if staleOnly && !stale {
+			return false, stale
+		}
+		return true, stale
+	}
+
+	var entries []syncEntry
+
+	// Collect policies
+	policies, err := store.GetAllPolicies()
+	if err != nil {
+		return fmt.Errorf("failed to get policies: %w", err)
+	}
+	for _, p := range policies {
+		e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
+		if p.SyncMetadata != nil {
+			e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
+			e.ContentHash = p.SyncMetadata.ContentHash
+			e.ConflictState = p.SyncMetadata.ConflictState
+		}
+		include, stale := includeEntry(p.SyncMetadata, e.ConflictState)
+		e.Stale = stale
+		if include {
+			entries = append(entries, e)
+		}
+	}
+
+	// Collect controls
+	controls, err := store.GetAllControls()
+	if err != nil {
+		return fmt.Errorf("failed to get controls: %w", err)
+	}
+	for _, c := range controls {
+		e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
+		if c.SyncMetadata != nil {
+			e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
+			e.ContentHash = c.SyncMetadata.ContentHash
+			e.ConflictState = c.SyncMetadata.ConflictState
+		}
+		include, stale := includeEntry(c.SyncMetadata, e.ConflictState)
+		e.Stale = stale
+		if include {
+			entries = append(entries, e)
+		}
+	}
+
+	// Collect evidence tasks
+	tasks, err := store.GetAllEvidenceTasks()
+	if err != nil {
+		return fmt.Errorf("failed to get evidence tasks: %w", err)
+	}
+	for _, t := range tasks {
+		e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
+		if t.SyncMetadata != nil {
+			e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
+			e.ContentHash = t.SyncMetadata.ContentHash
+			e.ConflictState = t.SyncMetadata.ConflictState
+		}
+		include, stale := includeEntry(t.SyncMetadata, e.ConflictState)
+		e.Stale = stale
+		if include {
+			entries = append(entries, e)
+		}
+	}
+
+	if jsonOutput {
+		data, err := json.MarshalIndent(entries, "", "  ")
 		if err != nil {
-			return fmt.Errorf("failed to load config: %w", err)
+			return fmt.Errorf("failed to marshal sync status: %w", err)
 		}
-
-		store, err := storage.NewStorage(cfg.Storage)
-		if err != nil {
-			return fmt.Errorf("failed to initialize storage: %w", err)
-		}
-
-		conflictsOnly, _ := cmd.Flags().GetBool("conflicts")
-		jsonOutput, _ := cmd.Flags().GetBool("json")
-
-		type syncEntry struct {
-			Type          string            `json:"type"`
-			ID            string            `json:"id"`
-			Name          string            `json:"name"`
-			LastSyncTime  map[string]string `json:"last_sync_time,omitempty"`
-			ContentHash   map[string]string `json:"content_hash,omitempty"`
-			ConflictState string            `json:"conflict_state,omitempty"`
-		}
-
-		var entries []syncEntry
-
-		// Collect policies
-		policies, err := store.GetAllPolicies()
-		if err != nil {
-			return fmt.Errorf("failed to get policies: %w", err)
-		}
-		for _, p := range policies {
-			e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
-			if p.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
-				e.ContentHash = p.SyncMetadata.ContentHash
-				e.ConflictState = p.SyncMetadata.ConflictState
-			}
-			if !conflictsOnly || e.ConflictState != "" {
-				entries = append(entries, e)
-			}
-		}
-
-		// Collect controls
-		controls, err := store.GetAllControls()
-		if err != nil {
-			return fmt.Errorf("failed to get controls: %w", err)
-		}
-		for _, c := range controls {
-			e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
-			if c.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
-				e.ContentHash = c.SyncMetadata.ContentHash
-				e.ConflictState = c.SyncMetadata.ConflictState
-			}
-			if !conflictsOnly || e.ConflictState != "" {
-				entries = append(entries, e)
-			}
-		}
-
-		// Collect evidence tasks
-		tasks, err := store.GetAllEvidenceTasks()
-		if err != nil {
-			return fmt.Errorf("failed to get evidence tasks: %w", err)
-		}
-		for _, t := range tasks {
-			e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
-			if t.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
-				e.ContentHash = t.SyncMetadata.ContentHash
-				e.ConflictState = t.SyncMetadata.ConflictState
-			}
-			if !conflictsOnly || e.ConflictState != "" {
-				entries = append(entries, e)
-			}
-		}
-
-		if jsonOutput {
-			data, err := json.MarshalIndent(entries, "", "  ")
-			if err != nil {
-				return fmt.Errorf("failed to marshal sync status: %w", err)
-			}
-			cmd.Println(string(data))
-			return nil
-		}
-
-		if len(entries) == 0 {
-			if conflictsOnly {
-				cmd.Println("No entities with conflicts found.")
-			} else {
-				cmd.Println("No entities found.")
-			}
-			return nil
-		}
-
-		// Summary stats
-		var withSync, withHash, withConflict int
-		for _, e := range entries {
-			if len(e.LastSyncTime) > 0 {
-				withSync++
-			}
-			if len(e.ContentHash) > 0 {
-				withHash++
-			}
-			if e.ConflictState != "" {
-				withConflict++
-			}
-		}
-
-		cmd.Printf("Sync Status: %d entities, %d synced, %d hashed, %d with conflicts\n\n",
-			len(entries), withSync, withHash, withConflict)
-
-		if withConflict > 0 {
-			cmd.Println("Conflicts:")
-			for _, e := range entries {
-				if e.ConflictState != "" {
-					cmd.Printf("  %-15s %-14s %s (%s)\n", e.Type, e.ID, e.Name, e.ConflictState)
-				}
-			}
-			cmd.Println()
-		}
-
-		// Show entities grouped by type
-		for _, typeName := range []string{"policy", "control", "evidence_task"} {
-			var typeEntries []syncEntry
-			for _, e := range entries {
-				if e.Type == typeName {
-					typeEntries = append(typeEntries, e)
-				}
-			}
-			if len(typeEntries) == 0 {
-				continue
-			}
-			label := strings.ReplaceAll(typeName, "_", " ")
-			// Capitalize first letter without deprecated strings.Title
-			if len(label) > 0 {
-				label = strings.ToUpper(label[:1]) + label[1:]
-			}
-			cmd.Printf("%ss: %d\n", label, len(typeEntries))
-			for _, e := range typeEntries {
-				syncInfo := "-"
-				if len(e.LastSyncTime) > 0 {
-					parts := make([]string, 0)
-					for provider, t := range e.LastSyncTime {
-						parts = append(parts, fmt.Sprintf("%s:%s", provider, t))
-					}
-					syncInfo = strings.Join(parts, ", ")
-				}
-				name := e.Name
-				if len(name) > 35 {
-					name = name[:35] + ".."
-				}
-				cmd.Printf("  %-14s %-37s sync=%s\n", e.ID, name, syncInfo)
-			}
-		}
-
+		cmd.Println(string(data))
 		return nil
-	},
+	}
+
+	if len(entries) == 0 {
+		switch {
+		case conflictsOnly && staleOnly:
+			cmd.Println("No stale entities with conflicts found.")
+		case conflictsOnly:
+			cmd.Println("No entities with conflicts found.")
+		case staleOnly:
+			cmd.Println("No stale entities found.")
+		default:
+			cmd.Println("No entities found.")
+		}
+		return nil
+	}
+
+	// Summary stats
+	var withSync, withHash, withConflict, withStale int
+	for _, e := range entries {
+		if len(e.LastSyncTime) > 0 {
+			withSync++
+		}
+		if len(e.ContentHash) > 0 {
+			withHash++
+		}
+		if e.ConflictState != "" {
+			withConflict++
+		}
+		if e.Stale {
+			withStale++
+		}
+	}
+
+	cmd.Printf("Sync Status: %d entities, %d synced, %d hashed, %d with conflicts, %d stale\n\n",
+		len(entries), withSync, withHash, withConflict, withStale)
+
+	if withConflict > 0 {
+		cmd.Println("Conflicts:")
+		for _, e := range entries {
+			if e.ConflictState != "" {
+				cmd.Printf("  %-15s %-14s %s (%s)\n", e.Type, e.ID, e.Name, e.ConflictState)
+			}
+		}
+		cmd.Println()
+	}
+
+	// Show entities grouped by type
+	for _, typeName := range []string{"policy", "control", "evidence_task"} {
+		var typeEntries []syncEntry
+		for _, e := range entries {
+			if e.Type == typeName {
+				typeEntries = append(typeEntries, e)
+			}
+		}
+		if len(typeEntries) == 0 {
+			continue
+		}
+		label := strings.ReplaceAll(typeName, "_", " ")
+		// Capitalize first letter without deprecated strings.Title
+		if len(label) > 0 {
+			label = strings.ToUpper(label[:1]) + label[1:]
+		}
+		cmd.Printf("%ss: %d\n", label, len(typeEntries))
+		for _, e := range typeEntries {
+			syncInfo := "-"
+			if len(e.LastSyncTime) > 0 {
+				parts := make([]string, 0)
+				for provider, t := range e.LastSyncTime {
+					parts = append(parts, fmt.Sprintf("%s:%s", provider, t))
+				}
+				syncInfo = strings.Join(parts, ", ")
+			}
+			name := e.Name
+			if len(name) > 35 {
+				name = name[:35] + ".."
+			}
+			staleMarker := ""
+			if e.Stale {
+				staleMarker = " [STALE]"
+			}
+			cmd.Printf("  %-14s %-37s sync=%s%s\n", e.ID, name, syncInfo, staleMarker)
+		}
+	}
+
+	return nil
+}
+
+// isStale reports whether an entity's sync metadata indicates staleness as
+// of now, given a staleness threshold. An entity is stale when it has never
+// synced (nil metadata or no per-provider timestamps), or when its newest
+// per-provider LastSyncTime is older than the threshold. It is a pure
+// function so callers can inject the clock in tests.
+func isStale(meta *domain.SyncMetadata, now time.Time, threshold time.Duration) bool {
+	if meta == nil || len(meta.LastSyncTime) == 0 {
+		return true
+	}
+	var newest time.Time
+	for _, t := range meta.LastSyncTime {
+		if t.After(newest) {
+			newest = t
+		}
+	}
+	return now.Sub(newest) > threshold
+}
+
+// parseStaleAfter parses a --stale-after value into a duration. It accepts
+// Go duration strings (e.g. "168h", "30m") plus a "d" (day) suffix, since
+// time.ParseDuration has no day unit. An empty string yields the default
+// threshold.
+func parseStaleAfter(s string) (time.Duration, error) {
+	if s == "" {
+		return defaultStaleAfter, nil
+	}
+	if numPart, ok := strings.CutSuffix(s, "d"); ok {
+		days, err := strconv.ParseFloat(numPart, 64)
+		if err != nil || days < 0 {
+			return 0, fmt.Errorf("invalid --stale-after duration %q", s)
+		}
+		return time.Duration(days * float64(24*time.Hour)), nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("invalid --stale-after duration %q: %w", s, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("invalid --stale-after duration %q: must not be negative", s)
+	}
+	return d, nil
 }
 
 func formatTimeMap(times map[string]time.Time) map[string]string {
@@ -208,4 +306,6 @@ func init() {
 
 	syncStatusCmd.Flags().Bool("conflicts", false, "Show only entities with unresolved conflicts")
 	syncStatusCmd.Flags().Bool("json", false, "Output in JSON format")
+	syncStatusCmd.Flags().Bool("stale", false, "Show only stale entities")
+	syncStatusCmd.Flags().String("stale-after", "7d", "Staleness threshold (Go duration, or a number with a 'd' day suffix)")
 }
