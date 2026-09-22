@@ -212,3 +212,79 @@ func TestSyncStatus_JSONIncludesStale(t *testing.T) {
 	assert.True(t, byName["Stale Policy"].Stale)
 	assert.True(t, byName["Never Synced Policy"].Stale)
 }
+
+// ---------------------------------------------------------------------------
+// per-provider conflict attribution (FEAT-012 G7)
+// ---------------------------------------------------------------------------
+
+// seedConflictFixtures writes a policy with conflicting providers and a
+// clean control so tests can verify only the conflicted entity is
+// attributed, and only to the providers actually in conflict.
+func seedConflictFixtures(t *testing.T, dataDir string) {
+	t.Helper()
+
+	store, err := storage.NewStorage(config.StorageConfig{DataDir: dataDir})
+	require.NoError(t, err)
+
+	now := time.Now()
+
+	conflicted := &domain.Policy{
+		ID:   "1",
+		Name: "Conflicted Policy",
+		SyncMetadata: &domain.SyncMetadata{
+			LastSyncTime: map[string]time.Time{"tugboat": now, "gdrive": now},
+			ConflictStates: map[string]string{
+				"tugboat": "local_modified",
+				"gdrive":  "both_modified",
+			},
+		},
+	}
+	require.NoError(t, store.SavePolicy(conflicted))
+
+	clean := &domain.Control{
+		ID:   "CC-01",
+		Name: "Clean Control",
+		SyncMetadata: &domain.SyncMetadata{
+			LastSyncTime: map[string]time.Time{"tugboat": now},
+		},
+	}
+	require.NoError(t, store.SaveControl(clean))
+}
+
+func TestSyncStatus_ConflictsAttributedToProvider(t *testing.T) {
+	dataDir := setupTestConfig(t)
+	seedConflictFixtures(t, dataDir)
+
+	output, err := runSyncStatusCmd(t, "--conflicts")
+	require.NoError(t, err)
+
+	assert.Contains(t, output, "Conflicted Policy")
+	assert.Contains(t, output, "tugboat: local_modified")
+	assert.Contains(t, output, "gdrive: both_modified")
+	assert.NotContains(t, output, "Clean Control")
+}
+
+func TestSyncStatus_JSONEmitsConflictStates(t *testing.T) {
+	dataDir := setupTestConfig(t)
+	seedConflictFixtures(t, dataDir)
+
+	output, err := runSyncStatusCmd(t, "--json")
+	require.NoError(t, err)
+
+	var entries []syncEntry
+	require.NoError(t, json.Unmarshal([]byte(output), &entries))
+
+	byName := map[string]syncEntry{}
+	for _, e := range entries {
+		byName[e.Name] = e
+	}
+
+	conflicted, ok := byName["Conflicted Policy"]
+	require.True(t, ok)
+	assert.Equal(t, "local_modified", conflicted.ConflictStates["tugboat"])
+	assert.Equal(t, "both_modified", conflicted.ConflictStates["gdrive"])
+
+	clean, ok := byName["Clean Control"]
+	require.True(t, ok)
+	assert.Empty(t, clean.ConflictStates)
+}

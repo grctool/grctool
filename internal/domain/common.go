@@ -98,6 +98,11 @@ type JiraIssue struct {
 	Reporter  string    `json:"reporter"`
 }
 
+// legacyConflictProvider is the sentinel provider key a bare legacy
+// ConflictState value migrates under, since it predates per-provider
+// conflict tracking and cannot be attributed to a specific provider.
+const legacyConflictProvider = "unknown"
+
 // SyncMetadata tracks multi-provider synchronization state for an entity.
 type SyncMetadata struct {
 	// LastSyncTime records when each provider last synced this entity.
@@ -107,9 +112,47 @@ type SyncMetadata struct {
 	// ContentHash stores a content hash per provider for change detection.
 	ContentHash map[string]string `json:"content_hash,omitempty"`
 
-	// ConflictState tracks whether this entity has unresolved conflicts.
+	// ConflictState is a legacy, single-value conflict field retained for
+	// backward-compatible reads of documents written before per-provider
+	// conflict tracking (FEAT-012 G7). New code should read ConflictStates
+	// and HasConflict instead.
 	// Values: "" (none), "local_modified", "remote_modified", "both_modified", "resolved"
 	ConflictState string `json:"conflict_state,omitempty"`
+
+	// ConflictStates tracks whether this entity has unresolved conflicts,
+	// keyed by provider name so a conflict can be traced to the provider it
+	// came from. Values: "" (none), "local_modified", "remote_modified",
+	// "both_modified", "resolved".
+	ConflictStates map[string]string `json:"conflict_states,omitempty"`
+}
+
+// UnmarshalJSON decodes SyncMetadata, migrating a bare legacy ConflictState
+// value into ConflictStates under a sentinel provider key when the document
+// predates per-provider conflict tracking (FEAT-012 G7).
+func (s *SyncMetadata) UnmarshalJSON(data []byte) error {
+	type syncMetadataAlias SyncMetadata // avoid infinite recursion
+	var alias syncMetadataAlias
+	if err := json.Unmarshal(data, &alias); err != nil {
+		return err
+	}
+	*s = SyncMetadata(alias)
+	if len(s.ConflictStates) == 0 && s.ConflictState != "" {
+		s.ConflictStates = map[string]string{legacyConflictProvider: s.ConflictState}
+	}
+	return nil
+}
+
+// HasConflict reports whether any provider has an unresolved conflict.
+func (s *SyncMetadata) HasConflict() bool {
+	if s == nil {
+		return false
+	}
+	for _, state := range s.ConflictStates {
+		if state != "" && state != "resolved" {
+			return true
+		}
+	}
+	return false
 }
 
 // Relationship represents relationships between domain entities

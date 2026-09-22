@@ -453,6 +453,86 @@ func TestBackwardCompatibility(t *testing.T) {
 	})
 }
 
+func TestSyncMetadata_ConflictStatesRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	sm := SyncMetadata{
+		ConflictStates: map[string]string{
+			"tugboat": "local_modified",
+			"gdrive":  "both_modified",
+		},
+	}
+
+	data, err := json.Marshal(sm)
+	if err != nil {
+		t.Fatalf("Failed to marshal SyncMetadata: %v", err)
+	}
+	if !contains(string(data), "conflict_states") {
+		t.Errorf("JSON should contain conflict_states, got: %s", string(data))
+	}
+
+	var decoded SyncMetadata
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("Failed to unmarshal SyncMetadata: %v", err)
+	}
+
+	if decoded.ConflictStates["tugboat"] != "local_modified" {
+		t.Errorf("ConflictStates[tugboat] = %q, want %q", decoded.ConflictStates["tugboat"], "local_modified")
+	}
+	if decoded.ConflictStates["gdrive"] != "both_modified" {
+		t.Errorf("ConflictStates[gdrive] = %q, want %q", decoded.ConflictStates["gdrive"], "both_modified")
+	}
+	if !decoded.HasConflict() {
+		t.Error("HasConflict() = false, want true")
+	}
+}
+
+func TestSyncMetadata_LegacyConflictStateMigrates(t *testing.T) {
+	t.Parallel()
+
+	// A legacy document with only the scalar conflict_state field (no
+	// conflict_states map) must still decode and report a conflict, since
+	// it predates per-provider conflict tracking (FEAT-012 G7).
+	jsonData := `{"conflict_state":"local_modified"}`
+
+	var decoded SyncMetadata
+	if err := json.Unmarshal([]byte(jsonData), &decoded); err != nil {
+		t.Fatalf("Failed to unmarshal legacy SyncMetadata JSON: %v", err)
+	}
+
+	if decoded.ConflictState != "local_modified" {
+		t.Errorf("ConflictState = %q, want %q", decoded.ConflictState, "local_modified")
+	}
+	if !decoded.HasConflict() {
+		t.Error("HasConflict() = false, want true for migrated legacy conflict state")
+	}
+	if got := decoded.ConflictStates[legacyConflictProvider]; got != "local_modified" {
+		t.Errorf("ConflictStates[%q] = %q, want %q", legacyConflictProvider, got, "local_modified")
+	}
+
+	// A legacy "resolved" value is not a conflict.
+	resolvedJSON := `{"conflict_state":"resolved"}`
+	var resolvedDecoded SyncMetadata
+	if err := json.Unmarshal([]byte(resolvedJSON), &resolvedDecoded); err != nil {
+		t.Fatalf("Failed to unmarshal legacy SyncMetadata JSON: %v", err)
+	}
+	if resolvedDecoded.HasConflict() {
+		t.Error("HasConflict() = true, want false for legacy resolved state")
+	}
+
+	// A document with an empty legacy field and no map has no conflict.
+	emptyDecoded := SyncMetadata{}
+	if emptyDecoded.HasConflict() {
+		t.Error("HasConflict() = true, want false for zero-value SyncMetadata")
+	}
+
+	// A nil *SyncMetadata must not panic.
+	var nilMeta *SyncMetadata
+	if nilMeta.HasConflict() {
+		t.Error("HasConflict() = true, want false for nil SyncMetadata")
+	}
+}
+
 // contains checks if a string contains a substring
 func contains(s, substr string) bool {
 	return len(s) >= len(substr) && searchString(s, substr)

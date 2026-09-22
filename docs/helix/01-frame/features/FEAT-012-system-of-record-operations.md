@@ -232,7 +232,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--conflicts` restricts the entire output to entities in conflict
 - [x] `--conflicts` with no conflicts reports that explicitly rather than printing an empty table
 - [x] The summary counts entities in conflict
-- [ ] The conflict listing names which provider the conflict is against — `ConflictState` is a single scalar on the entity, not per-provider, so with several providers registered the report cannot say which one disagrees
+- [x] The conflict listing names which provider the conflict is against — `SyncMetadata.ConflictStates` keys conflict state by provider, and `sync status` renders `provider: state` pairs per entity (grctool-70ae04e6, closes G7)
 - [ ] Interactive adjudication of a reported conflict — out of scope by the current product boundary; conflicts are reported, not resolved
 
 ### US-126: Validate the Master Index, Not a Provider Feed [FEAT-012]
@@ -316,13 +316,12 @@ criterion above.
 | G4 | ~~`validate-data` can never fail~~ **Satisfied** | Validators emit `Type: "critical"` for missing IDs, broken references, and duplicate identifiers (`internal/services/validation/service.go`; grctool-808d4468) | Non-zero exit is reachable; the command can serve as a CI gate. |
 | G5 | ~~Relationship validation is a stub~~ **Satisfied** | `ValidateRelationships` resolves policy/control/evidence-task references and reports broken edges as critical | Broken references are detected. |
 | G6 | ~~No CLI reverse lookup from external ID to master-index entity~~ **Satisfied** | `grctool index lookup --provider <name> --external-id <id> [--type policy\|control\|evidence_task] [--json]` (`cmd/index.go`) calls the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters; a miss exits non-zero with a clear message, `--json` emits a machine-readable `found: false` result (grctool-592c47c7) | The operator question "which entity is Tugboat 327992?" is answered directly from the CLI without grepping JSON. |
-| G7 | Conflict state is not per-provider | `SyncMetadata.ConflictState` is a single string, unlike `LastSyncTime` and `ContentHash`, which are keyed by provider | With multiple write-capable providers registered, `sync status` can say an entity is in conflict but not with whom. |
+| G7 | ~~Conflict state is not per-provider~~ **Satisfied** | `SyncMetadata.ConflictStates` (`internal/domain/common.go`) keys conflict state by provider name, alongside `LastSyncTime` and `ContentHash`; the legacy `ConflictState` field still decodes via a custom `UnmarshalJSON` that migrates a bare legacy value under a sentinel `"unknown"` provider key; `stampSyncMetadata` (`internal/sync/orchestrator.go`) clears only the syncing provider's entry; `sync status`, `--conflicts`, and `--json` render and filter by `HasConflict()`/`conflict_states` (`cmd/sync_status.go`; grctool-70ae04e6) | `sync status` now attributes each conflict to the provider it came from, even with several write-capable providers registered. |
 
 Related: append-only native-ID allocation now ships in `internal/registry`
-ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). G1, G2, G3, and G6
-are satisfied (grctool-592c47c7, grctool-4e4ac3c0, grctool-d2064827). The
-remaining FEAT-012 gap is G7 (per-provider conflict), tracked as
-grctool-cc9e54c6.
+ledgers (hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). G1, G2, G3, G6, and
+G7 are satisfied (grctool-592c47c7, grctool-4e4ac3c0, grctool-d2064827,
+grctool-70ae04e6). No FEAT-012 gap remains open from this list.
 
 ---
 
@@ -335,7 +334,7 @@ grctool-cc9e54c6.
 | Provider diagnosability | An unhealthy provider reports why | Met |
 | Sync freshness visibility | Per-entity, per-provider sync times and hashes reported | Met |
 | Staleness detection | Stale entities identifiable without manual timestamp comparison | Met (G3 satisfied) |
-| Conflict visibility | 100% of entities in a conflict state surfaced | Met (provider attribution missing, G7) |
+| Conflict visibility | 100% of entities in a conflict state surfaced | Met (G7 satisfied) |
 | Provider-neutral validation | Validation rules identical for every entity regardless of source provider | Met |
 | Validation as a gate | Non-zero exit on an unusable index | **Not met** (G4) |
 | Referential integrity | Broken policy/control/evidence references detected | **Not met** (G5) |

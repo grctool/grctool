@@ -484,6 +484,40 @@ func TestSyncOrchestrator_PullUsesRemoteHashWhenChangeHashEmpty(t *testing.T) {
 	}
 }
 
+// TestStampSyncMetadata_ClearsOnlySyncingProviderConflict verifies that
+// stamping sync metadata for one provider clears only that provider's
+// conflict entry, leaving other providers' conflicts intact (FEAT-012 G7:
+// a successful sync with provider A must not erase a conflict with B).
+func TestStampSyncMetadata_ClearsOnlySyncingProviderConflict(t *testing.T) {
+	t.Parallel()
+
+	meta := &domain.SyncMetadata{
+		ConflictStates: map[string]string{
+			"provider-a": "local_modified",
+			"provider-b": "both_modified",
+		},
+	}
+
+	now := time.Now()
+	stampSyncMetadata(&meta, "provider-a", "new-hash", now)
+
+	if _, stillPresent := meta.ConflictStates["provider-a"]; stillPresent {
+		t.Errorf("provider-a's conflict entry should be cleared after syncing provider-a")
+	}
+	if got := meta.ConflictStates["provider-b"]; got != "both_modified" {
+		t.Errorf("provider-b's conflict entry = %q, want %q (must survive provider-a's sync)", got, "both_modified")
+	}
+	if !meta.HasConflict() {
+		t.Error("HasConflict() = false, want true: provider-b is still in conflict")
+	}
+	if meta.LastSyncTime["provider-a"] != now {
+		t.Errorf("LastSyncTime[provider-a] = %v, want %v", meta.LastSyncTime["provider-a"], now)
+	}
+	if meta.ContentHash["provider-a"] != "new-hash" {
+		t.Errorf("ContentHash[provider-a] = %q, want %q", meta.ContentHash["provider-a"], "new-hash")
+	}
+}
+
 func TestSyncOrchestrator_PullNewEntityAllocatesNativeReference(t *testing.T) {
 	t.Parallel()
 

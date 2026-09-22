@@ -530,6 +530,7 @@ func stampSyncMetadata(meta **domain.SyncMetadata, provider, hash string, now ti
 	}
 	(*meta).LastSyncTime[provider] = now
 	(*meta).ContentHash[provider] = hash
+	delete((*meta).ConflictStates, provider)
 	(*meta).ConflictState = ""
 }
 

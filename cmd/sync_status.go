@@ -6,6 +6,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -52,13 +53,13 @@ Examples:
 }
 
 type syncEntry struct {
-	Type          string            `json:"type"`
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	LastSyncTime  map[string]string `json:"last_sync_time,omitempty"`
-	ContentHash   map[string]string `json:"content_hash,omitempty"`
-	ConflictState string            `json:"conflict_state,omitempty"`
-	Stale         bool              `json:"stale"`
+	Type           string            `json:"type"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	LastSyncTime   map[string]string `json:"last_sync_time,omitempty"`
+	ContentHash    map[string]string `json:"content_hash,omitempty"`
+	ConflictStates map[string]string `json:"conflict_states,omitempty"`
+	Stale          bool              `json:"stale"`
 }
 
 func runSyncStatus(cmd *cobra.Command, args []string) error {
@@ -83,9 +84,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	now := time.Now()
-	includeEntry := func(meta *domain.SyncMetadata, conflictState string) (bool, bool) {
+	includeEntry := func(meta *domain.SyncMetadata) (bool, bool) {
 		stale := isStale(meta, now, threshold)
-		if conflictsOnly && conflictState == "" {
+		if conflictsOnly && !meta.HasConflict() {
 			return false, stale
 		}
 		if staleOnly && !stale {
@@ -106,9 +107,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		if p.SyncMetadata != nil {
 			e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
 			e.ContentHash = p.SyncMetadata.ContentHash
-			e.ConflictState = p.SyncMetadata.ConflictState
+			e.ConflictStates = p.SyncMetadata.ConflictStates
 		}
-		include, stale := includeEntry(p.SyncMetadata, e.ConflictState)
+		include, stale := includeEntry(p.SyncMetadata)
 		e.Stale = stale
 		if include {
 			entries = append(entries, e)
@@ -125,9 +126,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		if c.SyncMetadata != nil {
 			e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
 			e.ContentHash = c.SyncMetadata.ContentHash
-			e.ConflictState = c.SyncMetadata.ConflictState
+			e.ConflictStates = c.SyncMetadata.ConflictStates
 		}
-		include, stale := includeEntry(c.SyncMetadata, e.ConflictState)
+		include, stale := includeEntry(c.SyncMetadata)
 		e.Stale = stale
 		if include {
 			entries = append(entries, e)
@@ -144,9 +145,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		if t.SyncMetadata != nil {
 			e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
 			e.ContentHash = t.SyncMetadata.ContentHash
-			e.ConflictState = t.SyncMetadata.ConflictState
+			e.ConflictStates = t.SyncMetadata.ConflictStates
 		}
-		include, stale := includeEntry(t.SyncMetadata, e.ConflictState)
+		include, stale := includeEntry(t.SyncMetadata)
 		e.Stale = stale
 		if include {
 			entries = append(entries, e)
@@ -185,7 +186,7 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		if len(e.ContentHash) > 0 {
 			withHash++
 		}
-		if e.ConflictState != "" {
+		if entryHasConflict(e) {
 			withConflict++
 		}
 		if e.Stale {
@@ -199,8 +200,8 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	if withConflict > 0 {
 		cmd.Println("Conflicts:")
 		for _, e := range entries {
-			if e.ConflictState != "" {
-				cmd.Printf("  %-15s %-14s %s (%s)\n", e.Type, e.ID, e.Name, e.ConflictState)
+			if entryHasConflict(e) {
+				cmd.Printf("  %-15s %-14s %s (%s)\n", e.Type, e.ID, e.Name, formatConflictStates(e.ConflictStates))
 			}
 		}
 		cmd.Println()
@@ -288,6 +289,30 @@ func parseStaleAfter(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid --stale-after duration %q: must not be negative", s)
 	}
 	return d, nil
+}
+
+// entryHasConflict reports whether any provider on the entry has an
+// unresolved conflict, matching domain.SyncMetadata.HasConflict semantics.
+func entryHasConflict(e syncEntry) bool {
+	return (&domain.SyncMetadata{ConflictStates: e.ConflictStates}).HasConflict()
+}
+
+// formatConflictStates renders an entity's per-provider conflict states as
+// "provider: state" pairs, sorted by provider name for stable output.
+func formatConflictStates(states map[string]string) string {
+	if len(states) == 0 {
+		return ""
+	}
+	providers := make([]string, 0, len(states))
+	for provider := range states {
+		providers = append(providers, provider)
+	}
+	sort.Strings(providers)
+	parts := make([]string, 0, len(providers))
+	for _, provider := range providers {
+		parts = append(parts, fmt.Sprintf("%s: %s", provider, states[provider]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func formatTimeMap(times map[string]time.Time) map[string]string {
