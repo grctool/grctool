@@ -43,16 +43,16 @@ func TestEvidenceValidator_DetectFormat(t *testing.T) {
 		content  string
 		want     string
 	}{
-		"markdown by extension":    {filePath: "report.md", content: "", want: "markdown"},
-		"markdown alt extension":   {filePath: "report.markdown", content: "", want: "markdown"},
-		"json by extension":        {filePath: "data.json", content: "", want: "json"},
-		"csv by extension":         {filePath: "data.csv", content: "", want: "csv"},
-		"txt by extension":         {filePath: "notes.txt", content: "", want: "text"},
-		"json by content object":   {filePath: "unknown.dat", content: `{"key": "value"}`, want: "json"},
-		"json by content array":    {filePath: "unknown.dat", content: `[1, 2, 3]`, want: "json"},
-		"markdown by content":      {filePath: "unknown.dat", content: "# Title\n\n**bold** text", want: "markdown"},
-		"csv by content":           {filePath: "unknown.dat", content: "name,age\nAlice,30\nBob,25", want: "csv"},
-		"text fallback":            {filePath: "unknown.dat", content: "just plain text", want: "text"},
+		"markdown by extension":  {filePath: "report.md", content: "", want: "markdown"},
+		"markdown alt extension": {filePath: "report.markdown", content: "", want: "markdown"},
+		"json by extension":      {filePath: "data.json", content: "", want: "json"},
+		"csv by extension":       {filePath: "data.csv", content: "", want: "csv"},
+		"txt by extension":       {filePath: "notes.txt", content: "", want: "text"},
+		"json by content object": {filePath: "unknown.dat", content: `{"key": "value"}`, want: "json"},
+		"json by content array":  {filePath: "unknown.dat", content: `[1, 2, 3]`, want: "json"},
+		"markdown by content":    {filePath: "unknown.dat", content: "# Title\n\n**bold** text", want: "markdown"},
+		"csv by content":         {filePath: "unknown.dat", content: "name,age\nAlice,30\nBob,25", want: "csv"},
+		"text fallback":          {filePath: "unknown.dat", content: "just plain text", want: "text"},
 	}
 
 	for name, tc := range tests {

@@ -13,8 +13,8 @@ import (
 // metadataKeys are JSON field names excluded from content hash computation.
 // These fields track sync/lifecycle state, not entity content.
 var metadataKeys = map[string]bool{
-	"sync_metadata":  true,
-	"external_ids":   true,
+	"sync_metadata":   true,
+	"external_ids":    true,
 	"lifecycle_state": true,
 }
 

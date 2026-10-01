@@ -123,12 +123,12 @@ func (l *silentLogger) Warn(_ string, _ ...logger.Field)  {}
 func (l *silentLogger) Error(_ string, _ ...logger.Field) {}
 
 func (l *silentLogger) WithFields(_ ...logger.Field) logger.Logger  { return l }
-func (l *silentLogger) WithContext(_ context.Context) logger.Logger  { return l }
-func (l *silentLogger) WithComponent(_ string) logger.Logger         { return l }
-func (l *silentLogger) TraceOperation(_ string) logger.Tracer        { return &silentTracer{} }
-func (l *silentLogger) RequestLogger(_ string) logger.Logger         { return l }
-func (l *silentLogger) DumpJSON(_ interface{}, _ string)             {}
-func (l *silentLogger) Timing(_ string) logger.TimingLogger          { return &silentTimingLogger{} }
+func (l *silentLogger) WithContext(_ context.Context) logger.Logger { return l }
+func (l *silentLogger) WithComponent(_ string) logger.Logger        { return l }
+func (l *silentLogger) TraceOperation(_ string) logger.Tracer       { return &silentTracer{} }
+func (l *silentLogger) RequestLogger(_ string) logger.Logger        { return l }
+func (l *silentLogger) DumpJSON(_ interface{}, _ string)            {}
+func (l *silentLogger) Timing(_ string) logger.TimingLogger         { return &silentTimingLogger{} }
 
 type silentTracer struct{ start time.Time }
 
@@ -242,7 +242,7 @@ func sampleEvidenceContext() *models.EvidenceContext {
 	return &models.EvidenceContext{
 		Task: models.EvidenceTaskDetails{
 			EvidenceTask: models.EvidenceTask{
-	ID: "327992",
+				ID:                 "327992",
 				ReferenceID:        "ET-0047",
 				Name:               "GitHub Repository Access Controls",
 				Description:        "Provide evidence of repository access controls.",
@@ -255,7 +255,7 @@ func sampleEvidenceContext() *models.EvidenceContext {
 		},
 		Controls: []models.Control{
 			{
-	ID: "1001",
+				ID:       "1001",
 				Name:     "Logical Access Security",
 				Category: "Common Criteria",
 				Status:   "implemented",
@@ -650,7 +650,7 @@ func TestConvertToModelsTask(t *testing.T) {
 	now := time.Now()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:                 "327992",
 		ReferenceID:        "ET-0047",
 		Name:               "GitHub Repository Access Controls",
 		Description:        "Provide evidence.",
@@ -674,7 +674,7 @@ func TestConvertToModelsTask_NilLastCollected(t *testing.T) {
 	svc := &ServiceImpl{}
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:            "1",
 		LastCollected: nil,
 	}
 
@@ -688,7 +688,7 @@ func TestConvertToModelsControls(t *testing.T) {
 
 	controls := []domain.Control{
 		{
-	ID: "1001",
+			ID:          "1001",
 			Name:        "Logical Access",
 			Description: "Access security.",
 			Category:    "Common Criteria",
@@ -712,10 +712,10 @@ func TestConvertToModelsControls_WithOrgScope(t *testing.T) {
 
 	controls := []domain.Control{
 		{
-	ID: "1001",
+			ID:   "1001",
 			Name: "Test Control",
 			OrgScope: &domain.OrgScope{
-	ID: 42,
+				ID:          42,
 				Name:        "Production",
 				Type:        "environment",
 				Description: "Prod scope",
@@ -773,21 +773,21 @@ func TestCalculateMapSummary(t *testing.T) {
 
 	tasks := []domain.EvidenceTask{
 		{
-	ID: "1",
+			ID:        "1",
 			Framework: "SOC2",
 			Status:    "pending",
 			Priority:  "high",
 			NextDue:   &pastDue,
 		},
 		{
-	ID: "2",
+			ID:        "2",
 			Framework: "SOC2",
 			Status:    "completed",
 			Priority:  "medium",
 			NextDue:   &futureDue,
 		},
 		{
-	ID: "3",
+			ID:        "3",
 			Framework: "ISO27001",
 			Status:    "pending",
 			Priority:  "high",

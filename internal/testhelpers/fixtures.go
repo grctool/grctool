@@ -94,17 +94,17 @@ func LoadEvidenceTaskFixture(name string) (*domain.EvidenceTask, error) {
 func SamplePolicy() *domain.Policy {
 	now := time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)
 	return &domain.Policy{
-		ID:          "12345",
-		ReferenceID: "POL-0001",
-		Name:        "Access Control Policy",
-		Description: "Defines the organization's approach to managing logical and physical access to information assets.",
-		Framework:   "SOC2",
-		Status:      "active",
-		Category:    "Security",
-		Content:     "All access to production systems must be authorized, authenticated, and logged.",
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		VersionNum:  1,
+		ID:           "12345",
+		ReferenceID:  "POL-0001",
+		Name:         "Access Control Policy",
+		Description:  "Defines the organization's approach to managing logical and physical access to information assets.",
+		Framework:    "SOC2",
+		Status:       "active",
+		Category:     "Security",
+		Content:      "All access to production systems must be authorized, authenticated, and logged.",
+		CreatedAt:    now,
+		UpdatedAt:    now,
+		VersionNum:   1,
 		ControlCount: 5,
 	}
 }

@@ -82,7 +82,7 @@ func TestEvidenceRelationshipsTool_BuildBasicDependencyGraph(t *testing.T) {
 	ert := newEvidenceRelationshipsToolForPureTesting(t)
 
 	task := &domain.EvidenceTask{
-		ID: "327992",
+		ID:        "327992",
 		Name:      "GitHub Access Controls",
 		Framework: "SOC2",
 		Status:    "pending",
@@ -115,7 +115,7 @@ func TestEvidenceRelationshipsTool_BuildExtendedRelationships(t *testing.T) {
 	ert := newEvidenceRelationshipsToolForPureTesting(t)
 
 	task := &domain.EvidenceTask{
-		ID: "327992",
+		ID:        "327992",
 		Name:      "Test Task",
 		Framework: "SOC2",
 		Controls:  []string{"CC-06.1", "CC-06.3"},
@@ -163,7 +163,7 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 	t.Run("task without controls, depth 1", func(t *testing.T) {
 		t.Parallel()
 		task := &domain.EvidenceTask{
-			ID: "327992",
+			ID:          "327992",
 			ReferenceID: "ET-0001",
 			Name:        "GitHub Access",
 			Framework:   "SOC2",
@@ -198,7 +198,7 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 	t.Run("task depth 2 adds extended", func(t *testing.T) {
 		t.Parallel()
 		task := &domain.EvidenceTask{
-			ID: "1",
+			ID:       "1",
 			Controls: []string{"A", "B"},
 		}
 		// Don't include controls/policies from dataStore (nil)

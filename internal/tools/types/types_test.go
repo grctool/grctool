@@ -108,7 +108,7 @@ func TestGitHubRequestValidation(t *testing.T) {
 		err := req.Validate()
 		assert.NoError(t, err)
 		assert.Equal(t, "issues", req.SearchType) // default
-		assert.Equal(t, 50, req.MaxResults)        // default
+		assert.Equal(t, 50, req.MaxResults)       // default
 	})
 
 	t.Run("missing required query", func(t *testing.T) {
@@ -230,8 +230,8 @@ func TestConvertLegacyParamsToRequest(t *testing.T) {
 	t.Parallel()
 
 	params := map[string]interface{}{
-		"query":      "security",
-		"repository": "org/repo",
+		"query":       "security",
+		"repository":  "org/repo",
 		"max_results": float64(10),
 	}
 
@@ -393,7 +393,7 @@ type fakeLegacyTool struct {
 }
 
 func (f *fakeLegacyTool) Name() string        { return f.name }
-func (f *fakeLegacyTool) Description() string  { return "fake tool" }
+func (f *fakeLegacyTool) Description() string { return "fake tool" }
 func (f *fakeLegacyTool) GetClaudeToolDefinition() models.ClaudeTool {
 	return models.ClaudeTool{Name: f.name, Description: "fake"}
 }

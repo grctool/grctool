@@ -17,9 +17,9 @@ package formatters
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
-	"strconv"
 	"time"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -28,7 +28,7 @@ import (
 func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 	// Create a sample evidence task with control relationships
 	evidenceTask := &domain.EvidenceTask{
-		ID: "327992",
+		ID:                 "327992",
 		ReferenceID:        "ET1",
 		Name:               "Access Control / Registration and De-registration Process Document",
 		Description:        "Provide user registration and de-registration process document/Access Control policy or procedure reviewed by management.",
@@ -44,7 +44,7 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 	// Create related controls
 	controls := []domain.Control{
 		{
-			ID: "778771",
+			ID:          "778771",
 			ReferenceID: "AC1",
 			Name:        "Access Provisioning and Approval",
 			Description: "Access to in-scope system components requires documented access request and approval from management prior to access provisioning.",
@@ -56,7 +56,7 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 			},
 		},
 		{
-			ID: "778805",
+			ID:          "778805",
 			ReferenceID: "AA1",
 			Name:        "Unique IDs and Strong Passwords - Infrastructure",
 			Description: "Unique user IDs and strong passwords are required to gain access to infrastructure supporting the application.",
@@ -155,7 +155,7 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 
 		// Create evidence task with controls that don't have details
 		taskWithUnknownControls := &domain.EvidenceTask{
-			ID: "12345",
+			ID:       "12345",
 			Name:     "Test Task",
 			Controls: []string{"999999", "888888"}, // Unknown control IDs
 		}
@@ -187,7 +187,7 @@ func TestEvidenceTaskFormatterControlRelationshipExamples(t *testing.T) {
 	}
 
 	control := domain.Control{
-		ID: "778805",
+		ID:          "778805",
 		ReferenceID: "AA1",
 		Name:        "Unique IDs and Strong Passwords - Infrastructure",
 		Description: "Unique user IDs and strong passwords are required to gain access to infrastructure supporting the application.",

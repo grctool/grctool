@@ -183,7 +183,7 @@ func (s *stubSyncForLifecycle) PushControl(ctx context.Context, control *domain.
 func (s *stubSyncForLifecycle) PushEvidenceTask(ctx context.Context, task *domain.EvidenceTask) error {
 	return nil
 }
-func (s *stubSyncForLifecycle) DeletePolicy(ctx context.Context, id string) error { return nil }
+func (s *stubSyncForLifecycle) DeletePolicy(ctx context.Context, id string) error  { return nil }
 func (s *stubSyncForLifecycle) DeleteControl(ctx context.Context, id string) error { return nil }
 func (s *stubSyncForLifecycle) DeleteEvidenceTask(ctx context.Context, id string) error {
 	return nil

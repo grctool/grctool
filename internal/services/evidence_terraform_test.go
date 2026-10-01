@@ -143,7 +143,7 @@ resource "aws_appautoscaling_target" "ecs_target" {
 
 	// Create test evidence with terraform source
 	evidence := &models.GeneratedEvidence{
-		TaskID: "87",
+		TaskID:          "87",
 		GeneratedAt:     time.Now(),
 		GeneratedBy:     "test",
 		EvidenceFormat:  "csv",
@@ -217,7 +217,7 @@ func TestSaveTerraformSnippets_NoTerraformContent(t *testing.T) {
 
 	// Create test evidence without terraform source
 	evidence := &models.GeneratedEvidence{
-		TaskID: "88",
+		TaskID:          "88",
 		GeneratedAt:     time.Now(),
 		GeneratedBy:     "test",
 		EvidenceFormat:  "markdown",

@@ -20,16 +20,16 @@ import (
 // --- Stub Client ---
 
 type stubAHQClient struct {
-	policies   []AHQPolicy
-	connErr    error
-	listErr    error
-	getErr     error
-	createErr  error
-	updateErr  error
-	deleteErr  error
-	created    []AHQPolicy
-	updated    map[string]*AHQPolicy
-	deleted    []string
+	policies  []AHQPolicy
+	connErr   error
+	listErr   error
+	getErr    error
+	createErr error
+	updateErr error
+	deleteErr error
+	created   []AHQPolicy
+	updated   map[string]*AHQPolicy
+	deleted   []string
 }
 
 func newStubClient() *stubAHQClient {

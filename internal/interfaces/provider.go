@@ -188,10 +188,10 @@ type Conflict struct {
 
 // SubmissionMetadata provides context for an evidence submission.
 type SubmissionMetadata struct {
-	CollectedDate string            `json:"collected_date"`          // YYYY-MM-DD
+	CollectedDate string            `json:"collected_date"` // YYYY-MM-DD
 	Notes         string            `json:"notes,omitempty"`
-	Window        string            `json:"window,omitempty"`        // e.g., "2026-Q1"
-	ContentType   string            `json:"content_type,omitempty"`  // MIME type
+	Window        string            `json:"window,omitempty"`       // e.g., "2026-Q1"
+	ContentType   string            `json:"content_type,omitempty"` // MIME type
 	Filename      string            `json:"filename,omitempty"`
 	Metadata      map[string]string `json:"metadata,omitempty"`
 }
@@ -202,9 +202,9 @@ type Attachment struct {
 	TaskID          string `json:"task_id"`
 	Filename        string `json:"filename"`
 	MimeType        string `json:"mime_type"`
-	Type            string `json:"type"`              // "file" or "url"
+	Type            string `json:"type"` // "file" or "url"
 	URL             string `json:"url,omitempty"`
-	CollectedDate   string `json:"collected_date"`    // YYYY-MM-DD
+	CollectedDate   string `json:"collected_date"` // YYYY-MM-DD
 	Notes           string `json:"notes,omitempty"`
 	Owner           string `json:"owner,omitempty"`
 	IntegrationType string `json:"integration_type,omitempty"`

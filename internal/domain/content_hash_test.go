@@ -58,8 +58,8 @@ func TestComputeContentHash_ExcludesMetadata(t *testing.T) {
 	}
 
 	p2 := Policy{
-		ID:   "12345",
-		Name: "Test Policy",
+		ID:          "12345",
+		Name:        "Test Policy",
 		ExternalIDs: map[string]string{"tugboat": "99"},
 		SyncMetadata: &SyncMetadata{
 			ContentHash:  map[string]string{"tugboat": "old-hash"},

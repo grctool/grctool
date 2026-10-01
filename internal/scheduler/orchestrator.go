@@ -24,9 +24,9 @@ import (
 
 // TaskToolMapping maps an evidence task to the tools that collect its evidence.
 type TaskToolMapping struct {
-	TaskRef  string   `json:"task_ref" yaml:"task_ref"`                          // e.g., "ET-0047"
-	Tools    []string `json:"tools" yaml:"tools"`                                // tool names, in order
-	Schedule string   `json:"schedule,omitempty" yaml:"schedule,omitempty"`       // schedule name
+	TaskRef  string   `json:"task_ref" yaml:"task_ref"`                     // e.g., "ET-0047"
+	Tools    []string `json:"tools" yaml:"tools"`                           // tool names, in order
+	Schedule string   `json:"schedule,omitempty" yaml:"schedule,omitempty"` // schedule name
 }
 
 // CollectionPlan is an ordered list of tool runs for a collection cycle.

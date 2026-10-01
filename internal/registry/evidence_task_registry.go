@@ -33,7 +33,7 @@ type EvidenceTaskRegistry struct {
 	filePath   string
 	entries    map[string]*RegistryEntry // Maps task ID to registry entry
 	references map[string]string         // Maps reference (ET1, ET2, etc.) to task ID
-	nextRefNum int                    // Next available reference number
+	nextRefNum int                       // Next available reference number
 }
 
 // RegistryEntry represents a single entry in the evidence task registry

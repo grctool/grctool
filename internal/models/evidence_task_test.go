@@ -12,9 +12,9 @@ import (
 func TestEvidenceTask_GetStatus(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		task      EvidenceTask
-		expected  string
+		name     string
+		task     EvidenceTask
+		expected string
 	}{
 		{
 			name:     "explicit status returned as-is",
@@ -117,7 +117,7 @@ func TestEvidenceTask_JSONRoundTrip(t *testing.T) {
 	lastCollected := "2025-01-01"
 
 	task := EvidenceTask{
-		ID: "327992",
+		ID:                 "327992",
 		Name:               "GitHub Repository Access Controls",
 		Description:        "Show team permissions",
 		Guidance:           "Extract from GitHub",
@@ -168,7 +168,7 @@ func TestEvidenceTask_JSONRoundTrip(t *testing.T) {
 func TestEvidenceTask_JSONRoundTrip_NilOptionals(t *testing.T) {
 	t.Parallel()
 	task := EvidenceTask{
-		ID: "1",
+		ID:   "1",
 		Name: "Minimal task",
 	}
 
@@ -190,7 +190,7 @@ func TestEvidenceTaskDetails_JSONRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	details := EvidenceTaskDetails{
 		EvidenceTask: EvidenceTask{
-			ID: "123",
+			ID:   "123",
 			Name: "Test Task",
 		},
 		MasterContent: &MasterContent{

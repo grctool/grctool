@@ -33,8 +33,8 @@ import (
 // SubmissionService handles evidence submission to Tugboat
 type SubmissionService struct {
 	storage       *storage.Storage
-	tugboatClient *tugboat.Client               // legacy direct client (used if submitter is nil)
-	submitter     interfaces.EvidenceSubmitter   // preferred: resolved from provider registry
+	tugboatClient *tugboat.Client              // legacy direct client (used if submitter is nil)
+	submitter     interfaces.EvidenceSubmitter // preferred: resolved from provider registry
 	validator     *validation.EvidenceValidationService
 	orgID         string
 	collectorURLs map[string]string // TaskRef -> Collector URL mapping

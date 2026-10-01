@@ -486,7 +486,7 @@ func TestApplyTemplateVariables(t *testing.T) {
 	t.Parallel()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}
@@ -959,14 +959,14 @@ func TestDisplayEvaluationResult(t *testing.T) {
 
 	t.Run("pass result", func(t *testing.T) {
 		result := &models.EvaluationResult{
-			OverallStatus: models.EvaluationPass,
-			OverallScore:  90.0,
-			Completeness:  models.DimensionScore{Score: 95, MaxScore: 100, Weight: 0.3, Status: "pass"},
+			OverallStatus:     models.EvaluationPass,
+			OverallScore:      90.0,
+			Completeness:      models.DimensionScore{Score: 95, MaxScore: 100, Weight: 0.3, Status: "pass"},
 			RequirementsMatch: models.DimensionScore{Score: 85, MaxScore: 100, Weight: 0.3, Status: "pass"},
-			QualityScore:  models.DimensionScore{Score: 90, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			ControlAlignment: models.DimensionScore{Score: 88, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			FileCount:     3,
-			TotalBytes:    5120,
+			QualityScore:      models.DimensionScore{Score: 90, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			ControlAlignment:  models.DimensionScore{Score: 88, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			FileCount:         3,
+			TotalBytes:        5120,
 			Issues: []models.EvaluationIssue{
 				{
 					Severity:   models.IssueLow,
@@ -1000,12 +1000,12 @@ func TestDisplayEvaluationResult(t *testing.T) {
 
 	t.Run("no issues", func(t *testing.T) {
 		result := &models.EvaluationResult{
-			OverallStatus: models.EvaluationPass,
-			OverallScore:  100.0,
-			Completeness:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
+			OverallStatus:     models.EvaluationPass,
+			OverallScore:      100.0,
+			Completeness:      models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
 			RequirementsMatch: models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
-			QualityScore:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			ControlAlignment: models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			QualityScore:      models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			ControlAlignment:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
 		}
 
 		assert.NotPanics(t, func() {
@@ -1075,7 +1075,7 @@ func TestCreateControlMetadataView(t *testing.T) {
 
 	now := time.Now()
 	control := &domain.Control{
-	ID: "1",
+		ID:              "1",
 		Name:            "Access Control",
 		Category:        "Security",
 		Framework:       "SOC2",
@@ -1102,21 +1102,21 @@ func TestCreateControlDetailsSection(t *testing.T) {
 	t.Parallel()
 
 	control := &domain.Control{
-	ID: "1",
-		MasterControlID:         100,
-		MasterVersionNum:        2,
-		OrgID:                   999,
-		OrgScopeID:              10,
-		OpenIncidentCount:       3,
+		ID:                       "1",
+		MasterControlID:          100,
+		MasterVersionNum:         2,
+		OrgID:                    999,
+		OrgScopeID:               10,
+		OpenIncidentCount:        3,
 		RecommendedEvidenceCount: 5,
 	}
 
 	result := createControlDetailsSection(control)
 	assert.Contains(t, result, "Additional Details")
-	assert.Contains(t, result, "100")  // MasterControlID
-	assert.Contains(t, result, "999")  // OrgID
-	assert.Contains(t, result, "3")    // OpenIncidentCount
-	assert.Contains(t, result, "5")    // RecommendedEvidenceCount
+	assert.Contains(t, result, "100") // MasterControlID
+	assert.Contains(t, result, "999") // OrgID
+	assert.Contains(t, result, "3")   // OpenIncidentCount
+	assert.Contains(t, result, "5")   // RecommendedEvidenceCount
 }
 
 // ============================================================
@@ -1656,7 +1656,7 @@ func TestSaveAssemblyContext(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}
@@ -1698,7 +1698,7 @@ func TestSaveEvidenceContext(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}

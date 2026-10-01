@@ -46,11 +46,11 @@ func TestSemanticSearch_Tokenize(t *testing.T) {
 		input string
 		want  int // minimum tokens expected
 	}{
-		"camelCase":            {input: "calculateRelevanceScore", want: 1},
-		"snake_case":           {input: "calculate_relevance_score", want: 3},
-		"simple word":          {input: "hello", want: 1},
-		"empty string":         {input: "", want: 0},
-		"all uppercase":        {input: "HTTP", want: 1},
+		"camelCase":     {input: "calculateRelevanceScore", want: 1},
+		"snake_case":    {input: "calculate_relevance_score", want: 3},
+		"simple word":   {input: "hello", want: 1},
+		"empty string":  {input: "", want: 0},
+		"all uppercase": {input: "HTTP", want: 1},
 	}
 
 	for name, tc := range tests {
@@ -170,10 +170,10 @@ func TestSemanticSearch_ClassifyComment(t *testing.T) {
 		text string
 		want string
 	}{
-		"TODO comment":    {text: "TODO: fix this later", want: "todo"},
-		"FIXME comment":   {text: "FIXME: broken", want: "fixme"},
-		"doc comment":     {text: "Package tools provides evidence collection capabilities for automated compliance frameworks and more stuff here", want: "doc"},
-		"short comment":   {text: "short", want: "comment"},
+		"TODO comment":  {text: "TODO: fix this later", want: "todo"},
+		"FIXME comment": {text: "FIXME: broken", want: "fixme"},
+		"doc comment":   {text: "Package tools provides evidence collection capabilities for automated compliance frameworks and more stuff here", want: "doc"},
+		"short comment": {text: "short", want: "comment"},
 	}
 
 	for name, tc := range tests {
@@ -377,7 +377,7 @@ func (v *Validator) ValidateTaskReference(taskRef string) error {
 
 	// Search
 	results, err := ss.Search(context.Background(), SearchQuery{
-		Query:      "validator task reference",
+		Query: "validator task reference",
 		Limit: 10,
 	})
 	require.NoError(t, err)

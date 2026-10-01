@@ -1072,8 +1072,8 @@ type fakeGitHubTool struct {
 	name string
 }
 
-func (f *fakeGitHubTool) Name() string                          { return f.name }
-func (f *fakeGitHubTool) Description() string                   { return "fake" }
+func (f *fakeGitHubTool) Name() string        { return f.name }
+func (f *fakeGitHubTool) Description() string { return "fake" }
 func (f *fakeGitHubTool) GetClaudeToolDefinition() models.ClaudeTool {
 	return models.ClaudeTool{Name: f.name}
 }

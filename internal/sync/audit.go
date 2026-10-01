@@ -30,8 +30,8 @@ import (
 type AuditEntry struct {
 	Timestamp  time.Time `json:"timestamp" yaml:"timestamp"`
 	Provider   string    `json:"provider" yaml:"provider"`
-	Operation  string    `json:"operation" yaml:"operation"`           // "pull", "push", "conflict_resolved", "conflict_manual", "error"
-	EntityType string    `json:"entity_type" yaml:"entity_type"`       // "policy", "control", "evidence_task"
+	Operation  string    `json:"operation" yaml:"operation"`     // "pull", "push", "conflict_resolved", "conflict_manual", "error"
+	EntityType string    `json:"entity_type" yaml:"entity_type"` // "policy", "control", "evidence_task"
 	EntityID   string    `json:"entity_id" yaml:"entity_id"`
 	BeforeHash string    `json:"before_hash,omitempty" yaml:"before_hash,omitempty"`
 	AfterHash  string    `json:"after_hash,omitempty" yaml:"after_hash,omitempty"`

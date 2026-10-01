@@ -73,12 +73,12 @@ func (l *StubLogger) Warn(msg string, fields ...logger.Field)  { l.record("WARN"
 func (l *StubLogger) Error(msg string, fields ...logger.Field) { l.record("ERROR", msg, fields) }
 
 func (l *StubLogger) WithFields(_ ...logger.Field) logger.Logger  { return l }
-func (l *StubLogger) WithContext(_ context.Context) logger.Logger  { return l }
-func (l *StubLogger) WithComponent(_ string) logger.Logger         { return l }
-func (l *StubLogger) TraceOperation(_ string) logger.Tracer        { return &stubTracer{} }
-func (l *StubLogger) RequestLogger(_ string) logger.Logger         { return l }
-func (l *StubLogger) DumpJSON(_ interface{}, _ string)             {}
-func (l *StubLogger) Timing(_ string) logger.TimingLogger          { return &stubTimingLogger{} }
+func (l *StubLogger) WithContext(_ context.Context) logger.Logger { return l }
+func (l *StubLogger) WithComponent(_ string) logger.Logger        { return l }
+func (l *StubLogger) TraceOperation(_ string) logger.Tracer       { return &stubTracer{} }
+func (l *StubLogger) RequestLogger(_ string) logger.Logger        { return l }
+func (l *StubLogger) DumpJSON(_ interface{}, _ string)            {}
+func (l *StubLogger) Timing(_ string) logger.TimingLogger         { return &stubTimingLogger{} }
 
 // HasEntry returns true if an entry with the given level and message was captured.
 func (l *StubLogger) HasEntry(level, msg string) bool {
@@ -100,10 +100,10 @@ type stubTracer struct {
 	start time.Time
 }
 
-func (t *stubTracer) Step(_ string, _ ...logger.Field)  {}
-func (t *stubTracer) Success(_ ...logger.Field)         {}
-func (t *stubTracer) Error(_ error, _ ...logger.Field)  {}
-func (t *stubTracer) Duration() time.Duration           { return time.Since(t.start) }
+func (t *stubTracer) Step(_ string, _ ...logger.Field) {}
+func (t *stubTracer) Success(_ ...logger.Field)        {}
+func (t *stubTracer) Error(_ error, _ ...logger.Field) {}
+func (t *stubTracer) Duration() time.Duration          { return time.Since(t.start) }
 
 // ---------------------------------------------------------------------------
 // stubTimingLogger implements logger.TimingLogger

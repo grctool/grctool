@@ -204,12 +204,12 @@ func TestNormalizeReferenceID_Evidence(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		"ET-1":         {input: "ET-1", want: "ET-0001"},
-		"ET-101":       {input: "ET-101", want: "ET-0101"},
-		"ET-0047":      {input: "ET-0047", want: "ET-0047"},
-		"et-47":        {input: "et-47", want: "ET-0047"},
-		"ET 47":        {input: "ET 47", want: "ET-0047"},
-		"ET47":         {input: "ET47", want: "ET-0047"},
+		"ET-1":          {input: "ET-1", want: "ET-0001"},
+		"ET-101":        {input: "ET-101", want: "ET-0101"},
+		"ET-0047":       {input: "ET-0047", want: "ET-0047"},
+		"et-47":         {input: "et-47", want: "ET-0047"},
+		"ET 47":         {input: "ET 47", want: "ET-0047"},
+		"ET47":          {input: "ET47", want: "ET-0047"},
 		"plain numeric": {input: "47", want: "ET-0047"},
 		"large number":  {input: "ET-9999", want: "ET-9999"},
 		"invalid":       {input: "FOOBAR", wantErr: true},
@@ -284,18 +284,18 @@ func TestNormalizeReferenceID_Control(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		"CC-6.1 with dot":   {input: "CC-6.1", want: "CC-06_1"},
-		"CC-06.1":           {input: "CC-06.1", want: "CC-06_1"},
+		"CC-6.1 with dot":    {input: "CC-6.1", want: "CC-06_1"},
+		"CC-06.1":            {input: "CC-06.1", want: "CC-06_1"},
 		"AC-1 no subsection": {input: "AC-1", want: "AC-01"},
-		"AC1 no dash":       {input: "AC1", want: "AC-01"},
-		"ac-1 lowercase":    {input: "ac-1", want: "AC-01"},
-		"SO-19":             {input: "SO-19", want: "SO-19"},
-		"CC 6.1 with space": {input: "CC 6.1", want: "CC-06_1"},
-		"CC 6 with space":   {input: "CC 6", want: "CC-06"},
-		"CC6.1 no dash dot": {input: "CC6.1", want: "CC-06_1"},
+		"AC1 no dash":        {input: "AC1", want: "AC-01"},
+		"ac-1 lowercase":     {input: "ac-1", want: "AC-01"},
+		"SO-19":              {input: "SO-19", want: "SO-19"},
+		"CC 6.1 with space":  {input: "CC 6.1", want: "CC-06_1"},
+		"CC 6 with space":    {input: "CC 6", want: "CC-06"},
+		"CC6.1 no dash dot":  {input: "CC6.1", want: "CC-06_1"},
 		"CC6 no dash no dot": {input: "CC6", want: "CC-06"},
-		"plain numeric":     {input: "42", wantErr: true},
-		"invalid prefix":    {input: "ZZ-1", wantErr: true},
+		"plain numeric":      {input: "42", wantErr: true},
+		"invalid prefix":     {input: "ZZ-1", wantErr: true},
 	}
 
 	for name, tc := range tests {

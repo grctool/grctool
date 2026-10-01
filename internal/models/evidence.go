@@ -97,16 +97,16 @@ type EvidencePrompt struct {
 
 // EvidenceContext contains all context needed for evidence generation
 type EvidenceContext struct {
-	Task             EvidenceTaskDetails        `json:"task"`
-	Controls         []Control                  `json:"controls"`
-	Policies         []Policy                   `json:"policies"`
+	Task             EvidenceTaskDetails         `json:"task"`
+	Controls         []Control                   `json:"controls"`
+	Policies         []Policy                    `json:"policies"`
 	ControlSummaries map[string]AIControlSummary `json:"control_summaries,omitempty"`
-	PolicySummaries  map[string]AIPolicySummary `json:"policy_summaries,omitempty"`
-	FrameworkReqs    []string                   `json:"framework_requirements"`
-	PreviousEvidence []string                   `json:"previous_evidence"`
-	SecurityMappings SecurityMappings           `json:"security_mappings"`
-	AvailableTools   []ToolInfo                 `json:"available_tools,omitempty"`
-	OutputFormat     string                     `json:"output_format,omitempty"`
+	PolicySummaries  map[string]AIPolicySummary  `json:"policy_summaries,omitempty"`
+	FrameworkReqs    []string                    `json:"framework_requirements"`
+	PreviousEvidence []string                    `json:"previous_evidence"`
+	SecurityMappings SecurityMappings            `json:"security_mappings"`
+	AvailableTools   []ToolInfo                  `json:"available_tools,omitempty"`
+	OutputFormat     string                      `json:"output_format,omitempty"`
 }
 
 // SecurityMappings represents the security control to resource mappings
