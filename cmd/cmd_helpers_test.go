@@ -38,10 +38,10 @@ import (
 // ============================================================
 // evidence.go — formatFileSize, getStatusIcon, getScoreStatus,
 //               truncateFileName, extractRequirements,
-//               calculatePeriod, parseJSONResult,
+//               evidence.CalculatePeriod, parseJSONResult,
 //               isTugboatManagedTask, displayTugboatManagedMessage,
-//               selectEvidenceTemplate, identifyApplicableToolsForAssembly,
-//               generateXxxTemplate, applyTemplateVariables,
+//               evidence.SelectEvidenceTemplate, identifyApplicableToolsForAssembly,
+//               generateXxxTemplate, evidence.ApplyTemplateVariables,
 //               display* functions
 // ============================================================
 
@@ -164,7 +164,7 @@ func TestCalculatePeriod(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.window, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.expected, calculatePeriod(tt.window))
+			assert.Equal(t, tt.expected, evidence.CalculatePeriod(tt.window))
 		})
 	}
 }
@@ -420,7 +420,7 @@ func TestSelectEvidenceTemplate(t *testing.T) {
 			task := &domain.EvidenceTask{
 				Category: tt.category,
 			}
-			template := selectEvidenceTemplate(task)
+			template := evidence.SelectEvidenceTemplate(task)
 			assert.NotEmpty(t, template)
 			assert.Contains(t, template, tt.contains)
 		})
@@ -429,7 +429,7 @@ func TestSelectEvidenceTemplate(t *testing.T) {
 	t.Run("nil MasterContent", func(t *testing.T) {
 		t.Parallel()
 		task := &domain.EvidenceTask{}
-		template := selectEvidenceTemplate(task)
+		template := evidence.SelectEvidenceTemplate(task)
 		assert.NotEmpty(t, template, "should return generic template")
 	})
 }
@@ -439,7 +439,7 @@ func TestGenerateTemplates(t *testing.T) {
 
 	t.Run("generic template", func(t *testing.T) {
 		t.Parallel()
-		template := generateGenericTemplate()
+		template := evidence.GenerateGenericTemplate()
 		assert.Contains(t, template, "Evidence Report")
 		assert.Contains(t, template, "Executive Summary")
 		assert.Contains(t, template, "Technical Evidence")
@@ -447,37 +447,37 @@ func TestGenerateTemplates(t *testing.T) {
 
 	t.Run("infrastructure template", func(t *testing.T) {
 		t.Parallel()
-		template := generateInfrastructureTemplate()
+		template := evidence.GenerateInfrastructureTemplate()
 		assert.Contains(t, template, "Infrastructure")
 	})
 
 	t.Run("personnel template", func(t *testing.T) {
 		t.Parallel()
-		template := generatePersonnelTemplate()
+		template := evidence.GeneratePersonnelTemplate()
 		assert.Contains(t, template, "Personnel")
 	})
 
 	t.Run("process template", func(t *testing.T) {
 		t.Parallel()
-		template := generateProcessTemplate()
+		template := evidence.GenerateProcessTemplate()
 		assert.Contains(t, template, "Process")
 	})
 
 	t.Run("compliance template", func(t *testing.T) {
 		t.Parallel()
-		template := generateComplianceTemplate()
+		template := evidence.GenerateComplianceTemplate()
 		assert.Contains(t, template, "Compliance")
 	})
 
 	t.Run("monitoring template", func(t *testing.T) {
 		t.Parallel()
-		template := generateMonitoringTemplate()
+		template := evidence.GenerateMonitoringTemplate()
 		assert.Contains(t, template, "Monitoring")
 	})
 
 	t.Run("data template", func(t *testing.T) {
 		t.Parallel()
-		template := generateDataTemplate()
+		template := evidence.GenerateDataTemplate()
 		assert.Contains(t, template, "Data")
 	})
 }
@@ -486,13 +486,13 @@ func TestApplyTemplateVariables(t *testing.T) {
 	t.Parallel()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}
 
 	template := "# {{TASK_REF}} - {{TASK_NAME}}\nTugboat ID: {{TUGBOAT_ID}}\nWindow: {{WINDOW}}\nPeriod: {{PERIOD}}"
-	result := applyTemplateVariables(template, task, "2025-Q4")
+	result := evidence.ApplyTemplateVariables(template, task, "2025-Q4")
 
 	assert.Contains(t, result, "ET-0001")
 	assert.Contains(t, result, "Access Control Evidence")
@@ -505,7 +505,7 @@ func TestApplyTemplateVariables(t *testing.T) {
 func TestGetDefaultTemplate(t *testing.T) {
 	t.Parallel()
 
-	template := getDefaultTemplate()
+	template := evidence.GetDefaultTemplate()
 	assert.Contains(t, template, "{{TASK_REF}}")
 	assert.Contains(t, template, "{{TASK_NAME}}")
 	assert.Contains(t, template, "{{WINDOW}}")
@@ -601,7 +601,7 @@ func TestPolicySubcommandHelp(t *testing.T) {
 }
 
 // ============================================================
-// evidence.go — formatContextAsMarkdown (boost from 72.3%)
+// evidence.go — evidence.FormatContextAsMarkdown (boost from 72.3%)
 // ============================================================
 
 func TestFormatContextAsMarkdownFull(t *testing.T) {
@@ -620,7 +620,7 @@ func TestFormatContextAsMarkdownFull(t *testing.T) {
 		TugboatURL:         "https://app.tugboatlogic.com/task/1",
 	}
 
-	ctx := &EvidenceGenerationContext{
+	ctx := &evidence.EvidenceGenerationContext{
 		Task: task,
 		RelatedControls: []domain.Control{
 			{ReferenceID: "CC-6.1", Name: "Logical Access", Description: "Controls logical access"},
@@ -635,7 +635,7 @@ func TestFormatContextAsMarkdownFull(t *testing.T) {
 		PreviousWindows: []string{"2025-Q3", "2025-Q2"},
 	}
 
-	result := formatContextAsMarkdown(ctx, task, "2025-Q4")
+	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
 
 	assert.Contains(t, result, "ET-0001")
 	assert.Contains(t, result, "Access Control Evidence")
@@ -660,11 +660,11 @@ func TestFormatContextAsMarkdownMinimal(t *testing.T) {
 		Name:        "Simple Task",
 	}
 
-	ctx := &EvidenceGenerationContext{
+	ctx := &evidence.EvidenceGenerationContext{
 		Task: task,
 	}
 
-	result := formatContextAsMarkdown(ctx, task, "2025-Q4")
+	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
 	assert.Contains(t, result, "ET-0002")
 	assert.Contains(t, result, "No automated tools identified")
 	assert.Contains(t, result, "Manually collect")
@@ -679,12 +679,12 @@ func TestFormatContextAsMarkdownControlIDsOnly(t *testing.T) {
 		Controls:    []string{"CC-6.1", "CC-7.2"},
 	}
 
-	ctx := &EvidenceGenerationContext{
+	ctx := &evidence.EvidenceGenerationContext{
 		Task: task,
 		// No RelatedControls, just task.Controls
 	}
 
-	result := formatContextAsMarkdown(ctx, task, "2025-Q4")
+	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
 	assert.Contains(t, result, "CC-6.1")
 	assert.Contains(t, result, "CC-7.2")
 }
@@ -816,21 +816,21 @@ func TestGetComprehensiveTemplates(t *testing.T) {
 
 	t.Run("infrastructure template", func(t *testing.T) {
 		t.Parallel()
-		template := getInfrastructureTemplate()
+		template := evidence.GetInfrastructureTemplate()
 		assert.Contains(t, template, "{{TASK_REF}}")
 		assert.Contains(t, template, "Infrastructure")
 	})
 
 	t.Run("personnel template", func(t *testing.T) {
 		t.Parallel()
-		template := getPersonnelTemplate()
+		template := evidence.GetPersonnelTemplate()
 		assert.Contains(t, template, "{{TASK_REF}}")
 		assert.Contains(t, template, "Personnel")
 	})
 
 	t.Run("process template", func(t *testing.T) {
 		t.Parallel()
-		template := getProcessTemplate()
+		template := evidence.GetProcessTemplate()
 		assert.Contains(t, template, "{{TASK_REF}}")
 		assert.Contains(t, template, "Process")
 	})
@@ -959,14 +959,14 @@ func TestDisplayEvaluationResult(t *testing.T) {
 
 	t.Run("pass result", func(t *testing.T) {
 		result := &models.EvaluationResult{
-			OverallStatus: models.EvaluationPass,
-			OverallScore:  90.0,
-			Completeness:  models.DimensionScore{Score: 95, MaxScore: 100, Weight: 0.3, Status: "pass"},
+			OverallStatus:     models.EvaluationPass,
+			OverallScore:      90.0,
+			Completeness:      models.DimensionScore{Score: 95, MaxScore: 100, Weight: 0.3, Status: "pass"},
 			RequirementsMatch: models.DimensionScore{Score: 85, MaxScore: 100, Weight: 0.3, Status: "pass"},
-			QualityScore:  models.DimensionScore{Score: 90, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			ControlAlignment: models.DimensionScore{Score: 88, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			FileCount:     3,
-			TotalBytes:    5120,
+			QualityScore:      models.DimensionScore{Score: 90, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			ControlAlignment:  models.DimensionScore{Score: 88, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			FileCount:         3,
+			TotalBytes:        5120,
 			Issues: []models.EvaluationIssue{
 				{
 					Severity:   models.IssueLow,
@@ -1000,12 +1000,12 @@ func TestDisplayEvaluationResult(t *testing.T) {
 
 	t.Run("no issues", func(t *testing.T) {
 		result := &models.EvaluationResult{
-			OverallStatus: models.EvaluationPass,
-			OverallScore:  100.0,
-			Completeness:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
+			OverallStatus:     models.EvaluationPass,
+			OverallScore:      100.0,
+			Completeness:      models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
 			RequirementsMatch: models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.3, Status: "pass"},
-			QualityScore:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
-			ControlAlignment: models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			QualityScore:      models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
+			ControlAlignment:  models.DimensionScore{Score: 100, MaxScore: 100, Weight: 0.2, Status: "pass"},
 		}
 
 		assert.NotPanics(t, func() {
@@ -1075,7 +1075,7 @@ func TestCreateControlMetadataView(t *testing.T) {
 
 	now := time.Now()
 	control := &domain.Control{
-	ID: "1",
+		ID:              "1",
 		Name:            "Access Control",
 		Category:        "Security",
 		Framework:       "SOC2",
@@ -1102,21 +1102,21 @@ func TestCreateControlDetailsSection(t *testing.T) {
 	t.Parallel()
 
 	control := &domain.Control{
-	ID: "1",
-		MasterControlID:         100,
-		MasterVersionNum:        2,
-		OrgID:                   999,
-		OrgScopeID:              10,
-		OpenIncidentCount:       3,
+		ID:                       "1",
+		MasterControlID:          100,
+		MasterVersionNum:         2,
+		OrgID:                    999,
+		OrgScopeID:               10,
+		OpenIncidentCount:        3,
 		RecommendedEvidenceCount: 5,
 	}
 
 	result := createControlDetailsSection(control)
 	assert.Contains(t, result, "Additional Details")
-	assert.Contains(t, result, "100")  // MasterControlID
-	assert.Contains(t, result, "999")  // OrgID
-	assert.Contains(t, result, "3")    // OpenIncidentCount
-	assert.Contains(t, result, "5")    // RecommendedEvidenceCount
+	assert.Contains(t, result, "100") // MasterControlID
+	assert.Contains(t, result, "999") // OrgID
+	assert.Contains(t, result, "3")   // OpenIncidentCount
+	assert.Contains(t, result, "5")   // RecommendedEvidenceCount
 }
 
 // ============================================================
@@ -1327,7 +1327,7 @@ func TestDisplaySubmissionRecommendation(t *testing.T) {
 }
 
 // ============================================================
-// evidence.go — generateClaudeInstructions
+// evidence.go — evidence.GenerateClaudeInstructions
 // ============================================================
 
 func TestGenerateClaudeInstructions(t *testing.T) {
@@ -1338,7 +1338,7 @@ func TestGenerateClaudeInstructions(t *testing.T) {
 		Name:        "Access Control Evidence",
 	}
 
-	instructions := generateClaudeInstructions(task, "2025-Q4")
+	instructions := evidence.GenerateClaudeInstructions(task, "2025-Q4")
 	assert.Contains(t, instructions, "ET-0001")
 	assert.Contains(t, instructions, "Access Control Evidence")
 	assert.NotEmpty(t, instructions)
@@ -1621,12 +1621,12 @@ func TestUpdateCommandStructure(t *testing.T) {
 }
 
 // ============================================================
-// evidence.go — getComplianceTemplate, getMonitoringTemplate, getDataTemplate
+// evidence.go — evidence.GetComplianceTemplate, evidence.GetMonitoringTemplate, evidence.GetDataTemplate
 // ============================================================
 
 func TestGetComplianceTemplate(t *testing.T) {
 	t.Parallel()
-	template := getComplianceTemplate()
+	template := evidence.GetComplianceTemplate()
 	assert.NotEmpty(t, template)
 	// Currently returns default template
 	assert.Contains(t, template, "{{TASK_REF}}")
@@ -1634,7 +1634,7 @@ func TestGetComplianceTemplate(t *testing.T) {
 
 func TestGetMonitoringTemplate(t *testing.T) {
 	t.Parallel()
-	template := getMonitoringTemplate()
+	template := evidence.GetMonitoringTemplate()
 	assert.NotEmpty(t, template)
 	// Currently returns default template
 	assert.Contains(t, template, "{{TASK_REF}}")
@@ -1642,7 +1642,7 @@ func TestGetMonitoringTemplate(t *testing.T) {
 
 func TestGetDataTemplate(t *testing.T) {
 	t.Parallel()
-	template := getDataTemplate()
+	template := evidence.GetDataTemplate()
 	assert.NotEmpty(t, template)
 	// Currently returns default template
 	assert.Contains(t, template, "{{TASK_REF}}")
@@ -1656,7 +1656,7 @@ func TestSaveAssemblyContext(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}
@@ -1698,7 +1698,7 @@ func TestSaveEvidenceContext(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	task := &domain.EvidenceTask{
-	ID: "327992",
+		ID:          "327992",
 		ReferenceID: "ET-0001",
 		Name:        "Access Control Evidence",
 	}
