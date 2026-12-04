@@ -5,7 +5,7 @@ category: "requirements"
 tags: ["product", "vision", "goals", "compliance", "grctool"]
 related: ["user-stories", "compliance-requirements", "security-requirements"]
 created: 2025-01-10
-updated: 2026-09-21
+updated: 2026-12-04
 helix_mapping: "Consolidated from 00-Overview/product-overview.md"
 ---
 
@@ -17,20 +17,22 @@ helix_mapping: "Consolidated from 00-Overview/product-overview.md"
 
 ## Current Product Boundary
 
-As of 2026-09-21, GRCTool's primary purpose is **ownership of the compliance
+As of 2026-12-04, GRCTool's primary purpose is **ownership of the compliance
 system of record**, not mirroring an external one. The provider framework,
-registry, and sync orchestrator are wired at runtime: `grctool provider status`
-reports the providers built from configuration, and Tugboat Logic,
-AccountableHQ, and Google Drive are all registered provider types. The local
-filesystem holds the authoritative record; external platforms hold copies.
+registry, and sync orchestrator are in the tree, and `grctool provider status`
+reports whatever the registry was given. AccountableHQ and Google Drive
+provider implementations exist, but `RegisterFactory` has no production caller
+and there is no `internal/providers/builtin` package, so config does not
+install those types. The local filesystem holds the authoritative record;
+external platforms hold copies.
 
 Requirements below are current-product requirements unless explicitly marked
 roadmap. Current product with named quality gaps:
 
 - Append-only native-ID allocation via reference ledgers (atomic persistence)
-- Audit-period lifecycle state machine (known gap: operator-facing wiring)
-- Evidence packages that answer an auditor request list (FEAT-013, specified,
-  not yet shipped)
+- Audit-period lifecycle state machine (FEAT-003). Operator commands bind it;
+  the state machine is not pending
+- Evidence packages that answer an auditor request list (FEAT-013, implemented)
 
 The items that remain roadmap are:
 
@@ -366,14 +368,12 @@ provider plugin architecture, and Tugboat as one read-only document provider
 | FEAT-010 | Evidence Submission & Lifecycle Management | P0 | Implemented |
 | FEAT-011 | Evidence Retrieval & Archive | P1 | Implemented (gaps recorded in spec) |
 | FEAT-012 | System-of-Record Operations | P0 | Implemented (gaps recorded in spec) |
+| FEAT-013 | Auditor Request Mapping and Evidence Packages | P0 | Implemented |
 
-### Specified, not yet shipped
-| Feature | Name | Priority | Status |
-|---------|------|----------|--------|
-| FEAT-013 | Auditor Request Mapping and Evidence Packages | P0 | Specified |
-
-FEAT-011 and FEAT-012 were backfilled on 2026-08-27 from AR-2026-08-27-repo flag
-F3, which found the commands live and functional but unspecified. Both specs
+FEAT-011 and FEAT-012 were backfilled from their feature specs
+(`FEAT-011-evidence-retrieval-and-archive.md` and
+`FEAT-012-system-of-record-operations.md`), which record commands that were
+live and functional but unspecified. Both specs
 record shipped behavior, with the gaps between shipped behavior and the intended
 feature carried as unchecked acceptance criteria rather than silently claimed as
 done. FEAT-011 is explicitly Tugboat-scoped as shipped: `grctool evidence
@@ -384,10 +384,10 @@ as an unimplemented user story, not as current product.
 ### Planned / In Progress
 | Feature | Name | Priority | Status | Notes |
 |---------|------|----------|--------|-------|
-| FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | In Progress | SyncProvider + REST client in `internal/providers/accountablehq/`, registered and activated by config (`type: accountablehq`); remaining scope is the non-policy entity coverage |
-| FEAT-002 | Google Drive Bidirectional Sync | P1 | In Progress | Bidirectional GDrive SyncProvider in `internal/providers/gdrive/` (Docs/Sheets/scope/conflict) with a live Drive/Docs/Sheets API client, registered and activated by config (`type: gdrive`); remaining scope is end-to-end validation against a real Workspace tenant |
-| FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | In Progress | Lifecycle + scheduler state persistence and real `schedule run` execution done; audit-period state machine pending |
-| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | ~32/33 acceptance criteria satisfied; runtime provider registration shipped (`internal/providers/builtin`), only append-only ID enforcement remains |
+| FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | In Progress | SyncProvider in `internal/providers/accountablehq/` lists and pushes policies, controls, and evidence tasks; remaining scope is live-tenant validation (hx-c9966d70), not missing entity methods |
+| FEAT-002 | Google Drive Bidirectional Sync | P1 | In Progress | Bidirectional SyncProvider in `internal/providers/gdrive/`; `grctool sync provider` runs the cycle; remaining scope is live-tenant validation (hx-c9966d70), not a missing factory in this feature |
+| FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | In Progress | Operator commands bind the audit-period machine (`grctool lifecycle`, `grctool schedule`); the state machine is not pending |
+| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. No `internal/providers/builtin` package; `RegisterFactory` has no production caller (`internal/providers/factory.go`) |
 
 ## References
 

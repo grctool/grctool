@@ -103,9 +103,8 @@ The judgment is forced by the code, not by preference:
    URLs and resolves them through the Tugboat API into markdown rather than
    scraping the SPA shell.
 
-Presenting this as provider-neutral would be an aspiration, and the alignment
-review that commissioned this spec (AR-2026-08-27-repo, F3) was explicit that
-these specs must describe what ships.
+Presenting this as provider-neutral would be an aspiration. This spec
+describes what ships.
 
 **However**, the provider-neutral abstraction this feature should eventually sit
 on already exists and is already in use elsewhere:
@@ -351,7 +350,7 @@ and it treats any attachment object as a file regardless of type).
 - **Parent PRD Section**: Bidirectional Integration Architecture — Inbound; Data Sovereignty
 - **Governing ADRs**: ADR-010 (system of record — the master index owns the evidence record), ADR-004 (local JSON/file storage layout), ADR-006 (ports and adapters — the boundary US-117 is missing), ADR-002 (Cobra CLI surface)
 - **Solution Design**: none — backfilled from shipped code, consistent with SD-004's provider model
-- **Source alignment review**: `docs/helix/06-iterate/alignment-reviews/AR-2026-08-27-repo.md` (F3), bead hx-cf6e30c6
+- **Source**: this feature spec, bead hx-cf6e30c6. Later status reconciliation is `docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`
 - **Implementation**: `cmd/evidence_download.go`, `internal/tugboat/submissions.go`, `internal/naming/evidence_paths.go`, `internal/registry/`, `internal/services/evidence_scanner.go` (consumer)
 
 ### Feature Dependencies

@@ -7,7 +7,7 @@ priority: "P1"
 tags: ["google-drive", "bidirectional-sync", "integration", "system-of-record"]
 related: ["adr-010", "adr-006", "data-design", "SD-002"]
 created: 2026-03-17
-updated: 2026-04-02
+updated: 2026-12-04
 ---
 
 # FEAT-002: Google Drive Bidirectional Sync
@@ -28,19 +28,16 @@ Compliance teams collaborate on policies and controls in Google Docs and Sheets.
 
 This creates a gap: policies and controls managed in GRCTool's master index cannot be published to Google Drive for collaborative review, and edits made by compliance team members in Google Docs are invisible to GRCTool. Organizations need their compliance artifacts accessible in the tools their teams already use, while maintaining GRCTool as the authoritative source.
 
-**Implementation status (2026-06-17):** A full bidirectional Google Drive
+**Implementation status (2026-12-04):** A bidirectional Google Drive
 `SyncProvider` is implemented in `internal/providers/gdrive/`. It publishes
 policies as Google Docs, exports control matrices and evidence tasks as Google
-Sheets, supports selective sync scope via include/exclude globs, performs
-conflict detection and resolution, and detects changes using Drive
-modified-time. The FEAT-004 provider framework it builds on (`DataProvider`,
-`SyncProvider`, `ProviderRegistry`, domain `ExternalIDs` and `SyncMetadata`) is
-in place, and the existing read-only `google_workspace.go` tool is unaffected
-and continues to work for evidence extraction. Remaining work: (a) the provider
-is NOT yet registered at runtime — no factory registration wires it into the
-CLI; (b) there is no `grctool drive sync` CLI command to drive a sync cycle;
-and (c) the auditor read-only folder is resolved but not created, shared, or
-refreshed.
+Sheets, supports selective sync scope, and detects conflicts. The read-only
+`google_workspace.go` tool is unchanged. `RefreshAuditorFolder` in `auditor.go`
+creates, shares, and refreshes the auditor folder, and `grctool sync provider`
+(`cmd/sync_provider.go`) runs the cycle. Remaining scope is the same
+live-tenant validation as FEAT-001, blocked by bead hx-c9966d70 because live
+Workspace credentials are not in this environment. That is not a missing
+factory in this feature.
 
 Without bidirectional sync, teams face:
 
@@ -145,7 +142,7 @@ Without bidirectional sync, teams face:
 | Google Workspace OAuth setup | Infrastructure | Existing | Service account auth pattern in `google_workspace.go`; needs expanded scopes for write access |
 | FEAT-004: Universal Document Provider Framework | Feature | In Progress | Provides the DataProvider/SyncProvider interfaces and registry this feature builds on |
 | ADR-006: Hexagonal architecture | Architecture | Accepted | Adapter interface pattern for sync integration |
-| FEAT-003: Task Scheduler | Feature | In Progress | Lifecycle state machines and scheduler package exist; persistence incomplete |
+| FEAT-003: Task Scheduler | Feature | In Progress | Operator commands bind the audit-period machine |
 
 ## Risks
 
