@@ -172,7 +172,7 @@ func TestDataServiceImpl_GetRelationships_EvidenceTask(t *testing.T) {
 
 	// Save a task with controls
 	task := &domain.EvidenceTask{
-	ID: "100",
+		ID:          "100",
 		ReferenceID: "ET-0001",
 		Name:        "GitHub Access Controls",
 		Framework:   "SOC2",
@@ -230,7 +230,7 @@ func TestDataServiceImpl_GetEvidenceRecords(t *testing.T) {
 	// Save some records
 	record := &domain.EvidenceRecord{
 		ID:          "rec-1",
-		TaskID: "42",
+		TaskID:      "42",
 		Title:       "Test Record",
 		Content:     "content",
 		Format:      "markdown",
@@ -669,7 +669,7 @@ func TestEvidenceEvaluator_EvaluateCompleteness_NoFiles(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:   "1",
 		Name: "Test Task",
 	}
 	window := &models.WindowState{FileCount: 0}
@@ -689,7 +689,7 @@ func TestEvidenceEvaluator_EvaluateCompleteness_WithFiles(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:          "1",
 		Name:        "Test Task",
 		Description: "A short description",
 	}
@@ -717,7 +717,7 @@ func TestEvidenceEvaluator_EvaluateCompleteness_WithGenerationMeta(t *testing.T)
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:   "1",
 		Name: "Test Task",
 	}
 	now := time.Now()
@@ -802,7 +802,7 @@ func TestEvidenceEvaluator_EvaluateRequirementsMatch(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:          "1",
 		Name:        "GitHub Repository Access Controls",
 		Description: "Show team permissions and repository access controls for GitHub",
 		Guidance:    "Collect access control configuration from GitHub",
@@ -827,7 +827,7 @@ func TestEvidenceEvaluator_EvaluateRequirementsMatch_NoKeywords(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:          "1",
 		Name:        "Simple task",
 		Description: "Very basic task with no special keywords",
 	}
@@ -850,7 +850,7 @@ func TestEvidenceEvaluator_EvaluateControlAlignment_NoControls(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:              "1",
 		Name:            "Test",
 		RelatedControls: nil,
 	}
@@ -868,7 +868,7 @@ func TestEvidenceEvaluator_EvaluateControlAlignment_WithControls(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:   "1",
 		Name: "Test",
 		RelatedControls: []domain.Control{
 			{Name: "Access Control Policies"},
@@ -895,7 +895,7 @@ func TestEvidenceEvaluator_GenerateRecommendations(t *testing.T) {
 	evaluator, _ := newTestEvaluator(t)
 
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:              "1",
 		Name:            "Test",
 		RelatedControls: []domain.Control{{Name: "C1"}, {Name: "C2"}},
 	}
@@ -1110,7 +1110,7 @@ func TestEvidenceEvaluator_GetTaskDetails(t *testing.T) {
 
 	// Save a task
 	task := &domain.EvidenceTask{
-	ID: "42",
+		ID:          "42",
 		ReferenceID: "ET-0042",
 		Name:        "Test Task",
 	}
@@ -1127,6 +1127,18 @@ func TestEvidenceEvaluator_GetTaskDetails(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid task reference format")
 	})
+
+	t.Run("local id is not the numeric suffix", func(t *testing.T) {
+		require.NoError(t, store.SaveEvidenceTask(&domain.EvidenceTask{
+			ID:          "local-99",
+			ReferenceID: "ET-0099",
+			Name:        "Local task",
+		}))
+		got, err := evaluator.getTaskDetails("ET-0099")
+		require.NoError(t, err)
+		assert.Equal(t, "Local task", got.Name)
+		assert.Equal(t, "local-99", got.ID)
+	})
 }
 
 func TestEvidenceEvaluator_EvaluateWindow(t *testing.T) {
@@ -1137,7 +1149,7 @@ func TestEvidenceEvaluator_EvaluateWindow(t *testing.T) {
 
 	// Save a task for the evaluator to find
 	task := &domain.EvidenceTask{
-	ID: "1",
+		ID:          "1",
 		ReferenceID: "ET-0001",
 		Name:        "GitHub Access Controls",
 		Description: "Collect GitHub access control evidence",
@@ -1148,8 +1160,8 @@ func TestEvidenceEvaluator_EvaluateWindow(t *testing.T) {
 	now := time.Now()
 	scanner := &stubEvidenceScanner{
 		scanWindowState: &models.WindowState{
-			Window:    "2025-Q1",
-			FileCount: 3,
+			Window:     "2025-Q1",
+			FileCount:  3,
 			TotalBytes: 10000,
 			NewestFile: &now,
 			Files: []models.FileState{
@@ -1260,6 +1272,20 @@ func TestEvidenceScanner_ScanWindow_Flat(t *testing.T) {
 	assert.Equal(t, 1, ws.FileCount)
 	assert.Equal(t, "2025-Q4", ws.Window)
 	assert.Greater(t, ws.TotalBytes, int64(0))
+}
+
+func TestEvidenceScanner_ScanWindow_LocalTaskDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	evidenceDir := filepath.Join(dir, "evidence")
+	windowDir := filepath.Join(evidenceDir, "Access_Reviews_ET-0005_local-99", "2025-Q4")
+	require.NoError(t, os.MkdirAll(windowDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(windowDir, "data.csv"), []byte("a,b\n"), 0644))
+
+	scanner := NewEvidenceScanner(evidenceDir, nil, newTestLogger(t))
+	ws, err := scanner.ScanWindow(context.Background(), "ET-0005", "2025-Q4")
+	require.NoError(t, err)
+	assert.Equal(t, 1, ws.FileCount)
 }
 
 func TestEvidenceScanner_ScanWindow_WithGenerationMetadata(t *testing.T) {
@@ -1494,7 +1520,7 @@ func TestEvidenceServiceSimple_GenerateEvidence_Markdown(t *testing.T) {
 	t.Parallel()
 	stub := newStubDataService()
 	stub.tasks["42"] = &domain.EvidenceTask{
-	ID: "42",
+		ID:          "42",
 		ReferenceID: "ET-0042",
 		Name:        "Test Task",
 		Description: "Task description",
@@ -1509,7 +1535,7 @@ func TestEvidenceServiceSimple_GenerateEvidence_Markdown(t *testing.T) {
 	require.NoError(t, err)
 
 	req := &EvidenceGenerationRequest{
-		TaskID: "42",
+		TaskID:      "42",
 		Title:       "Test Evidence",
 		Description: "Generated evidence",
 		Format:      "markdown",
@@ -1529,7 +1555,7 @@ func TestEvidenceServiceSimple_GenerateEvidence_CSV(t *testing.T) {
 	t.Parallel()
 	stub := newStubDataService()
 	stub.tasks["1"] = &domain.EvidenceTask{
-	ID: "1",
+		ID:   "1",
 		Name: "CSV Task",
 	}
 
@@ -1554,7 +1580,7 @@ func TestEvidenceServiceSimple_GenerateEvidence_JSON(t *testing.T) {
 	t.Parallel()
 	stub := newStubDataService()
 	stub.tasks["2"] = &domain.EvidenceTask{
-	ID: "2",
+		ID:        "2",
 		Name:      "JSON Task",
 		Framework: "SOC2",
 		Priority:  "medium",
@@ -1639,7 +1665,7 @@ func TestEvidenceServiceSimple_AnalyzeEvidenceTask(t *testing.T) {
 	t.Parallel()
 	stub := newStubDataService()
 	stub.tasks["10"] = &domain.EvidenceTask{
-	ID: "10",
+		ID:          "10",
 		Name:        "GitHub Access Controls",
 		Description: "Show GitHub repository access",
 		Framework:   "SOC2",
@@ -1648,7 +1674,7 @@ func TestEvidenceServiceSimple_AnalyzeEvidenceTask(t *testing.T) {
 		Policies:    []string{"P1"},
 	}
 	stub.controls["AC-01"] = &domain.Control{
-	ID: "1",
+		ID:          "1",
 		ReferenceID: "AC-01",
 		Name:        "Access Control",
 		FrameworkCodes: []domain.FrameworkCode{
@@ -1681,7 +1707,7 @@ func TestEvidenceServiceSimple_AnalyzeEvidenceTask_FallbackPolicies(t *testing.T
 	t.Parallel()
 	stub := newStubDataService()
 	stub.tasks["20"] = &domain.EvidenceTask{
-	ID: "20",
+		ID:        "20",
 		Name:      "Fallback Task",
 		Framework: "SOC2",
 		// No direct policy references
@@ -1838,7 +1864,7 @@ func TestEvidenceServiceSimple_SaveGeneratedEvidence(t *testing.T) {
 	require.NoError(t, err)
 
 	evidence := &models.GeneratedEvidence{
-		TaskID: "55",
+		TaskID:          "55",
 		GeneratedAt:     time.Now(),
 		GeneratedBy:     "test",
 		EvidenceFormat:  "markdown",
@@ -1882,7 +1908,7 @@ func TestEvidenceServiceSimple_SaveGeneratedEvidence_NoOutputDir(t *testing.T) {
 	require.NoError(t, err)
 
 	evidence := &models.GeneratedEvidence{
-		TaskID: "1",
+		TaskID:          "1",
 		GeneratedAt:     time.Now(),
 		EvidenceContent: "content",
 	}
@@ -1973,7 +1999,7 @@ func TestIsWindowDirectory_Extended(t *testing.T) {
 func TestEvidenceGenerationRequest_Fields(t *testing.T) {
 	t.Parallel()
 	req := EvidenceGenerationRequest{
-		TaskID: "42",
+		TaskID:      "42",
 		Title:       "Test",
 		Description: "Desc",
 		Format:      "csv",
@@ -2299,7 +2325,7 @@ func TestEvidenceEvaluator_EvaluateSubfolder(t *testing.T) {
 
 	// Save a task
 	task := &domain.EvidenceTask{
-	ID: "50",
+		ID:          "50",
 		ReferenceID: "ET-0050",
 		Name:        "Subfolder Task",
 		Description: "Test subfolder evaluation",

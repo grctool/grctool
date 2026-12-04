@@ -34,9 +34,10 @@ type UpdateRow struct {
 }
 
 // Collector runs the tools mapped to a task and writes their output into the
-// window directory. It returns a source-attributed summary.
+// window directory. It returns a source-attributed summary and the tool
+// parameters and source metadata to store on the package record.
 type Collector interface {
-	Collect(ctx context.Context, taskRef, window string, tools []string) (summary string, err error)
+	Collect(ctx context.Context, taskRef, window string, tools []string) (summary string, runs []ToolRun, err error)
 }
 
 // Evaluator scores evidence already in a window. It does not rewrite files.
@@ -86,7 +87,7 @@ func RunUpdate(ctx context.Context, req UpdateRequest) ([]UpdateRow, int, error)
 		}
 	}
 	if req.DryRun {
-		return rows, 0, nil
+		return rows, code, nil
 	}
 	if err := SaveCollections(req.DataDir, cols); err != nil {
 		return rows, 2, err
@@ -178,7 +179,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			row.Error = "no collector configured"
 			return row, nil
 		}
-		summary, err := req.Collect.Collect(ctx, task.Reference, window, row.Tools)
+		summary, runs, err := req.Collect.Collect(ctx, task.Reference, window, row.Tools)
 		if err != nil {
 			row.Action = ActionFailed
 			row.Error = err.Error()
@@ -189,6 +190,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			Window:      window,
 			CollectedAt: req.Now.UTC(),
 			Tools:       append([]string(nil), row.Tools...),
+			ToolRuns:    runs,
 			Summary:     summary,
 		})
 		hasEvidence = true
@@ -224,7 +226,23 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 }
 
 func windowHasFiles(dataDir, taskRef, window string) (bool, error) {
-	dir := filepath.Join(dataDir, "evidence", taskRef, window)
+	dirs, err := matchingEvidenceDirs(dataDir, taskRef)
+	if err != nil {
+		return false, err
+	}
+	for _, dir := range dirs {
+		found, err := dirHasEvidence(filepath.Join(dir, window))
+		if err != nil {
+			return false, err
+		}
+		if found {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func dirHasEvidence(dir string) (bool, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -241,8 +259,7 @@ func windowHasFiles(dataDir, taskRef, window string) (bool, error) {
 			return err
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if path != dir && skippedEvidenceDir(name) {
+			if path != dir && skippedEvidenceDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

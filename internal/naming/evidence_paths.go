@@ -110,15 +110,23 @@ func SanitizeTaskName(name string) string {
 // MatchesTaskRef checks if a directory name contains the given task reference.
 // This is useful for finding directories when you only have the reference ID.
 // Returns true if:
-// - The directory name exactly matches the task reference (e.g., "ET-0001")
-// - The directory name contains the task reference in the expected position (e.g., "TaskName_ET-0001_328031")
+//   - The directory name exactly matches the task reference (e.g., "ET-0001")
+//   - The directory name contains the task reference in the generation position
+//     (e.g., "TaskName_ET-0001_328031" or "TaskName_ET-0001_local-99")
 func MatchesTaskRef(dirName, taskRef string) bool {
+	if taskRef == "" {
+		return false
+	}
 	if dirName == taskRef {
 		return true
 	}
 	// Try parsing to see if the reference matches
 	_, ref, _ := ParseEvidenceTaskDirName(dirName)
-	return ref == taskRef
+	if ref == taskRef {
+		return true
+	}
+	// Generation directories are {name}_{ref}_{id}. The id is not always numeric.
+	return strings.Contains(dirName, "_"+taskRef+"_")
 }
 
 // ExtractTaskRef extracts the task reference ID from a directory name.

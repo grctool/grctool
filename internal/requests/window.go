@@ -6,6 +6,7 @@ package requests
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,6 +40,43 @@ func WindowFor(interval string, now time.Time) (string, error) {
 		return "", fmt.Errorf("weekly collection has no window label")
 	default:
 		return "", fmt.Errorf("unrecognized collection interval %q", interval)
+	}
+}
+
+// WindowStart is the beginning of a shipped collection-window label.
+// Labels that are not shipped windows return false.
+func WindowStart(label string) (time.Time, bool) {
+	switch {
+	case windowQuarter.MatchString(label):
+		var year, quarter int
+		if _, err := fmt.Sscanf(label, "%d-Q%d", &year, &quarter); err != nil {
+			return time.Time{}, false
+		}
+		return time.Date(year, time.Month((quarter-1)*3+1), 1, 0, 0, 0, 0, time.UTC), true
+	case windowHalf.MatchString(label):
+		var year, half int
+		if _, err := fmt.Sscanf(label, "%d-H%d", &year, &half); err != nil {
+			return time.Time{}, false
+		}
+		month := time.January
+		if half == 2 {
+			month = time.July
+		}
+		return time.Date(year, month, 1, 0, 0, 0, 0, time.UTC), true
+	case windowMonth.MatchString(label):
+		t, err := time.Parse("2006-01", label)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return t.UTC(), true
+	case windowYear.MatchString(label):
+		year, err := strconv.Atoi(label)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC), true
+	default:
+		return time.Time{}, false
 	}
 }
 

@@ -280,6 +280,18 @@ func TestMatchesTaskRef(t *testing.T) {
 			taskRef: "ET-0001",
 			want:    false,
 		},
+		{
+			name:    "local task id",
+			dirName: "Access_Reviews_ET-0001_local-99",
+			taskRef: "ET-0001",
+			want:    true,
+		},
+		{
+			name:    "empty reference",
+			dirName: "Access_Reviews_ET-0001_328031",
+			taskRef: "",
+			want:    false,
+		},
 	}
 
 	for _, tt := range tests {

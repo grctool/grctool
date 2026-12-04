@@ -38,7 +38,7 @@ It takes no --framework flag.`,
 func runEvidencePackage(cmd *cobra.Command, _ []string) error {
 	cfg, _, cat, tasks, err := loadRequestContext()
 	if err != nil {
-		return err
+		return exitCoded(cmd, 2, err)
 	}
 	period, err := resolvePeriod(cmd, cfg)
 	if err != nil {

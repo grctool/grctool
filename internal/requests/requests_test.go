@@ -6,6 +6,7 @@ package requests
 import (
 	"archive/zip"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,6 +76,12 @@ func TestWindowFor(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, ValidWindow("2026-Q3"))
 	assert.False(t, ValidWindow("Q3-2026"))
+	start, ok := WindowStart("2026-Q3")
+	require.True(t, ok)
+	assert.Equal(t, time.July, start.Month())
+	start, ok = WindowStart("2026-H2")
+	require.True(t, ok)
+	assert.Equal(t, time.July, start.Month())
 }
 
 func TestChoosePeriodRequiresFlagWhenAmbiguous(t *testing.T) {
@@ -313,13 +320,230 @@ func TestBuildPackage_FromCSVKeepsColumns(t *testing.T) {
 	assert.Contains(t, string(body), "access reviews,ada,")
 }
 
+func TestCatalogPersistsInAuditorRequestsFile(t *testing.T) {
+	dir := t.TempDir()
+	cat := Catalog{Next: 1}
+	req, err := cat.Add("Q1-2026", "access reviews", "note")
+	require.NoError(t, err)
+	require.NoError(t, SaveCatalog(dir, cat))
+	body, err := os.ReadFile(filepath.Join(dir, "docs", "auditor_requests.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"AR-0001"`)
+	loaded, err := LoadCatalog(dir)
+	require.NoError(t, err)
+	assert.Equal(t, 2, loaded.Next)
+	assert.Equal(t, req.ID, loaded.Requests[0].ID)
+	assert.Empty(t, loaded.Requests[0].TaskRefs)
+}
+
+func TestRunUpdate_ExistingGenerationDirIsNotRecaptured(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, _ := cat.Add("Q1-2026", "one", "")
+	_, _ = cat.Map(req.ID, "ET-0001")
+	base := filepath.Join(dir, "evidence", "Access_Reviews_ET-0001_328031", "2026-Q1")
+	require.NoError(t, os.MkdirAll(base, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "raw.txt"), []byte("already"), 0o644))
+	collected := false
+	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir:  dir,
+		Now:      time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Period:   "Q1-2026",
+		Catalog:  cat,
+		Tasks:    []Task{{Reference: "ET-0001", Name: "Access Reviews", Interval: "quarterly"}},
+		Mappings: map[string][]string{"ET-0001": {"github-permissions"}},
+		Collect: collectorFunc(func(string) error {
+			collected = true
+			return nil
+		}),
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 70, true, nil }),
+	})
+	require.NoError(t, err)
+	assert.False(t, collected)
+	require.Len(t, rows, 1)
+	assert.Equal(t, ActionEvaluated, rows[0].Action)
+}
+
+func TestRunUpdate_LaterWindowAppends(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, _ := cat.Add("Annual-2026", "one", "")
+	_, _ = cat.Map(req.ID, "ET-0001")
+	collect := &scriptedCollector{summaries: []string{"first summary", "second summary"}}
+	run := func(now time.Time) {
+		_, _, err := RunUpdate(context.Background(), UpdateRequest{
+			DataDir:  dir,
+			Now:      now,
+			Period:   "Annual-2026",
+			Catalog:  cat,
+			Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+			Mappings: map[string][]string{"ET-0001": {"github-permissions"}},
+			Collect:  collect,
+			Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+		})
+		require.NoError(t, err)
+	}
+	run(time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC))
+	run(time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC))
+	cols, err := LoadCollections(dir)
+	require.NoError(t, err)
+	ordered := cols.ForTasks([]string{"ET-0001"})
+	require.Len(t, ordered, 2)
+	assert.Equal(t, "2026-Q1", ordered[0].Window)
+	assert.Equal(t, "first summary", ordered[0].Summary)
+	assert.Equal(t, "2026-Q2", ordered[1].Window)
+	assert.Equal(t, "second summary", ordered[1].Summary)
+	require.Len(t, ordered[0].ToolRuns, 1)
+	assert.Equal(t, "ET-0001", ordered[0].ToolRuns[0].Params["task-ref"])
+	assert.Equal(t, "github", ordered[0].ToolRuns[0].Source["type"])
+}
+
+func TestRunUpdate_CaptureFailureWritesNoRecord(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, _ := cat.Add("Q1-2026", "one", "")
+	_, _ = cat.Map(req.ID, "ET-0001")
+	rows, code, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir:  dir,
+		Now:      time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Period:   "Q1-2026",
+		Catalog:  cat,
+		Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+		Mappings: map[string][]string{"ET-0001": {"github-permissions"}},
+		Collect:  &scriptedCollector{err: fmt.Errorf("tool down")},
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 1, true, nil }),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, ActionFailed, rows[0].Action)
+	cols, err := LoadCollections(dir)
+	require.NoError(t, err)
+	assert.Empty(t, cols.Records)
+}
+
+func TestRunUpdate_DryRunBlockedDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, _ := cat.Add("Q1-2026", "one", "")
+	_, _ = cat.Map(req.ID, "ET-0001")
+	rows, code, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir:  dir,
+		Now:      time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Period:   "Q1-2026",
+		Catalog:  cat,
+		Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+		DryRun:   true,
+		Collect:  collectorFunc(func(string) error { return fmt.Errorf("should not collect") }),
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 1, true, nil }),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, ActionBlocked, rows[0].Action)
+	_, err = os.Stat(filepath.Join(dir, "docs", "evidence_collections.json"))
+	assert.True(t, os.IsNotExist(err))
+}
+
+func TestBuildPackage_CopiesGenerationDirectory(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, _ := cat.Add("Q1-2026", "access reviews", "")
+	_, _ = cat.Map(req.ID, "ET-0047")
+	base := filepath.Join(dir, "evidence", "Access_Reviews_ET-0047_328031", "2026-Q1")
+	require.NoError(t, os.MkdirAll(filepath.Join(base, ".submitted"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(base, "raw.txt"), []byte("kept"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(base, ".submitted", "hidden.txt"), []byte("no"), 0o644))
+	zipPath := filepath.Join(dir, "pkg.zip")
+	rows, err := BuildPackage(PackageInput{
+		DataDir:   dir,
+		Period:    "Q1-2026",
+		Now:       time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Catalog:   cat,
+		Tasks:     []Task{{Reference: "ET-0047", Name: "Access Reviews", Interval: "quarterly"}},
+		OutputZip: zipPath,
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Contains(t, stringsOf(rows[0].RawFiles), "raw.txt")
+	assert.NotContains(t, stringsOf(rows[0].RawFiles), ".submitted")
+	r, err := zip.OpenReader(zipPath)
+	require.NoError(t, err)
+	defer r.Close()
+	names := map[string]bool{}
+	for _, f := range r.File {
+		names[f.Name] = true
+	}
+	assert.True(t, names[rows[0].Folder+"/raw/ET-0047/2026-Q1/raw.txt"])
+	assert.False(t, names[rows[0].Folder+"/raw/ET-0047/2026-Q1/.submitted/hidden.txt"])
+}
+
+func TestBuildPackage_UnmatchedRowUsesRowNumber(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	_, _ = cat.Add("Q2-2026", "access reviews", "")
+	csvPath := filepath.Join(dir, "requests.csv")
+	require.NoError(t, os.WriteFile(csvPath, []byte("ask\naccess reviews\n"), 0o644))
+	rows, err := BuildPackage(PackageInput{
+		DataDir:   dir,
+		Period:    "Q1-2026",
+		Now:       time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Catalog:   cat,
+		FromCSV:   csvPath,
+		OutputZip: filepath.Join(dir, "pkg.zip"),
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "1_access_reviews", rows[0].Folder)
+	assert.Equal(t, "not matched", rows[0].Summary)
+}
+
+func TestCollections_ForTasksPeriodOrder(t *testing.T) {
+	cols := Collections{Records: []Collection{
+		{TaskRef: "ET-0002", Window: "2026-Q3", Summary: "later"},
+		{TaskRef: "ET-0001", Window: "2026-Q1", Summary: ""},
+		{TaskRef: "ET-0002", Window: "2026-Q1", Summary: "first", Tools: []string{"github-permissions"}},
+	}}
+	got := cols.ForTasks([]string{"ET-0001", "ET-0002"})
+	require.Len(t, got, 3)
+	assert.Equal(t, []string{"ET-0001", "ET-0002", "ET-0002"}, []string{got[0].TaskRef, got[1].TaskRef, got[2].TaskRef})
+	assert.Equal(t, []string{"2026-Q1", "2026-Q1", "2026-Q3"}, []string{got[0].Window, got[1].Window, got[2].Window})
+	assert.Empty(t, cols.ForTasks(nil))
+}
+
+type scriptedCollector struct {
+	summaries []string
+	err       error
+	n         int
+}
+
+func (s *scriptedCollector) Collect(_ context.Context, taskRef, _ string, _ []string) (string, []ToolRun, error) {
+	if s.err != nil {
+		return "", nil, s.err
+	}
+	summary := "collected " + taskRef
+	if s.n < len(s.summaries) {
+		summary = s.summaries[s.n]
+	}
+	s.n++
+	return summary, []ToolRun{{
+		Name:   "github-permissions",
+		Params: map[string]string{"task-ref": taskRef},
+		Source: map[string]string{"type": "github", "resource": "org/repo"},
+	}}, nil
+}
+
 type collectorFunc func(taskRef string) error
 
-func (f collectorFunc) Collect(_ context.Context, taskRef, _ string, _ []string) (string, error) {
+func (f collectorFunc) Collect(_ context.Context, taskRef, _ string, _ []string) (string, []ToolRun, error) {
 	if err := f(taskRef); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return "collected " + taskRef, nil
+	return "collected " + taskRef, nil, nil
 }
 
 type evaluatorFunc func(taskRef string) (float64, bool, error)

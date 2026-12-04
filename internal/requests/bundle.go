@@ -191,28 +191,40 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 }
 
 func rawFiles(dataDir, taskRef, window string) []string {
-	dir := filepath.Join(dataDir, "evidence", taskRef, window)
-	var files []string
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if path != dir && skippedEvidenceDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if skippedEvidenceDir(d.Name()) {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return nil
-		}
-		files = append(files, filepath.ToSlash(rel))
+	dirs, err := matchingEvidenceDirs(dataDir, taskRef)
+	if err != nil {
 		return nil
-	})
+	}
+	seen := map[string]bool{}
+	var files []string
+	for _, dir := range dirs {
+		root := filepath.Join(dir, window)
+		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				if path != root && skippedEvidenceDir(d.Name()) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if skippedEvidenceDir(d.Name()) {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			if seen[rel] {
+				return nil
+			}
+			seen[rel] = true
+			files = append(files, rel)
+			return nil
+		})
+	}
 	return files
 }
 
@@ -251,8 +263,8 @@ func rowsFromCSV(in PackageInput, cols Collections) ([]PackageRow, []string, err
 	}
 	var rows []PackageRow
 	for n, rec := range records[1:] {
-		req, ok := matchRequest(in.Catalog, header, rec, matchIdx)
-		id := fmt.Sprintf("row-%d", n+1)
+		req, ok := matchRequest(in.Catalog, in.Period, header, rec, matchIdx)
+		id := fmt.Sprintf("%d", n+1)
 		statement := ""
 		var refs []string
 		if ok {
@@ -267,10 +279,11 @@ func rowsFromCSV(in PackageInput, cols Collections) ([]PackageRow, []string, err
 	return rows, append(header, "included_summary"), nil
 }
 
-func matchRequest(cat Catalog, header, rec []string, matchIdx int) (Request, bool) {
+func matchRequest(cat Catalog, period string, header, rec []string, matchIdx int) (Request, bool) {
+	candidates := cat.InPeriod(period)
 	if matchIdx >= 0 && matchIdx < len(rec) {
 		value := strings.TrimSpace(rec[matchIdx])
-		for _, req := range cat.Requests {
+		for _, req := range candidates {
 			if req.ID == value || req.Statement == value {
 				return req, true
 			}
@@ -279,7 +292,7 @@ func matchRequest(cat Catalog, header, rec []string, matchIdx int) (Request, boo
 	}
 	for _, cell := range rec {
 		cell = strings.TrimSpace(cell)
-		for _, req := range cat.Requests {
+		for _, req := range candidates {
 			if cell == req.Statement {
 				return req, true
 			}
@@ -338,7 +351,7 @@ func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
 			if len(parts) != 3 {
 				continue
 			}
-			src := filepath.Join(in.DataDir, "evidence", parts[0], parts[1], filepath.FromSlash(parts[2]))
+			src := resolveRawSource(in.DataDir, parts[0], parts[1], parts[2])
 			dst := row.Folder + "/raw/" + rel
 			if err := addFile(zw, dst, src); err != nil {
 				return err

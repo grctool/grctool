@@ -42,9 +42,9 @@ This command does not submit evidence and it does not call a model.`,
 }
 
 func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, tasks, err := loadRequestContext()
+	cfg, store, cat, tasks, err := loadRequestContext()
 	if err != nil {
-		return err
+		return exitCoded(cmd, 2, err)
 	}
 	period, err := resolvePeriod(cmd, cfg)
 	if err != nil {
@@ -65,7 +65,7 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 		Catalog:  cat,
 		Tasks:    tasks,
 		Mappings: toolMappings(cfg),
-		Collect:  toolCollector{dataDir: cfg.Storage.DataDir},
+		Collect:  toolCollector{dataDir: cfg.Storage.DataDir, store: store},
 		Evaluate: windowEvaluator{cfg: cfg},
 	})
 	if err != nil {
@@ -91,39 +91,85 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-type toolCollector struct{ dataDir string }
+type toolCollector struct {
+	dataDir string
+	store   *storage.Storage
+}
 
-func (c toolCollector) Collect(ctx context.Context, taskRef, window string, names []string) (string, error) {
-	dir := filepath.Join(c.dataDir, "evidence", taskRef, window)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+func (c toolCollector) Collect(ctx context.Context, taskRef, window string, names []string) (string, []requests.ToolRun, error) {
+	var runs []requests.ToolRun
+	type pending struct {
+		name string
+		body string
 	}
+	var files []pending
 	var parts []string
 	for _, name := range names {
-		body, source, err := tools.ExecuteTool(ctx, name, map[string]interface{}{"task-ref": taskRef})
+		params := map[string]interface{}{"task-ref": taskRef}
+		body, source, err := tools.ExecuteTool(ctx, name, params)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", name, err)
+			return "", nil, fmt.Errorf("%s: %w", name, err)
 		}
+		run := requests.ToolRun{Name: name, Params: map[string]string{"task-ref": taskRef}}
+		attr := name
+		if source != nil {
+			src := map[string]string{}
+			if source.Type != "" {
+				src["type"] = source.Type
+				attr = name + " (" + source.Type + ")"
+			}
+			if source.Resource != "" {
+				src["resource"] = source.Resource
+				if attr == name {
+					attr = name + " (" + source.Resource + ")"
+				} else {
+					attr += " " + source.Resource
+				}
+			}
+			if len(src) > 0 {
+				run.Source = src
+			}
+		}
+		runs = append(runs, run)
+		line := strings.TrimSpace(body)
+		if len(line) > 240 {
+			line = line[:240]
+		}
+		parts = append(parts, attr+": "+line)
+		files = append(files, pending{name: name, body: body})
+	}
+	taskName, taskID := "", ""
+	if c.store != nil {
+		if task, err := c.store.GetEvidenceTask(taskRef); err == nil && task != nil {
+			taskName, taskID = task.Name, task.ID
+		}
+	}
+	dir, err := requests.CaptureDir(c.dataDir, taskRef, taskName, taskID)
+	if err != nil {
+		return "", nil, err
+	}
+	windowDir := filepath.Join(dir, window)
+	if err := os.MkdirAll(windowDir, 0o755); err != nil {
+		return "", nil, err
+	}
+	var written []string
+	for _, file := range files {
 		safe := strings.Map(func(r rune) rune {
 			if r == '/' || r == ' ' {
 				return '-'
 			}
 			return r
-		}, name)
-		if err := os.WriteFile(filepath.Join(dir, safe+".txt"), []byte(body), 0o644); err != nil {
-			return "", err
+		}, file.name)
+		path := filepath.Join(windowDir, safe+".txt")
+		if err := os.WriteFile(path, []byte(file.body), 0o644); err != nil {
+			for _, path := range written {
+				_ = os.Remove(path)
+			}
+			return "", nil, err
 		}
-		line := strings.TrimSpace(body)
-		if len(line) > 240 {
-			line = line[:240]
-		}
-		attr := name
-		if source != nil && source.Type != "" {
-			attr = name + " (" + source.Type + ")"
-		}
-		parts = append(parts, attr+": "+line)
+		written = append(written, path)
 	}
-	return strings.Join(parts, "\n\n"), nil
+	return strings.Join(parts, "\n\n"), runs, nil
 }
 
 type windowEvaluator struct{ cfg *config.Config }

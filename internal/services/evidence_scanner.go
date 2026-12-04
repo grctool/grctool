@@ -232,28 +232,48 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 	return taskState, nil
 }
 
-// ScanWindow scans a specific window within a task
+// ScanWindow scans a specific window within a task.
+// Evidence generation names the task directory {name}_{ref}_{id}, which may
+// differ from a bare reference directory. The window is taken from whichever
+// matching directory actually contains it.
 func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, window string) (*models.WindowState, error) {
 	s.logger.Debug("Scanning window",
 		logger.Field{Key: "task_ref", Value: taskRef},
 		logger.Field{Key: "window", Value: window})
 
-	// Find task directory
-	taskDir, err := s.findTaskDirectory(taskRef)
+	dirs, err := s.taskDirectories(taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find task directory: %w", err)
 	}
-
-	if taskDir == "" {
+	if len(dirs) == 0 {
 		return nil, fmt.Errorf("task directory not found for %s", taskRef)
 	}
-
-	windowDir := filepath.Join(taskDir, window)
-	if _, err := os.Stat(windowDir); os.IsNotExist(err) {
-		return nil, fmt.Errorf("window directory not found: %s", window)
+	for _, taskDir := range dirs {
+		windowDir := filepath.Join(taskDir, window)
+		info, statErr := os.Stat(windowDir)
+		if statErr != nil || !info.IsDir() {
+			continue
+		}
+		return s.scanWindowDirectory(ctx, taskRef, window, windowDir)
 	}
+	return nil, fmt.Errorf("window directory not found: %s", window)
+}
 
-	return s.scanWindowDirectory(ctx, taskRef, window, windowDir)
+func (s *evidenceScannerImpl) taskDirectories(taskRef string) ([]string, error) {
+	entries, err := os.ReadDir(s.evidenceDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var dirs []string
+	for _, entry := range entries {
+		if entry.IsDir() && naming.MatchesTaskRef(entry.Name(), taskRef) {
+			dirs = append(dirs, filepath.Join(s.evidenceDir, entry.Name()))
+		}
+	}
+	return dirs, nil
 }
 
 // scanWindowDirectory scans a single window directory and builds WindowState
