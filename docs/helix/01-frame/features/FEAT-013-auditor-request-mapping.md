@@ -4,7 +4,7 @@ phase: "01-frame"
 category: "features"
 tags: ["evidence", "audit", "evidence-tasks", "schedule", "system-of-record"]
 related: ["FEAT-003", "FEAT-005", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-010", "FEAT-012", "prd"]
-status: "Specified"
+status: "Implemented"
 priority: "P0"
 created: 2026-09-21
 updated: 2026-09-21
@@ -16,9 +16,9 @@ updated: 2026-09-21
 
 | Field | Value |
 |-------|-------|
-| Status | Specified — not yet shipped |
+| Status | Implemented |
 | Priority | P0 |
-| Implementation | `cmd/request.go`, `cmd/evidence_update.go`, `cmd/evidence_package.go`, `internal/requests` |
+| Implementation | `cmd/request.go`, `cmd/request_support.go`, `cmd/evidence_update.go`, `cmd/evidence_package.go`, `cmd/evidence_collections.go`, `internal/requests` |
 
 ---
 

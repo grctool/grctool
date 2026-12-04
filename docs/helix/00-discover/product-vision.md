@@ -36,7 +36,7 @@ Current product, with named quality gaps rather than roadmap status:
 - **Audit-period lifecycle state machine** (FEAT-003). The remaining gap is
   operator-facing wiring of that machine through the lifecycle/schedule
   surfaces.
-- **Evidence packages for an audit** (FEAT-013, specified, not yet shipped).
+- **Evidence packages for an audit** (FEAT-013, implemented).
   An evidence package answers an auditor's request list. The operator
   maintains that list, the mappings onto evidence tasks, and local additions
   to the task set with `grctool request`. Tasks prepopulated by a provider
@@ -126,7 +126,7 @@ GRCTool is the canonical registry for all compliance artifacts:
   collection time against each task's schedule. Mapping and local task
   additions are `grctool request`. Filling and evaluating the current window
   is `grctool evidence update`. The response to the list is `grctool evidence
-  package` *(specified in FEAT-013; not yet shipped)*
+  package` *(implemented in FEAT-013)*
 
 ### Phase 3: Compliance Platform (Future — v3.x)
 GRCTool evolves into a full compliance orchestration platform:

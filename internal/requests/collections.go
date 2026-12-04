@@ -8,8 +8,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
+
+// ToolRun is one tool execution stored on a collection record.
+type ToolRun struct {
+	Name   string            `json:"name"`
+	Params map[string]string `json:"params,omitempty"`
+	Source map[string]string `json:"source,omitempty"`
+}
 
 // Collection is one captured window for one evidence task. Later windows are
 // appended. A second record for the same task and window is not written.
@@ -18,6 +26,7 @@ type Collection struct {
 	Window      string    `json:"window"`
 	CollectedAt time.Time `json:"collected_at"`
 	Tools       []string  `json:"tools,omitempty"`
+	ToolRuns    []ToolRun `json:"tool_runs,omitempty"`
 	Summary     string    `json:"summary,omitempty"`
 	Score       float64   `json:"score,omitempty"`
 	Pass        bool      `json:"pass,omitempty"`
@@ -79,6 +88,42 @@ func (c Collections) Find(taskRef, window string) (Collection, bool) {
 		}
 	}
 	return Collection{}, false
+}
+
+// ForTasks returns the records for those tasks in collection-period order.
+// An empty task list returns no records.
+func (c Collections) ForTasks(taskRefs []string) []Collection {
+	if len(taskRefs) == 0 {
+		return nil
+	}
+	allow := map[string]bool{}
+	for _, ref := range taskRefs {
+		allow[ref] = true
+	}
+	var out []Collection
+	for _, rec := range c.Records {
+		if allow[rec.TaskRef] {
+			out = append(out, rec)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ti, okI := WindowStart(out[i].Window)
+		tj, okJ := WindowStart(out[j].Window)
+		if okI && okJ && !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		if okI != okJ {
+			return okI
+		}
+		if out[i].Window != out[j].Window {
+			return out[i].Window < out[j].Window
+		}
+		if out[i].TaskRef != out[j].TaskRef {
+			return out[i].TaskRef < out[j].TaskRef
+		}
+		return out[i].CollectedAt.Before(out[j].CollectedAt)
+	})
+	return out
 }
 
 // Put inserts or replaces the record for its task and window.

@@ -115,11 +115,11 @@ func init() {
 }
 
 func runRequestList(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, _, err := loadRequestContext()
+	_, _, cat, _, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
-	period, err := resolvePeriod(cmd, cfg)
+	period, err := explicitPeriod(cmd)
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
@@ -224,11 +224,11 @@ func mutateMapping(cmd *cobra.Command, args []string, link bool) error {
 }
 
 func runRequestCoverage(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, tasks, err := loadRequestContext()
+	_, _, cat, tasks, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
-	period, err := resolvePeriod(cmd, cfg)
+	period, err := explicitPeriod(cmd)
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
@@ -251,11 +251,11 @@ func runRequestCoverage(cmd *cobra.Command, _ []string) error {
 }
 
 func runRequestSuggest(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, tasks, err := loadRequestContext()
+	_, _, cat, tasks, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
-	period, err := resolvePeriod(cmd, cfg)
+	period, err := explicitPeriod(cmd)
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}

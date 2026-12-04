@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -73,6 +74,20 @@ func resolvePeriod(cmd *cobra.Command, cfg *config.Config) (string, error) {
 		return "", err
 	}
 	return requests.ChoosePeriod(periods, time.Now().UTC(), flag)
+}
+
+// explicitPeriod is the --period flag. request list, coverage, and suggest
+// require it; they do not default to the audit period that contains today.
+func explicitPeriod(cmd *cobra.Command) (string, error) {
+	if cmd.Flags().Lookup("period") == nil || !cmd.Flags().Changed("period") {
+		return "", fmt.Errorf("--period is required")
+	}
+	flag, _ := cmd.Flags().GetString("period")
+	flag = strings.TrimSpace(flag)
+	if flag == "" {
+		return "", fmt.Errorf("--period is required")
+	}
+	return flag, nil
 }
 
 func toolMappings(cfg *config.Config) map[string][]string {

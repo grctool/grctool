@@ -17,6 +17,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -427,12 +428,19 @@ func (s *EvidenceEvaluatorService) evaluateControlAlignment(task *domain.Evidenc
 // Helper methods
 
 func (s *EvidenceEvaluatorService) getTaskDetails(taskRef string) (*domain.EvidenceTask, error) {
-	// Extract task ID from reference (ET-0001 -> 1)
 	var taskID int
 	if _, err := fmt.Sscanf(taskRef, "ET-%d", &taskID); err != nil {
 		return nil, fmt.Errorf("invalid task reference format: %s", taskRef)
 	}
-
+	task, err := s.storage.GetEvidenceTask(taskRef)
+	if err == nil {
+		return task, nil
+	}
+	var missing *storage.TaskNotFoundError
+	if !errors.As(err, &missing) {
+		return nil, err
+	}
+	// Older files used the numeric portion of ET-NNNN as the storage id.
 	return s.storage.GetEvidenceTask(fmt.Sprintf("%d", taskID))
 }
 
