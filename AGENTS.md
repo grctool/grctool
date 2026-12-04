@@ -4,8 +4,8 @@ This document consolidates our coding, testing, security, and operational best p
 
 Scope
 - Language: Go 1.24+
-- App: grctool — a Go CLI integrating with Tugboat Logic for compliance automation and evidence generation
-- Domains: API clients, local JSON storage, CLI commands (Cobra), AI assistance (Claude), Terraform parsing
+- App: grctool — the local system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are providers. An audit is answered by `grctool request`, `grctool evidence update`, and `grctool evidence package`. Prompt assembly ships; the CLI does not call a model API. A human or external agent writes the narrative.
+- Domains: provider adapters, local master index, CLI commands (Cobra), prompt assembly, infrastructure evidence (Terraform, GitHub, Google Workspace)
 
 Core Principles
 - Prefer simple, minimal, composable solutions
@@ -16,7 +16,7 @@ Core Principles
 
 Project Conventions
 - CLI: Cobra commands under grctool/cmd; business logic lives in internal/* packages
-- Packages: internal/{auth, claude, config, domain, formatters, logger, markdown, models, orchestrator, registry, services, storage, tools, transport, tugboat, utils, vcr}
+- Packages: internal/{auth, config, domain, formatters, logger, markdown, models, orchestrator, registry, services, storage, tools, transport, tugboat, utils, vcr}
 - Config: YAML via Viper; environment variable substitution supported
 - Storage: Local JSON data_dir and cache_dir; deterministic filenames: {Ref}_{ID}_{Sanitized}.json
 - Evidence: Prompts, generated outputs, and metadata live under grctool/evidence
@@ -53,7 +53,7 @@ Coding Standards (Go)
   - Include operation, component, duration_ms; use Debug for verbose traces
 
 Configuration & Secrets
-- Config in YAML; environment substitution for secrets (e.g., ${CLAUDE_API_KEY})
+- Config in YAML; environment substitution for secrets
 - Do not commit credentials; use env vars or OS keychain where available
 - Browser-based auth for Tugboat Logic (macOS Safari flow), no Tugboat API keys supported.
 - Validate config on startup; fail fast with actionable errors
@@ -569,15 +569,11 @@ AI Agent-Specific Guidance
 - Tag authentication-dependent tests with `//go:build e2e`
 - Ensure new tests can run without external API dependencies where possible
 
-Issue Tracking with git-bug
-- We use git-bug for distributed issue tracking (no GitHub issues)
-- List issues: `git-bug bug` or `git-bug bug status:open`
-- Create issue: `git-bug bug new --title "Title" --message "Description"`
-- View issue: `git-bug bug show <id>`
-- Close issue: `git-bug bug close <id>`
-- Add comment: `git-bug bug comment <id> --message "Comment"`
-- Issues are stored in git objects and sync with the repository
-- Use labels for categorization: `git-bug bug new --title "Title" --label type:refactor`
+Issue Tracking with ddx bead
+- The live tracker is `ddx bead` over `.ddx/beads.jsonl`
+- List issues: `ddx bead list`
+- Ready work: `ddx bead ready`
+- Close an issue: `ddx bead close <id>`
 
 Checklist Before Opening a PR
 - [ ] Code compiles (make build)
@@ -656,11 +652,10 @@ Greenfield Development Stance — Refactoring & Tests
 
 1. **File issues for remaining work** - Create issues for anything that needs follow-up
 2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
+3. **Update issue status** - Close finished work with `ddx bead close <id>`
 4. **PUSH TO REMOTE** - This is MANDATORY:
    ```bash
    git pull --rebase
-   bd sync
    git push
    git status  # MUST show "up to date with origin"
    ```
@@ -673,116 +668,3 @@ Greenfield Development Stance — Refactoring & Tests
 - NEVER stop before pushing - that leaves work stranded locally
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
-
-<!-- BEGIN BEADS INTEGRATION v:1 profile:full hash:d4f96305 -->
-## Issue Tracking with bd (beads)
-
-**IMPORTANT**: This project uses **bd (beads)** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.
-
-### Why bd?
-
-- Dependency-aware: Track blockers and relationships between issues
-- Git-friendly: Dolt-powered version control with native sync
-- Agent-optimized: JSON output, ready work detection, discovered-from links
-- Prevents duplicate tracking systems and confusion
-
-### Quick Start
-
-**Check for ready work:**
-
-```bash
-bd ready --json
-```
-
-**Create new issues:**
-
-```bash
-bd create "Issue title" --description="Detailed context" -t bug|feature|task -p 0-4 --json
-bd create "Issue title" --description="What this issue is about" -p 1 --deps discovered-from:bd-123 --json
-```
-
-**Claim and update:**
-
-```bash
-bd update <id> --claim --json
-bd update bd-42 --priority 1 --json
-```
-
-**Complete work:**
-
-```bash
-bd close bd-42 --reason "Completed" --json
-```
-
-### Issue Types
-
-- `bug` - Something broken
-- `feature` - New functionality
-- `task` - Work item (tests, docs, refactoring)
-- `epic` - Large feature with subtasks
-- `chore` - Maintenance (dependencies, tooling)
-
-### Priorities
-
-- `0` - Critical (security, data loss, broken builds)
-- `1` - High (major features, important bugs)
-- `2` - Medium (default, nice-to-have)
-- `3` - Low (polish, optimization)
-- `4` - Backlog (future ideas)
-
-### Workflow for AI Agents
-
-1. **Check ready work**: `bd ready` shows unblocked issues
-2. **Claim your task atomically**: `bd update <id> --claim`
-3. **Work on it**: Implement, test, document
-4. **Discover new work?** Create linked issue:
-   - `bd create "Found bug" --description="Details about what was found" -p 1 --deps discovered-from:<parent-id>`
-5. **Complete**: `bd close <id> --reason "Done"`
-
-### Auto-Sync
-
-bd automatically syncs via Dolt:
-
-- Each write auto-commits to Dolt history
-- Use `bd dolt push`/`bd dolt pull` for remote sync
-- No manual export/import needed!
-
-### Important Rules
-
-- ✅ Use bd for ALL task tracking
-- ✅ Always use `--json` flag for programmatic use
-- ✅ Link discovered work with `discovered-from` dependencies
-- ✅ Check `bd ready` before asking "what should I work on?"
-- ❌ Do NOT create markdown TODO lists
-- ❌ Do NOT use external issue trackers
-- ❌ Do NOT duplicate tracking systems
-
-For more details, see README.md and docs/QUICKSTART.md.
-
-## Landing the Plane (Session Completion)
-
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   bd dolt push
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
-
-<!-- END BEADS INTEGRATION -->

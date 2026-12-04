@@ -16,17 +16,17 @@ This document describes the architecture, design patterns, and implementation de
 
 ## Overview
 
-GRCTool is a CLI application for automating compliance evidence collection through Tugboat Logic integration. It follows a clean architecture pattern with clear separation between CLI, business logic, and external integrations.
+GRCTool is a provider-neutral CLI. The local master index is the system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are provider adapters; none of them is the authority the core mirrors. GRCTool-native reference IDs are the primary keys, and provider-native identifiers are recorded as external IDs. The CLI assembles evidence prompts from tool output and source attribution and does not call a model API. A human or external agent writes the narrative. It follows a clean architecture pattern with clear separation between CLI, business logic, and external integrations.
 
 ### Key Characteristics
 
 - **Language**: Go 1.24+
-- **Architecture**: Hexagonal (Ports & Adapters)
+- **Architecture**: Hexagonal (Ports & Adapters) with a provider-neutral core
 - **CLI Framework**: Cobra
-- **Storage**: JSON-based local storage with caching
-- **API Integration**: REST clients for Tugboat Logic, GitHub, Google Workspace
-- **AI Integration**: Claude API for evidence generation
-- **Testing**: Three-tier strategy (unit, integration, functional)
+- **Storage**: Local master index (JSON) with caching
+- **Providers**: Tugboat Logic (read-only), AccountableHQ, and Google Drive, plus infrastructure sources such as GitHub and Google Workspace
+- **Prompt assembly**: Prompts and tool output only; no model API call
+- **Testing**: Four-tier strategy (unit, integration, functional, e2e)
 
 ## System Architecture
 
@@ -57,7 +57,7 @@ GRCTool is a CLI application for automating compliance evidence collection throu
 │              │  │             │  │             │
 │ - Tugboat    │  │ - JSON      │  │ - Terraform │
 │ - GitHub     │  │ - Cache     │  │ - GitHub    │
-│ - Claude AI  │  │ - Templates │  │ - Google WS │
+│ - Prompts    │  │ - Templates │  │ - Google WS │
 │ - Google WS  │  │             │  │             │
 └──────────────┘  └─────────────┘  └─────────────┘
 ```

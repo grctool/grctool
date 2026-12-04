@@ -1,4 +1,4 @@
-# GRC Tool - Tugboat Logic Security Program Manager
+# GRCTool
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go)](go.mod)
@@ -7,7 +7,9 @@
 [![codecov](https://codecov.io/gh/grctool/grctool/branch/main/graph/badge.svg)](https://codecov.io/gh/grctool/grctool)
 [![CI Status](https://github.com/grctool/grctool/workflows/Continuous%20Integration/badge.svg)](https://github.com/grctool/grctool/actions?query=workflow%3A%22Continuous+Integration%22)
 
-A CLI application for managing security program compliance through Tugboat Logic integration. This tool automates the collection, analysis, and generation of evidence for security compliance frameworks like SOC 2, ISO 27001, and others.
+GRCTool is the local system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are providers. The local master index is authoritative: GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys, and provider-native identifiers are external IDs. Compliance platforms are providers the CLI syncs with, not the authority it mirrors.
+
+An audit is answered by `grctool request`, `grctool evidence update`, and `grctool evidence package`. Prompt assembly ships. GRCTool does not call a model API. A human or external agent writes the narrative.
 
 ## Table of Contents
 
@@ -31,7 +33,7 @@ A CLI application for managing security program compliance through Tugboat Logic
 - **Quick Start** - See [Installation](#installation) and [Initial Setup](#initial-setup) sections below
 - **[User Guide](docs/)** - Full documentation for configuration and usage
 - **[Product Requirements (PRD)](docs/helix/01-frame/prd/requirements.md)** - Vision, goals, and success metrics
-- **[Feature Documentation](docs/features/)** - Evidence collection, integrations, and AI assistance
+- **[Feature Documentation](docs/features/)** - Evidence collection, integrations, and prompt assembly
 
 ### Developer Documentation
 - **[Architecture Guide](docs/ARCHITECTURE.md)** - System design, patterns, and data flow
@@ -46,19 +48,13 @@ A CLI application for managing security program compliance through Tugboat Logic
 
 ## Features
 
-- **Automated Browser Authentication**: Safari-based login with automatic cookie extraction (macOS)
-- **Data Synchronization**: Download policies, controls, and evidence tasks via REST API
-- **AI-Powered Evidence Generation**: Uses Claude AI to intelligently generate compliance evidence
-- **Evidence Analysis**: Maps relationships between evidence tasks, controls, and policies
-- **29 Evidence Collection Tools**: Comprehensive toolset for Terraform, GitHub, Google Workspace, and more
-  - **7 Terraform Tools**: Security analysis, indexing, snippets, HCL parsing, and Atmos support
-  - **6 GitHub Tools**: Permissions, workflows, reviews, security features, and deployment controls
-  - **Google Workspace Tool**: Document evidence from Drive folders, Docs, Sheets, and Forms
-  - **Plus**: Evidence assembly, validation, and utility tools
-- **Security Control Mapping**: Automated mapping of infrastructure to compliance controls
-- **Multiple Output Formats**: Generate evidence in CSV, Markdown, and JSON formats
-- **High-Performance Indexing**: Sub-100ms queries with persistent caching
-- **Local Data Storage**: JSON-based storage for offline access and analysis
+- **Local system of record**: Policies, controls, and evidence live in a local master index. Native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys. Provider-native identifiers are external IDs. Reference ledgers allocate those IDs append-only, and ledger persistence is atomic.
+- **Providers**: Tugboat Logic, AccountableHQ, and Google Drive are registered providers. Tugboat is read-only. AccountableHQ and Google Drive are bidirectional. What a sync may do follows the capability the provider declares, not its name.
+- **Auditor requests**: `grctool request` keeps the auditor's list, maps provider-prepopulated tasks onto it, and adds local tasks where the ask is not covered.
+- **Evidence in the current window**: `grctool evidence update` captures evidence for mapped tasks that have none in the current collection window, summarizes it, and evaluates it.
+- **Evidence package**: `grctool evidence package` answers the list with a summary of what was included and a zip with one folder of description and raw data per requested item. Each collection is recorded against that evidence's collection schedule.
+- **Prompt assembly**: The CLI assembles prompts, tool outputs, and source attribution. It does not call a model API. A human or external agent writes the narrative.
+- **Not in this boundary**: Interactive conflict adjudication, multi-framework expansion, first-party LLM synthesis, bidirectional Tugboat document sync, a web UI, and an integration marketplace.
 
 ## 🎬 Demo
 
@@ -108,10 +104,8 @@ This generates a shareable URL with an embedded player.
 ### Prerequisites
 
 - Go 1.24 or later
-- macOS (for automated browser authentication)
-- Access to Tugboat Logic account
-- Claude AI API key (for evidence generation)
-- Google Cloud service account credentials (optional, for Google Workspace integration)
+- No model API key. Prompt assembly ships; GRCTool does not call a model API
+- Optional provider access. Tugboat Logic browser authentication uses macOS. AccountableHQ and Google Drive use their own credentials. Google Workspace evidence collection can use a Google Cloud service account (`GOOGLE_APPLICATION_CREDENTIALS`). The local master index works with every provider disconnected
 
 ### Installation
 
@@ -185,19 +179,19 @@ grctool update install --yes
 
 ### Initial Setup
 
-After installation, configure and authenticate:
+After installation, initialize the local configuration. Provider login is optional. The master index is usable with every provider disconnected.
 
 1. **Initialize configuration:**
    ```bash
    grctool config init
    ```
 
-2. **Authenticate with Tugboat Logic:**
+2. **Authenticate a provider when you need one.** Tugboat Logic uses browser login:
    ```bash
    grctool auth login
    ```
 
-3. **Test the connection:**
+3. **Test that provider connection:**
    ```bash
    grctool auth status
    ```
@@ -216,12 +210,6 @@ tugboat:
   rate_limit: 10
   auth_mode: "browser"  # Uses Safari for authentication
 
-evidence:
-  claude:
-    api_key: "${CLAUDE_API_KEY}"
-    model: "claude-3-5-sonnet-20241022"
-    max_tokens: 8192
-
 storage:
   data_dir: "../docs"
   cache_dir: "../docs/.cache"
@@ -234,7 +222,6 @@ logging:
 
 ### Environment Variables
 
-- `CLAUDE_API_KEY`: Claude AI API key for evidence generation (required)
 - `TUGBOAT_BASE_URL`: Override the base URL
 - `TUGBOAT_ORG_ID`: Your organization ID (find in URL: /org/{org_id}/policies)
 - `LOG_LEVEL`: Override the log level (debug, info, warn, error)
@@ -282,7 +269,7 @@ For complete setup instructions, see: `docs/01-User-Guide/google-workspace-setup
 ### Data Synchronization
 
 ```bash
-# Full sync from Tugboat Logic API
+# Sync a connected provider. Tugboat Logic is one provider and is read-only.
 ./bin/grctool sync
 
 # Sync specific data types
@@ -315,24 +302,19 @@ grctool evidence list --framework soc2
 ./bin/grctool evidence map
 ```
 
-### Evidence Generation (AI-Powered)
+### Audit evidence
+
+GRCTool assembles prompts and evidence packages. It does not call a model API. A human or external agent writes the narrative.
 
 ```bash
-# Generate evidence for specific task using Claude AI
-./bin/grctool evidence generate [task-id]
+# Maintain the auditor's request list, mappings, and local task additions
+grctool request
 
-# Generate with specific tools and format
-./bin/grctool evidence generate [task-id] --tools terraform,github --format csv
+# Capture, summarize, and evaluate evidence for the current collection window
+grctool evidence update
 
-# Review generated evidence and AI reasoning
-./bin/grctool evidence review [task-id] --show-reasoning
-```
-
-### Evidence Submission
-
-```bash
-# Submit evidence to Tugboat Logic (placeholder - not yet connected to API)
-./bin/grctool evidence submit [task-id]
+# Answer the request list with a summary and a zip of evidence
+grctool evidence package
 ```
 
 ### Policy and Control Viewing
@@ -465,7 +447,6 @@ grctool/
 ├── cmd/                    # CLI commands
 ├── internal/
 │   ├── auth/              # Browser authentication
-│   ├── claude/            # Claude AI integration
 │   ├── config/            # Configuration management
 │   ├── domain/            # Domain models
 │   ├── evidence/          # Evidence generation
@@ -537,7 +518,6 @@ jobs:
           # Copy authenticated config from secrets/artifacts
           # echo "${{ secrets.GRCTOOL_CONFIG }}" > .grctool.yaml
           ./bin/grctool sync
-          ./bin/grctool evidence generate --all
 ```
 
 ## Troubleshooting
@@ -560,10 +540,9 @@ jobs:
    - Enable "Allow JavaScript from Apple Events" in Safari Developer settings
    - Try manual cookie extraction if automatic fails
 
-4. **Evidence Generation Issues**
-   - Verify Claude API key is set correctly
-   - Check evidence task exists in synchronized data
-   - Review generated prompts in `evidence/prompts/` directory
+4. **Evidence prompt issues**
+   - Check the evidence task exists in the local record
+   - Review assembled prompts in `evidence/prompts/` directory
 
 ### Debug Mode
 
@@ -639,7 +618,6 @@ See [CHANGELOG.md](CHANGELOG.md) for detailed release history and changes.
 GRCTool is built with:
 - [Cobra](https://github.com/spf13/cobra) - CLI framework
 - [Viper](https://github.com/spf13/viper) - Configuration management
-- [Claude AI](https://www.anthropic.com/claude) - AI-powered evidence generation
 - [VCR](https://github.com/dnaeon/go-vcr) - HTTP testing infrastructure
 
 Special thanks to all contributors who help make GRCTool better!
