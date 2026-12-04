@@ -5,7 +5,7 @@ category: "product-vision"
 tags: ["vision", "compliance", "automation", "grctool"]
 status: "Approved"
 created: 2025-01-10
-updated: 2026-09-21
+updated: 2026-12-04
 ---
 
 # Product Vision: GRCTool
@@ -20,22 +20,23 @@ GRCTool is the **system of record** for an organization's GRC data — a complia
 
 ## Current Product Boundary
 
-As of 2026-09-21, GRCTool's primary purpose is **ownership of the compliance
+As of 2026-12-04, GRCTool's primary purpose is **ownership of the compliance
 system of record**, not mirroring an external one. The shipped product is
-multi-provider: the provider framework, registry, and sync orchestrator are
-active at runtime, and Tugboat Logic, AccountableHQ, and Google Drive are
-registered provider types alongside one another. Local storage is the
-authoritative store — GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are
-the primary keys, and provider-native identifiers are recorded as external IDs
-against them.
+multi-provider in code: the provider framework, registry, and sync orchestrator
+are in the tree, and Tugboat Logic, AccountableHQ, and Google Drive provider
+implementations exist alongside one another. Config does not install those
+types: there is no `internal/providers/builtin` package, and `RegisterFactory`
+has no production caller. Local storage is the authoritative store —
+GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys, and
+provider-native identifiers are recorded as external IDs against them.
 
 Current product, with named quality gaps rather than roadmap status:
 
 - **Append-only native-ID allocation** via reference ledgers (`POL-NNNN`,
   `ET-NNNN`, control references). Ledger persistence is atomic.
-- **Audit-period lifecycle state machine** (FEAT-003). The remaining gap is
-  operator-facing wiring of that machine through the lifecycle/schedule
-  surfaces.
+- **Audit-period lifecycle state machine** (FEAT-003). Operator commands bind
+  that machine: `grctool lifecycle` and `grctool schedule` read and update
+  audit periods.
 - **Evidence packages for an audit** (FEAT-013, implemented).
   An evidence package answers an auditor's request list. The operator
   maintains that list, the mappings onto evidence tasks, and local additions
@@ -116,11 +117,12 @@ GRCTool is the canonical registry for all compliance artifacts:
 - Master index with GRCTool-native identifiers for all entities, and
   provider-native IDs recorded as external identifiers
 - Bidirectional sync with multiple platforms (Tugboat, AccountableHQ, Google Drive)
-  through an active provider registry (Tugboat document sync is read-only)
+  through the provider registry (Tugboat document sync is read-only). Factory
+  registration from config is not wired in this tree
 - Universal document provider framework with standardized adapter interfaces
 - Append-only native-ID allocation via reference ledgers
 - Audit lifecycle scheduling, including the audit-period state machine
-  *(known gap: operator-facing wiring of the period machine)*
+  bound through `grctool lifecycle` and `grctool schedule`
 - Evidence packages that answer an auditor's request list: map provider
   tasks, augment gaps, collect from upstream sources, summarize, and record
   collection time against each task's schedule. Mapping and local task

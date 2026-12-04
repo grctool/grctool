@@ -7,7 +7,7 @@ related: ["adr-010", "data-design", "contracts", "SD-001"]
 status: "In Progress"
 priority: "P1"
 created: 2026-03-17
-updated: 2026-04-02
+updated: 2026-12-04
 ---
 
 # FEAT-001: AccountableHQ Bidirectional Policy Sync
@@ -27,20 +27,15 @@ updated: 2026-04-02
 
 Organizations using AccountableHQ for policy management need their policies synchronized with GRCTool's master index without manual import/export. Today, compliance teams maintain policies in AccountableHQ and separately manage compliance artifacts in GRCTool, leading to drift between systems, duplicated effort, and ambiguous source-of-truth ownership. As GRCTool transitions to system of record (ADR-010), AccountableHQ must become a bidirectional integration target -- policies flow in both directions with conflict detection, audit trails, and configurable automation.
 
-**Implementation status (2026-06-17):** The AccountableHQ integration is
-built but not yet activated. A full `SyncProvider` is implemented in
-`internal/providers/accountablehq/`, including import, write-back
-(`PushPolicy`), conflict detection and resolution across all four strategies
-(`local_wins`, `remote_wins`, `newest_wins`, `manual`), `DetectChanges`, and
-in-cycle audit logging. A real REST HTTP client backs the provider against the
-AccountableHQ API. The FEAT-004 provider framework it builds on
-(`DataProvider`, `SyncProvider`, `ProviderRegistry`, domain `ExternalIDs` and
-`SyncMetadata`) is in place. Remaining work: (a) the provider is NOT yet
-registered at runtime — no factory registration wires it into the CLI, so it
-is unreachable from the command surface; (b) there is no `grctool sync
-audit-log` CLI command to query the sync audit trail; and (c) scheduled-sync
-wiring (FEAT-003 integration) is not connected. In short, the feature is
-built-but-not-activated.
+**Implementation status (2026-12-04):** The AccountableHQ `SyncProvider` in
+`internal/providers/accountablehq/` lists and pushes policies, controls, and
+evidence tasks (`ListControls`, `PushControl`, `ListEvidenceTasks`, and
+`PushEvidenceTask` in `provider.go`, with the same methods on the REST client
+in `http_client.go` and coverage in `provider_test.go`). Conflict detection
+and in-cycle audit logging are in that provider. Remaining scope is
+live-tenant validation, blocked by bead hx-c9966d70 because live AccountableHQ
+credentials are not in this environment. That is not a missing entity-method
+gap.
 
 ---
 
@@ -131,7 +126,7 @@ built-but-not-activated.
 | Master Index Implementation | Technical | In Progress | Domain entities have `ExternalIDs` and `SyncMetadata`. Storage supports `GetByExternalID`. CLI surface (`grctool index list`) and ContentHash computation remain unimplemented. |
 | ADR-006: Hexagonal Architecture | Architecture | Accepted | AccountableHQ adapter implements the standard port/adapter pattern |
 | FEAT-004: Universal Document Provider Framework | Feature | In Progress | Provides the DataProvider/SyncProvider interfaces and registry this feature builds on |
-| FEAT-003: Task Scheduler | Feature | In Progress | Lifecycle state machines and scheduler package exist; persistence incomplete |
+| FEAT-003: Task Scheduler | Feature | In Progress | Operator commands bind the audit-period machine |
 | AccountableHQ API Access | External | TBD | API documentation, authentication credentials, and rate limit details needed |
 
 ---
@@ -151,7 +146,7 @@ built-but-not-activated.
 
 ## Out of Scope
 
-- AccountableHQ control or evidence task sync (policy sync only in FEAT-001)
+- Interactive adjudication of conflicts the configured strategy cannot settle
 - AccountableHQ user/role synchronization
 - Real-time push notifications from AccountableHQ (webhook-based sync)
 - Multi-tenant AccountableHQ configurations

@@ -7,7 +7,7 @@ related: ["adr-010", "adr-006", "FEAT-001", "FEAT-002", "FEAT-003"]
 status: "In Progress"
 priority: "P0"
 created: 2026-03-17
-updated: 2026-04-02
+updated: 2026-12-04
 ---
 
 # FEAT-004: Universal Document Provider Framework
@@ -21,25 +21,23 @@ updated: 2026-04-02
 | Owner | TBD |
 | Target Phase | Phase 1 (Foundation) |
 
-**Implementation status (2026-06-17):** The provider-framework foundation is
-substantially shipped. Domain model unification (string IDs, `ExternalIDs`,
-`SyncMetadata`), the `DataProvider` and `SyncProvider` interfaces, the provider
-registry, and the refactored `TugboatDataProvider` are implemented and tested
-(approximately 31 of 33 acceptance criteria satisfied). The previously-listed
-gaps are now closed: ContentHash computation is implemented
-(`internal/domain/content_hash.go`, used by all providers); `grctool index
-list` exists (`cmd/index.go`); `grctool provider status` exists
-(`cmd/provider.go`), backed by `ProviderInfo` / `ListProviderInfo` in the
-registry; `grctool sync status` exists; and the registry-driven sync
-orchestrator exists (`internal/sync/orchestrator.go`). Runtime provider factory registration
-now ships in `internal/providers/builtin`, invoked from `cmd/root.go` before
-the global registry is initialized. Append-only native-ID allocation ships for
-policies, controls, and evidence tasks via `internal/registry` ledgers
-(hx-e8ac7c06, grctool-b78aff1c, grctool-b97f9f55). Remaining work is wiring
-every ingest path through those ledgers (provider-sync pull now does;
-see grctool-79c926fe) and operator visibility of ledger conflicts.
-See the alignment reviews (AR-2026-04-01-repo, AR-2026-08-27-repo,
-AR-2026-09-20-repo) for the full acceptance matrix.
+**Implementation status (2026-12-04):** Domain string IDs, `ExternalIDs`,
+`SyncMetadata`, the `DataProvider` and `SyncProvider` interfaces, the provider
+registry, and `TugboatDataProvider` are implemented. ContentHash
+(`internal/domain/content_hash.go`), `grctool index list` (`cmd/index.go`),
+`grctool provider status` (`cmd/provider.go`), `grctool sync status`, and the
+sync orchestrator (`internal/sync/orchestrator.go`) exist. Append-only
+native-ID ledgers for policies, controls, and evidence tasks ship in
+`internal/registry/reference_ledger.go`: a claim that would reassign an
+allocated reference is rejected. Provider sync pull binds new entities through
+`LedgerBinder` (`internal/sync/orchestrator.go`). The gap this status can point
+at is runtime factory registration. There is no `internal/providers/builtin`
+package. `RegisterFactory` (`internal/providers/factory.go`) is called only
+from `internal/providers/factory_test.go`, so `cmd/root.go` initializes a
+registry with no `tugboat`, `accountablehq`, or `gdrive` factory. Acceptance
+history that is actually in the tree is `AR-2026-04-01-repo` and
+`AR-2026-06-17-repo`. Later reconciliation is
+`docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`.
 
 ---
 
@@ -50,27 +48,7 @@ The Tugboat Logic integration was hardwired and the domain model had
 inconsistent ID types (`Policy.ID` was `string`, while `Control.ID` and
 `EvidenceTask.ID` were `int`).
 
-**Current state (2026-04-02):** The foundational provider abstractions are now
-implemented. All domain entity IDs are unified as `string`. `ExternalIDs` and
-`SyncMetadata` fields exist on all domain entities. The `DataProvider`,
-`SyncProvider`, and `ProviderRegistry` interfaces are defined and tested. The
-Tugboat adapter has been refactored to implement `DataProvider` and populates
-`ExternalIDs["tugboat"]`. The `SyncService` uses the provider registry.
-
-**Remaining gaps:** The provider framework is nearly complete. ContentHash
-computation is implemented (`internal/domain/content_hash.go`) and used by all
-providers for change detection. The `grctool index list`
-(`cmd/index.go`), `grctool provider status` (`cmd/provider.go`), and `grctool
-sync status` CLI commands all exist, and `ProviderRegistry` exposes
-capability/health metadata via `ProviderInfo` / `ListProviderInfo`. The
-registry-driven sync orchestrator exists (`internal/sync/orchestrator.go`).
-Runtime provider factory registration ships in `internal/providers/builtin`:
-`RegisterAll()` registers the `tugboat`, `accountablehq`, and `gdrive`
-factories, and `cmd/root.go` calls it before `InitGlobalRegistry`. One material
-gap remains: append-only native-ID assignment is not enforced (no guard
-prevents ID reassignment), tracked in hx-e8ac7c06.
-
-Three committed features depend on completing this framework:
+Three committed features depend on this framework:
 
 - **FEAT-001** (AccountableHQ Bidirectional Policy Sync) needs a concrete `SyncProvider` with conflict detection and write-back capability.
 - **FEAT-002** (Google Drive Bidirectional Sync) needs a concrete `DataProvider`/`SyncProvider` to read/write compliance documents from Drive.

@@ -228,7 +228,7 @@ Key behaviors:
 | ADR-010 | Master index / system-of-record architecture | Accepted |
 | `evidence_state.go` | Existing evidence state machine and `StateCache` | Implemented |
 | Tool interface (API-002) | Tool registry for task-to-tool mapping | Implemented |
-| Storage interface (API-004) | File-based storage for lifecycle state | Implemented (lifecycle persistence incomplete) |
+| Storage interface (API-004) | File-based storage for lifecycle state | Implemented |
 | Configuration interface (API-005) | `.grctool.yaml` schema extension | Implemented |
 | FEAT-004: Universal Document Provider Framework | Provides the DataProvider/SyncProvider interfaces and registry this feature builds on | In Progress |
 

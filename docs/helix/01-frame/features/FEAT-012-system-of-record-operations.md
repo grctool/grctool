@@ -373,7 +373,7 @@ grctool-70ae04e6). No FEAT-012 gap remains open from this list.
 - **Parent PRD Section**: GRCTool as System of Record — Master Index, Bidirectional Integration Architecture, Data Sovereignty
 - **Governing ADRs**: ADR-010 (system of record architecture — master index, external IDs, conflict model), ADR-011 (universal document provider framework — registry and capability model), ADR-006 (hexagonal architecture — the port boundary these commands read across), ADR-002 (Cobra CLI surface)
 - **Solution Design**: SD-004 (Universal Document Provider) — these commands are the operator surface of the design; FEAT-004 CD-1 through CD-4 fix their contracts
-- **Source alignment review**: `docs/helix/06-iterate/alignment-reviews/AR-2026-08-27-repo.md` (F3), bead hx-88741cf6; the `validate-data` re-framing is bead hx-c4c74c89
+- **Source**: this feature spec, bead hx-88741cf6; the `validate-data` re-framing is bead hx-c4c74c89. Later status reconciliation is `docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`
 - **Implementation**: `cmd/index.go`, `cmd/provider.go`, `cmd/sync_status.go`, `cmd/validate_data.go`, `internal/providers/registry.go`, `internal/interfaces/provider.go`, `internal/services/validation/`, `internal/storage/`
 
 ### Feature Dependencies
