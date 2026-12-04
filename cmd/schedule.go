@@ -16,15 +16,15 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"text/tabwriter"
 	"time"
 
-	"context"
-
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
@@ -46,7 +46,7 @@ Use subcommands to list, check status, and execute scheduled tasks.`,
 var scheduleListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all configured schedules",
-	Long:  `Display all configured schedules with their cron expression, enabled state, scope, provider, last run, and next due time.`,
+	Long:  `Display all configured schedules with their cron expression, enabled state, scope, provider, audit period, whether that period is collecting, last run, and next due time.`,
 	RunE:  runScheduleList,
 }
 
@@ -54,7 +54,7 @@ var scheduleListCmd = &cobra.Command{
 var scheduleStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show schedule status and what's due",
-	Long:  `Show which schedules are due now, upcoming, and recently completed.`,
+	Long:  `Show which schedules are due now, upcoming, and recently completed, including each schedule's audit period and whether that period is collecting.`,
 	RunE:  runScheduleStatus,
 }
 
@@ -65,8 +65,12 @@ var scheduleRunCmd = &cobra.Command{
 	Long: `Execute all due schedules, or a specific named schedule.
 
 By default, only schedules that are currently due will be executed.
-Use --force to run a schedule regardless of whether it is due.
+Use --force to run a schedule regardless of whether it is due or its audit period is collecting.
 Use --dry-run to preview what would be executed without making changes.
+Use --output json for a list of schedules that ran or were skipped.
+
+A schedule bound to an audit period is skipped when that period is not collecting, unless --force is set.
+Schedules with no audit period run as usual.
 
 Tool execution is performed via the evidence collection orchestrator.
 Schedules are marked completed/failed after execution.`,
@@ -82,24 +86,80 @@ func init() {
 
 	// Flags for schedule run
 	scheduleRunCmd.Flags().Bool("dry-run", false, "show what would execute without running")
-	scheduleRunCmd.Flags().Bool("force", false, "run even if not due")
+	scheduleRunCmd.Flags().Bool("force", false, "run even if not due or the audit period is not collecting")
+	scheduleRunCmd.Flags().String("output", "", "output format: json (default: human text)")
 }
 
-// loadScheduler creates a Scheduler from the current config.
+// scheduleStateDir is the directory shared by schedule state and audit-period state.
+func scheduleStateDir(cfg *config.Config) string {
+	if cfg != nil && cfg.Storage.DataDir != "" {
+		return filepath.Join(cfg.Storage.DataDir, ".state")
+	}
+	return "."
+}
+
+// loadScheduler creates a Scheduler from the current config and binds audit periods.
 func loadScheduler() (*scheduler.Scheduler, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
 
-	// Use data_dir for state storage; fall back to current directory.
-	stateDir := "."
-	if cfg.Storage.DataDir != "" {
-		stateDir = filepath.Join(cfg.Storage.DataDir, ".state")
-	}
-
+	stateDir := scheduleStateDir(cfg)
 	log := logger.WithComponent("scheduler")
-	return scheduler.NewScheduler(cfg.Schedules.Schedules, stateDir, log), nil
+	s := scheduler.NewScheduler(cfg.Schedules.Schedules, stateDir, log)
+
+	periods, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("loading audit periods: %w", err)
+	}
+	s.SetAuditPeriods(periods)
+	return s, nil
+}
+
+// auditPeriodDisplay reports the period column and whether it is collecting now.
+// An unset period is shown as "-" and "unbound". A name that is not loaded is
+// shown as given and "unbound".
+func auditPeriodDisplay(s *scheduler.Scheduler, periodName string, now time.Time) (string, string) {
+	if periodName == "" {
+		return "-", "unbound"
+	}
+	p := s.AuditPeriod(periodName)
+	if p == nil {
+		return periodName, "unbound"
+	}
+	if p.IsCollecting(now) {
+		return periodName, "yes"
+	}
+	return periodName, "no"
+}
+
+// auditPeriodSkipReason explains why a period-bound schedule must not run at now.
+// It returns "" when the schedule has no audit period or that period is collecting.
+func auditPeriodSkipReason(s *scheduler.Scheduler, periodName string, now time.Time) string {
+	if periodName == "" {
+		return ""
+	}
+	p := s.AuditPeriod(periodName)
+	if p == nil {
+		return fmt.Sprintf("audit period %q is not bound, so it is not collecting", periodName)
+	}
+	if p.IsCollecting(now) {
+		return ""
+	}
+	if !lifecycle.IsCollectionState(p.State) {
+		return fmt.Sprintf("audit period %q is in state %q, which is not collecting", p.Name, p.State)
+	}
+	return fmt.Sprintf("audit period %q is outside its window (%s to %s), so it is not collecting",
+		p.Name, p.Start.Format(time.RFC3339), p.End.Format(time.RFC3339))
+}
+
+// scheduleRunRecord is one entry in `schedule run --output json`.
+type scheduleRunRecord struct {
+	Schedule string `json:"schedule"`
+	Period   string `json:"period"`
+	Result   string `json:"result"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 func runScheduleList(cmd *cobra.Command, args []string) error {
@@ -125,9 +185,10 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("loading schedule state: %w", err)
 	}
 
+	now := time.Now().UTC()
 	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tCRON\tENABLED\tSCOPE\tPROVIDER\tLAST RUN\tNEXT DUE")
-	fmt.Fprintln(w, "----\t----\t-------\t-----\t--------\t--------\t--------")
+	fmt.Fprintln(w, "NAME\tCRON\tENABLED\tSCOPE\tPROVIDER\tLAST RUN\tNEXT DUE\tPERIOD\tCOLLECTING")
+	fmt.Fprintln(w, "----\t----\t-------\t-----\t--------\t--------\t--------\t------\t----------")
 
 	for _, sc := range schedules {
 		enabled := "yes"
@@ -155,8 +216,9 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			sc.Name, sc.Cron, enabled, scope, provider, lastRun, nextDue)
+		period, collecting := auditPeriodDisplay(s, sc.AuditPeriod, now)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			sc.Name, sc.Cron, enabled, scope, provider, lastRun, nextDue, period, collecting)
 	}
 
 	return w.Flush()
@@ -219,8 +281,9 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 	} else {
 		for _, name := range overdue {
 			ss := state.Schedules[name]
-			fmt.Fprintf(out, "  %s  last_error: %s  last_run: %s  runs: %d\n",
-				name, ss.LastError, ss.LastRun.Format(time.RFC3339), ss.RunCount)
+			period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
+			fmt.Fprintf(out, "  %s  last_error: %s  last_run: %s  runs: %d  period: %s  collecting: %s\n",
+				name, ss.LastError, ss.LastRun.Format(time.RFC3339), ss.RunCount, period, collecting)
 		}
 	}
 	fmt.Fprintln(out)
@@ -233,7 +296,9 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 		for _, name := range dueNow {
 			for _, d := range due {
 				if d.Name == name {
-					fmt.Fprintf(out, "  %s  (cron: %s, scope: %s)\n", d.Name, d.Cron, d.Scope)
+					period, collecting := auditPeriodDisplay(s, d.AuditPeriod, now)
+					fmt.Fprintf(out, "  %s  (cron: %s, scope: %s, period: %s, collecting: %s)\n",
+						d.Name, d.Cron, d.Scope, period, collecting)
 					break
 				}
 			}
@@ -251,7 +316,8 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 			if ss, ok := state.Schedules[name]; ok && !ss.NextDue.IsZero() {
 				nextDue = ss.NextDue.Format(time.RFC3339)
 			}
-			fmt.Fprintf(out, "  %s  next_due: %s\n", name, nextDue)
+			period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
+			fmt.Fprintf(out, "  %s  next_due: %s  period: %s  collecting: %s\n", name, nextDue, period, collecting)
 		}
 	}
 	fmt.Fprintln(out)
@@ -266,8 +332,9 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 			if ss.LastError != "" {
 				status = fmt.Sprintf("error: %s", ss.LastError)
 			}
-			fmt.Fprintf(out, "  %s  last_run: %s  runs: %d  status: %s\n",
-				name, ss.LastRun.Format(time.RFC3339), ss.RunCount, status)
+			period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
+			fmt.Fprintf(out, "  %s  last_run: %s  runs: %d  status: %s  period: %s  collecting: %s\n",
+				name, ss.LastRun.Format(time.RFC3339), ss.RunCount, status, period, collecting)
 		}
 	}
 	if !hasCompleted {
@@ -362,9 +429,27 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 	}
 }
 
+// configuredAuditPeriod returns the audit period named on a schedule, or "".
+func configuredAuditPeriod(cfg *config.Config, name string) string {
+	if cfg == nil {
+		return ""
+	}
+	for _, sc := range cfg.Schedules.Schedules {
+		if sc.Name == name {
+			return sc.AuditPeriod
+		}
+	}
+	return ""
+}
+
 func runScheduleRun(cmd *cobra.Command, args []string) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	force, _ := cmd.Flags().GetBool("force")
+	format, _ := cmd.Flags().GetString("output")
+	if format != "" && format != "json" {
+		return fmt.Errorf("unsupported --output %q (want json)", format)
+	}
+	asJSON := format == "json"
 
 	s, err := loadScheduler()
 	if err != nil {
@@ -373,60 +458,45 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 
 	now := time.Now()
 	out := cmd.OutOrStdout()
+	records := make([]scheduleRunRecord, 0)
 
-	// If a specific schedule name is given, filter to just that one.
 	if len(args) == 1 {
-		name := args[0]
-		return runNamedSchedule(cmd, s, name, now, dryRun, force)
-	}
-
-	// Run all due schedules.
-	due, err := s.GetDueSchedules(now)
-	if err != nil {
-		return fmt.Errorf("checking due schedules: %w", err)
-	}
-
-	if len(due) == 0 && !force {
-		fmt.Fprintln(out, "No schedules are currently due.")
-		return nil
-	}
-
-	orch := loadOrchestrator(s)
-
-	for _, d := range due {
-		if dryRun {
-			fmt.Fprintf(out, "[dry-run] Would execute schedule: %s (scope: %s, provider: %s)\n",
-				d.Name, d.Scope, d.Provider)
-			continue
+		rec, err := runNamedSchedule(cmd, s, args[0], now, dryRun, force, asJSON)
+		if err != nil {
+			return err
+		}
+		records = append(records, rec)
+	} else {
+		due, err := s.GetDueSchedules(now)
+		if err != nil {
+			return fmt.Errorf("checking due schedules: %w", err)
 		}
 
-		fmt.Fprintf(out, "Executing schedule: %s (scope: %s, provider: %s)\n",
-			d.Name, d.Scope, d.Provider)
-
-		summary := executeSchedule(cmd.Context(), orch, d)
-		printCollectionSummary(out, summary)
-
-		if summary.Failed > 0 {
-			if err := s.MarkFailed(d.Name, now, fmt.Sprintf("%d tools failed", summary.Failed)); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", d.Name, err)
+		if len(due) == 0 && !force {
+			if !asJSON {
+				fmt.Fprintln(out, "No schedules are currently due.")
 			}
 		} else {
-			if err := s.MarkCompleted(d.Name, now); err != nil {
-				fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", d.Name, err)
+			orch := loadOrchestrator(s)
+			for _, d := range due {
+				records = append(records, runOneSchedule(cmd, s, orch, d, now, dryRun, force, asJSON))
 			}
 		}
 	}
 
+	if asJSON {
+		return writeJSON(out, records)
+	}
 	return nil
 }
 
 // runNamedSchedule runs a specific schedule by name.
-func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, now time.Time, dryRun, force bool) error {
+func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, now time.Time, dryRun, force, asJSON bool) (scheduleRunRecord, error) {
 	out := cmd.OutOrStdout()
 
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return scheduleRunRecord{}, fmt.Errorf("loading config: %w", err)
 	}
 
 	// Find the named schedule.
@@ -439,14 +509,22 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 	}
 
 	if found == nil {
-		return fmt.Errorf("schedule %q not found in configuration", name)
+		return scheduleRunRecord{}, fmt.Errorf("schedule %q not found in configuration", name)
+	}
+
+	sched := scheduler.Schedule{
+		Name: found.Name, Cron: found.Cron, Enabled: found.Enabled,
+		Scope: found.Scope, Provider: found.Provider, AuditPeriod: found.AuditPeriod,
 	}
 
 	if !force {
-		// Check if it's due.
+		if reason := auditPeriodSkipReason(s, sched.AuditPeriod, now); reason != "" {
+			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+		}
+
 		due, err := s.GetDueSchedules(now)
 		if err != nil {
-			return fmt.Errorf("checking due schedules: %w", err)
+			return scheduleRunRecord{}, fmt.Errorf("checking due schedules: %w", err)
 		}
 
 		isDue := false
@@ -458,38 +536,79 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 		}
 
 		if !isDue {
-			fmt.Fprintf(out, "Schedule %q is not currently due. Use --force to run anyway.\n", name)
-			return nil
+			if !asJSON {
+				fmt.Fprintf(out, "Schedule %q is not currently due. Use --force to run anyway.\n", name)
+			}
+			return scheduleRunRecord{
+				Schedule: name,
+				Period:   sched.AuditPeriod,
+				Result:   "skipped",
+				Reason:   "not currently due",
+			}, nil
+		}
+	}
+
+	return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+}
+
+// runOneSchedule executes, previews, or skips one schedule. Human text matches
+// the historical schedule run output when asJSON is false. orch may be nil;
+// it is created only when the schedule actually runs.
+func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.Orchestrator, sched scheduler.Schedule, now time.Time, dryRun, force, asJSON bool) scheduleRunRecord {
+	out := cmd.OutOrStdout()
+	rec := scheduleRunRecord{Schedule: sched.Name, Period: sched.AuditPeriod}
+
+	if !force {
+		if reason := auditPeriodSkipReason(s, sched.AuditPeriod, now); reason != "" {
+			rec.Result = "skipped"
+			rec.Reason = reason
+			if !asJSON {
+				verb := "Skipping"
+				if dryRun {
+					verb = "[dry-run] Would skip"
+				}
+				fmt.Fprintf(out, "%s schedule %s: %s. Use --force to run anyway.\n", verb, sched.Name, reason)
+			}
+			return rec
 		}
 	}
 
 	if dryRun {
-		fmt.Fprintf(out, "[dry-run] Would execute schedule: %s (scope: %s, provider: %s)\n",
-			found.Name, found.Scope, found.Provider)
-		return nil
+		rec.Result = "dry-run"
+		if !asJSON {
+			fmt.Fprintf(out, "[dry-run] Would execute schedule: %s (scope: %s, provider: %s)\n",
+				sched.Name, sched.Scope, sched.Provider)
+		}
+		return rec
 	}
 
-	fmt.Fprintf(out, "Executing schedule: %s (scope: %s, provider: %s)\n",
-		found.Name, found.Scope, found.Provider)
+	if !asJSON {
+		fmt.Fprintf(out, "Executing schedule: %s (scope: %s, provider: %s)\n",
+			sched.Name, sched.Scope, sched.Provider)
+	}
 
-	orch := loadOrchestrator(s)
-	summary := executeSchedule(cmd.Context(), orch, scheduler.Schedule{
-		Name: found.Name, Cron: found.Cron, Enabled: found.Enabled,
-		Scope: found.Scope, Provider: found.Provider,
-	})
-	printCollectionSummary(out, summary)
+	if orch == nil {
+		orch = loadOrchestrator(s)
+	}
+	summary := executeSchedule(cmd.Context(), orch, sched)
+	if !asJSON {
+		printCollectionSummary(out, summary)
+	}
 
 	if summary.Failed > 0 {
-		if err := s.MarkFailed(name, now, fmt.Sprintf("%d tools failed", summary.Failed)); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", name, err)
+		rec.Result = "failed"
+		rec.Reason = fmt.Sprintf("%d tools failed", summary.Failed)
+		if err := s.MarkFailed(sched.Name, now, rec.Reason); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", sched.Name, err)
 		}
-	} else {
-		if err := s.MarkCompleted(name, now); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", name, err)
-		}
+		return rec
 	}
 
-	return nil
+	rec.Result = "executed"
+	if err := s.MarkCompleted(sched.Name, now); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", sched.Name, err)
+	}
+	return rec
 }
 
 // loadOrchestrator creates an Orchestrator from schedule-task-tool mappings in config.
