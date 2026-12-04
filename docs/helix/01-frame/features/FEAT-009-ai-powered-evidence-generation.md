@@ -67,7 +67,7 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 - FR-001: Generate evidence for a single task via `grctool evidence generate <task-id>`
 - FR-002: Bulk generation via `grctool evidence generate --all`
-- FR-003: Multi-phase pipeline: context → data collection → prompt assembly → AI generation → output
+- FR-003: Multi-phase pipeline: context → data collection → prompt assembly → output. The pipeline ends at prompt assembly; a human or external agent writes the narrative.
 - FR-004: Context includes: task description, guidance, related controls, related policies, template variables
 - FR-005: Optional tool data collection (`--with-tool-data`) executing relevant tools for the task
 - FR-006: Prompt-as-data pattern — tools produce structured JSON; prompt assembler creates AI input
@@ -191,10 +191,10 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 ## Dependencies
 
-- **FEAT-005**: Configuration (Claude API key, model parameters, output settings)
+- **FEAT-005**: Configuration (output settings). GRCTool does not require a Claude API key or model parameters.
 - **FEAT-007**: Synced data (evidence tasks, controls, policies for context)
 - **FEAT-008**: Tool framework (infrastructure data collection)
-- **Claude AI API**: Anthropic API for evidence synthesis
+- Narrative synthesis is not a GRCTool call to the Claude API or any model API. A human or external agent writes it from the assembled prompt.
 
 ---
 
