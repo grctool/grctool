@@ -187,9 +187,9 @@ This document defines the security requirements for GRCTool, an agentic complian
 - **As a** system
 - **I must** never log sensitive credential data
 - **So that** credentials cannot be leaked through log files or console output
-- **Implementation Note**: `[NOT YET IMPLEMENTED]` The `RedactionHook` in `internal/logger/zerolog_logger.go` is a stub -- the `Run` method is a no-op. Log-level field redaction is not yet active; redaction currently only occurs at the tool output layer (`RedactSensitiveData` in `internal/tools/output.go`). The acceptance criteria below describe the target state.
+- **Implementation Note**: Field-name redaction at log time is implemented in `internal/logger/zerolog_logger.go`. `ZerologLogger` stores `Config.RedactFields` and replaces values for case-insensitive exact field-name matches with `[REDACTED]` in `addFieldToEvent` and `addFieldToContext`. `RedactionHook.Run` remains a no-op; redaction is not a second hook framework. Tool-output redaction (`RedactSensitiveData` in `internal/tools/output.go`) is unchanged. URL sanitization, bearer-token message scanning, and auth-error message scrubbing are separate and not covered by this field-name redaction.
 - **Acceptance Criteria**:
-  - [ ] Default redaction fields include: `password`, `token`, `key`, `secret`, `api_key`, `cookie`
+  - [x] Default redaction fields include: `password`, `token`, `key`, `secret`, `api_key`, `cookie`
   - [ ] URL sanitization is enabled by default (`sanitize_urls: true`) to strip query parameters containing secrets
   - [ ] Log buffer size is configurable (default: 100 entries) with configurable flush intervals (default: 5s)
   - [ ] Bearer tokens are never included in log output

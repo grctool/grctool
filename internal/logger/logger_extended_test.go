@@ -640,8 +640,69 @@ func TestCreateMultiLogger_NoLoggers(t *testing.T) {
 func TestRedactionHook_DoesNotCrash(t *testing.T) {
 	t.Parallel()
 	hook := RedactionHook{}
-	// Just verify it doesn't panic
-	hook.Run(nil, zerolog.InfoLevel, "test message")
+	// The hook is a no-op. Field-name redaction happens when fields are added.
+	assert.NotPanics(t, func() {
+		hook.Run(nil, zerolog.InfoLevel, "test message")
+	})
+}
+
+func TestZerologLogger_RedactsConfiguredFieldNames(t *testing.T) {
+	t.Parallel()
+
+	const secret = "s3cret-token-value-9f3a"
+	var buf bytes.Buffer
+	log := &ZerologLogger{
+		logger:       zerolog.New(&buf).Level(zerolog.TraceLevel),
+		redactFields: []string{"password", "token", "key", "secret", "api_key", "cookie"},
+	}
+
+	log.Info("auth",
+		Field{Key: "token", Value: secret},
+		Field{Key: "owner", Value: "ada"},
+	)
+
+	output := buf.String()
+	assert.Contains(t, output, "[REDACTED]")
+	assert.NotContains(t, output, secret)
+	assert.Contains(t, output, "ada")
+	assert.Contains(t, output, `"token":"[REDACTED]"`)
+
+	buf.Reset()
+	child := log.WithFields(Field{Key: "api_key", Value: secret}).
+		WithComponent("auth").
+		RequestLogger("req-1").
+		WithContext(context.Background())
+	child.Info("child",
+		Field{Key: "cookie", Value: secret},
+		Field{Key: "KEY", Value: errors.New(secret)},
+		Field{Key: "api_key_id", Value: "visible-key-id"},
+		Field{Key: "path", Value: "/ok"},
+	)
+
+	output = buf.String()
+	assert.Contains(t, output, "[REDACTED]")
+	assert.NotContains(t, output, secret)
+	assert.Contains(t, output, "visible-key-id")
+	assert.Contains(t, output, "/ok")
+	assert.Contains(t, output, `"cookie":"[REDACTED]"`)
+	assert.Contains(t, output, `"KEY":"[REDACTED]"`)
+}
+
+func TestNewZerologLogger_CopiesRedactFields(t *testing.T) {
+	t.Parallel()
+	fields := []string{"token"}
+	cfg := &Config{Level: InfoLevel, Format: "json", Output: "stderr", RedactFields: fields}
+	log, err := NewZerologLogger(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"token"}, log.redactFields)
+
+	fields[0] = "mutated"
+	assert.Equal(t, []string{"token"}, log.redactFields)
+
+	child := log.WithComponent("cli").(*ZerologLogger)
+	assert.Equal(t, []string{"token"}, child.redactFields)
+	child.redactFields[0] = "changed"
+	assert.Equal(t, []string{"token"}, log.redactFields)
 }
 
 // --- Global logger tests ---

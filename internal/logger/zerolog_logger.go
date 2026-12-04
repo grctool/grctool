@@ -28,9 +28,11 @@ import (
 	"github.com/rs/zerolog/diode"
 )
 
-// ZerologLogger wraps zerolog for our logging needs
+// ZerologLogger wraps zerolog for our logging needs.
+// redactFields are matched by exact field name, case-insensitively.
 type ZerologLogger struct {
-	logger zerolog.Logger
+	logger       zerolog.Logger
+	redactFields []string
 }
 
 // NewZerologLogger creates a new zerolog-based logger
@@ -86,7 +88,37 @@ func NewZerologLogger(config *Config) (*ZerologLogger, error) {
 		logger = logger.With().Caller().Logger()
 	}
 
-	return &ZerologLogger{logger: logger}, nil
+	return &ZerologLogger{
+		logger:       logger,
+		redactFields: copyStrings(config.RedactFields),
+	}, nil
+}
+
+func copyStrings(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
+}
+
+func (l *ZerologLogger) withLogger(logger zerolog.Logger) *ZerologLogger {
+	return &ZerologLogger{
+		logger:       logger,
+		redactFields: copyStrings(l.redactFields),
+	}
+}
+
+const redactedValue = "[REDACTED]"
+
+func (l *ZerologLogger) shouldRedact(key string) bool {
+	for _, name := range l.redactFields {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseZerologLevel converts our LogLevel to zerolog.Level
@@ -139,15 +171,15 @@ func (l *ZerologLogger) WithFields(fields ...Field) Logger {
 	for _, field := range fields {
 		newLogger = l.addFieldToContext(newLogger, field)
 	}
-	return &ZerologLogger{logger: newLogger.Logger()}
+	return l.withLogger(newLogger.Logger())
 }
 
 func (l *ZerologLogger) WithContext(ctx context.Context) Logger {
-	return &ZerologLogger{logger: l.logger.With().Ctx(ctx).Logger()}
+	return l.withLogger(l.logger.With().Ctx(ctx).Logger())
 }
 
 func (l *ZerologLogger) WithComponent(component string) Logger {
-	return &ZerologLogger{logger: l.logger.With().Str("component", component).Logger()}
+	return l.withLogger(l.logger.With().Str("component", component).Logger())
 }
 
 // TraceOperation implementation
@@ -161,7 +193,7 @@ func (l *ZerologLogger) TraceOperation(operation string) Tracer {
 }
 
 func (l *ZerologLogger) RequestLogger(requestID string) Logger {
-	return &ZerologLogger{logger: l.logger.With().Str("request_id", requestID).Logger()}
+	return l.withLogger(l.logger.With().Str("request_id", requestID).Logger())
 }
 
 func (l *ZerologLogger) DumpJSON(obj interface{}, msg string) {
@@ -187,6 +219,9 @@ func (l *ZerologLogger) addFields(event *zerolog.Event, fields ...Field) *zerolo
 
 // Helper method to add a field to a zerolog event
 func (l *ZerologLogger) addFieldToEvent(event *zerolog.Event, field Field) *zerolog.Event {
+	if l.shouldRedact(field.Key) {
+		return event.Str(field.Key, redactedValue)
+	}
 	switch v := field.Value.(type) {
 	case string:
 		return event.Str(field.Key, v)
@@ -211,6 +246,9 @@ func (l *ZerologLogger) addFieldToEvent(event *zerolog.Event, field Field) *zero
 
 // Helper method to add a field to a zerolog context
 func (l *ZerologLogger) addFieldToContext(ctx zerolog.Context, field Field) zerolog.Context {
+	if l.shouldRedact(field.Key) {
+		return ctx.Str(field.Key, redactedValue)
+	}
 	switch v := field.Value.(type) {
 	case string:
 		return ctx.Str(field.Key, v)
@@ -370,13 +408,12 @@ func CreateMultiLogger(consoleConfig, fileConfig *Config) (Logger, error) {
 	return NewMultiLogger(loggers...), nil
 }
 
-// Hook for sensitive field redaction
+// RedactionHook is retained so existing hook wiring still compiles.
+// Field-name redaction is applied in addFieldToEvent and addFieldToContext.
 type RedactionHook struct {
 }
 
 func (h RedactionHook) Run(e *zerolog.Event, level zerolog.Level, msg string) {
-	// This would require more complex implementation to intercept and modify fields
-	// For now, we'll handle redaction at the field addition level
 }
 
 // ParseLogLevel converts a string to LogLevel

@@ -19,9 +19,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"strconv"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -100,7 +100,7 @@ func (m *MockEvidenceService) SaveEvidenceToFile(outputDir string, record interf
 // Test helper to create test evidence tasks
 func createTestEvidenceTask(id int, refID string, name string, completed bool) domain.EvidenceTask {
 	return domain.EvidenceTask{
-		ID: strconv.Itoa(id),
+		ID:          strconv.Itoa(id),
 		ReferenceID: refID,
 		Name:        name,
 		Description: fmt.Sprintf("Test description for %s", name),
@@ -238,7 +238,7 @@ func TestFormatContextAsMarkdown(t *testing.T) {
 		Description:        "Test task description",
 	}
 
-	context := &EvidenceGenerationContext{
+	context := &evidence.EvidenceGenerationContext{
 		Task:             task,
 		ApplicableTools:  []string{"github-permissions", "terraform-security-indexer"},
 		ExistingEvidence: []string{"2024-Q4/evidence.csv"},
@@ -249,7 +249,7 @@ func TestFormatContextAsMarkdown(t *testing.T) {
 		},
 	}
 
-	markdown := formatContextAsMarkdown(context, task, "2025-Q1")
+	markdown := evidence.FormatContextAsMarkdown(context, task, "2025-Q1")
 
 	// Verify key sections are present
 	assert.Contains(t, markdown, "# Evidence Generation Context: ET-0001")
