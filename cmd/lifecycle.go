@@ -18,9 +18,11 @@ package cmd
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/lifecycle"
+	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
 )
@@ -30,16 +32,18 @@ var validEntityTypes = map[string]bool{
 	"policy":        true,
 	"control":       true,
 	"evidence_task": true,
+	"audit_period":  true,
 }
 
 // lifecycleCmd is the parent command for lifecycle management.
 var lifecycleCmd = &cobra.Command{
 	Use:   "lifecycle",
 	Short: "Manage compliance entity lifecycles",
-	Long: `Manage lifecycle states for compliance entities (policies, controls, evidence tasks).
+	Long: `Manage lifecycle states for compliance entities (policies, controls, evidence tasks, audit periods).
 
 Each entity type has a defined state machine with valid states and transitions.
-Use subcommands to view status and manually transition entities between states.`,
+Use subcommands to view status and manually transition entities between states.
+Audit periods are stored in the period store, not with policies, controls, or evidence tasks.`,
 }
 
 // lifecycleStatusCmd shows lifecycle states.
@@ -49,7 +53,7 @@ var lifecycleStatusCmd = &cobra.Command{
 	Long: `Show the lifecycle state machine for an entity type, including all valid states
 and transitions. If no entity type is specified, shows all entity types.
 
-Valid entity types: policy, control, evidence_task`,
+Valid entity types: policy, control, evidence_task, audit_period`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runLifecycleStatus,
 }
@@ -61,9 +65,10 @@ var lifecycleTransitionCmd = &cobra.Command{
 	Long: `Manually transition a compliance entity to a new lifecycle state.
 
 The transition is validated against the state machine to ensure it is allowed.
-The new state is persisted to the entity's storage file.
+Policy, control, and evidence task state is persisted on the entity.
+Audit period state is persisted in the period store.
 
-Valid entity types: policy, control, evidence_task`,
+Valid entity types: policy, control, evidence_task, audit_period`,
 	Args: cobra.ExactArgs(3),
 	RunE: runLifecycleTransition,
 }
@@ -83,6 +88,8 @@ func getStateMachine(entityType string) (*lifecycle.StateMachine, error) {
 		return lifecycle.NewControlStateMachine(), nil
 	case "evidence_task":
 		return lifecycle.NewEvidenceTaskStateMachine(), nil
+	case "audit_period":
+		return lifecycle.NewAuditPeriodStateMachine(), nil
 	default:
 		valid := make([]string, 0, len(validEntityTypes))
 		for k := range validEntityTypes {
@@ -95,7 +102,7 @@ func getStateMachine(entityType string) (*lifecycle.StateMachine, error) {
 func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 
-	entityTypes := []string{"policy", "control", "evidence_task"}
+	entityTypes := []string{"policy", "control", "evidence_task", "audit_period"}
 	if len(args) == 1 {
 		entityTypes = []string{args[0]}
 	}
@@ -110,8 +117,11 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 		if err := printStateMachine(cmd, et); err != nil {
 			return err
 		}
-		// Try to show stored entity states if storage is available.
-		if store != nil {
+		if et == "audit_period" {
+			if err := printAuditPeriodStates(cmd); err != nil {
+				return err
+			}
+		} else if store != nil {
 			printEntityStates(cmd, et, store)
 		}
 		if i < len(entityTypes)-1 {
@@ -211,6 +221,72 @@ func printEntityStates(cmd *cobra.Command, entityType string, store *storage.Sto
 	}
 }
 
+// printAuditPeriodStates lists periods from the period store. Configured periods
+// are reconciled first so a period advanced by transition keeps that state, and
+// a period that exists only in config is visible. Audit periods are not read
+// from policy, control, or evidence-task storage.
+func printAuditPeriodStates(cmd *cobra.Command) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil
+	}
+
+	stateDir := scheduleStateDir(cfg)
+	now := time.Now().UTC()
+	if _, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); err != nil {
+		return fmt.Errorf("loading audit periods: %w", err)
+	}
+
+	store := lifecycle.NewPeriodStore(stateDir)
+	periods, err := store.List()
+	if err != nil {
+		return fmt.Errorf("listing audit periods: %w", err)
+	}
+
+	out := cmd.OutOrStdout()
+	fmt.Fprintln(out)
+	if len(periods) == 0 {
+		fmt.Fprintln(out, "No audit periods.")
+		return nil
+	}
+
+	fmt.Fprintf(out, "Audit periods (%d):\n", len(periods))
+	for _, p := range periods {
+		fmt.Fprintf(out, "  %s  state: %s  window: %s .. %s\n",
+			p.Name, p.State, p.Start.Format(time.RFC3339), p.End.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// transitionAuditPeriod applies a validated transition through the period store.
+// Unknown period names fail. The change is not written onto policy, control, or
+// evidence-task entities.
+func transitionAuditPeriod(cmd *cobra.Command, name string, to lifecycle.State) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+
+	stateDir := scheduleStateDir(cfg)
+	now := time.Now().UTC()
+	if _, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); err != nil {
+		return fmt.Errorf("loading audit periods: %w", err)
+	}
+
+	store := lifecycle.NewPeriodStore(stateDir)
+	updated, err := store.Transition(name, to, now, "")
+	if err != nil {
+		return err
+	}
+
+	from := to
+	if n := len(updated.History); n > 0 {
+		from = updated.History[n-1].From
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Transitioned audit_period %s: %s -> %s\n", name, from, to)
+	return nil
+}
+
 func printStateMachine(cmd *cobra.Command, entityType string) error {
 	out := cmd.OutOrStdout()
 
@@ -271,6 +347,10 @@ func runLifecycleTransition(cmd *cobra.Command, args []string) error {
 	if !sm.IsValidState(targetState) {
 		return fmt.Errorf("invalid state %q for entity type %q (valid states: %s)",
 			newState, entityType, joinStates(sm.States))
+	}
+
+	if entityType == "audit_period" {
+		return transitionAuditPeriod(cmd, entityID, targetState)
 	}
 
 	// Load config and storage to read/write entity state.

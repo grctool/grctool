@@ -8,7 +8,7 @@ priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
 created: 2026-03-17
-updated: 2026-04-02
+updated: 2026-12-03
 ---
 
 # FEAT-003: Document & Audit Lifecycle Scheduler
@@ -22,20 +22,19 @@ updated: 2026-04-02
 | Owner | TBD |
 | Target | TBD |
 
-**Implementation status (2026-06-17):** Lifecycle state machines for policies,
-controls, and evidence tasks are implemented in `internal/lifecycle/`, and a
-scheduler package exists in `internal/scheduler/` with cron expression support
-and an orchestrator. CLI commands exist under `grctool lifecycle` and
-`grctool schedule`. Persistence and execution — previously the open gaps — are
-now done: lifecycle state is persisted onto entities via the `StorageService`
-(`cmd/lifecycle.go`), scheduler state is persisted with atomic writes to
-`<data_dir>/.state/schedule_state.yaml` (`internal/scheduler/scheduler.go`
-`SaveState`/`LoadState`), and `grctool schedule run` executes real tool
-collection through the orchestrator using config-driven `TaskToolMappings`
-(`cmd/schedule.go`). The audit-period lifecycle state machine now exists in
-`internal/lifecycle/audit_period.go` (4 of 4 models). Remaining work is
-operator-facing wiring of that machine through `grctool lifecycle` /
-`grctool schedule`, and JSON output for `schedule run`.
+**Implementation status (2026-12-03):** All four lifecycle state machines
+(policy, control, evidence task, and audit period) exist in `internal/lifecycle/`.
+Operator commands bind the audit-period machine. `grctool lifecycle status` and
+`grctool lifecycle transition` accept entity type `audit_period` and read or
+update periods through `PeriodStore`
+(`<data_dir>/.state/audit_period_state.yaml`), not policy, control, or
+evidence-task storage. `grctool schedule` loads those periods with
+`LoadAuditPeriods` and `SetAuditPeriods`. `schedule list` and `schedule status`
+show each schedule's audit period and whether it is collecting. `schedule run`
+skips a schedule whose named period is not collecting unless `--force` is set,
+and `--output json` lists what ran or was skipped. Scheduler run state remains
+in `<data_dir>/.state/schedule_state.yaml`, and `schedule run` still executes
+tool collection through the orchestrator.
 
 ## Problem Statement
 
@@ -47,21 +46,6 @@ that schedule defined, so later periods do not erase earlier ones. The gap
 pass that captures and evaluates only tasks missing the current window is
 `grctool evidence update`. `grctool schedule run` stays the cron trigger. It
 does not select by missing evidence, and it does not evaluate.
-
-**Current state (2026-06-17):** Lifecycle state machines (policy, control,
-evidence task) are implemented with validated transitions. A scheduler package
-with cron expression support and an orchestrator exists. CLI surfaces for
-`grctool lifecycle` and `grctool schedule` are registered. Lifecycle state
-persistence and end-to-end schedule execution are now complete: lifecycle state
-is persisted onto entities via the `StorageService` (`cmd/lifecycle.go`),
-scheduler state is durably stored with atomic writes to
-`<data_dir>/.state/schedule_state.yaml`
-(`internal/scheduler/scheduler.go` `SaveState`/`LoadState`), and `grctool
-schedule run` executes real tool collection through the orchestrator using
-config-driven `TaskToolMappings` (`cmd/schedule.go`). The remaining gaps are
-the audit-PERIOD lifecycle state machine (only 3 of the 4 lifecycle models —
-policy, control, evidence task — are implemented) and JSON output for
-`schedule run`.
 
 Organizations operating under SOC 2 Type II and ISO 27001 need:
 

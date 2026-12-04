@@ -321,4 +321,5 @@ func TestLifecycleStatusCmd_AllEntityTypes(t *testing.T) {
 	assert.Contains(t, output, "policy Lifecycle")
 	assert.Contains(t, output, "control Lifecycle")
 	assert.Contains(t, output, "evidence_task Lifecycle")
+	assert.Contains(t, output, "audit_period Lifecycle")
 }
