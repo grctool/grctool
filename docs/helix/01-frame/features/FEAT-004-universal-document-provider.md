@@ -30,14 +30,14 @@ sync orchestrator (`internal/sync/orchestrator.go`) exist. Append-only
 native-ID ledgers for policies, controls, and evidence tasks ship in
 `internal/registry/reference_ledger.go`: a claim that would reassign an
 allocated reference is rejected. Provider sync pull binds new entities through
-`LedgerBinder` (`internal/sync/orchestrator.go`). The gap this status can point
-at is runtime factory registration. There is no `internal/providers/builtin`
-package. `RegisterFactory` (`internal/providers/factory.go`) is called only
-from `internal/providers/factory_test.go`, so `cmd/root.go` initializes a
-registry with no `tugboat`, `accountablehq`, or `gdrive` factory. Acceptance
-history that is actually in the tree is `AR-2026-04-01-repo` and
-`AR-2026-06-17-repo`. Later reconciliation is
-`docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`.
+`LedgerBinder` (`internal/sync/orchestrator.go`). Startup registers `tugboat`,
+`accountablehq`, and `gdrive` factories from `internal/providers/register`
+(`register.Install`, called by `cmd/root.go` before `InitGlobalRegistry`).
+`initToolRegistry` passes `EffectiveProviders`, so an implicit Tugboat entry
+is included when the providers list is empty. There is no
+`internal/providers/builtin` package. Acceptance history that is actually in
+the tree is `AR-2026-04-01-repo` and `AR-2026-06-17-repo`. Later reconciliation
+is `docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`.
 
 ---
 

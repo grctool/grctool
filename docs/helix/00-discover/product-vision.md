@@ -24,9 +24,9 @@ As of 2026-12-04, GRCTool's primary purpose is **ownership of the compliance
 system of record**, not mirroring an external one. The shipped product is
 multi-provider in code: the provider framework, registry, and sync orchestrator
 are in the tree, and Tugboat Logic, AccountableHQ, and Google Drive provider
-implementations exist alongside one another. Config does not install those
-types: there is no `internal/providers/builtin` package, and `RegisterFactory`
-has no production caller. Local storage is the authoritative store —
+implementations exist alongside one another. Config installs those types:
+`cmd/root.go` calls `register.Install` before `InitGlobalRegistry`. There is
+no `internal/providers/builtin` package. Local storage is the authoritative store —
 GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys, and
 provider-native identifiers are recorded as external IDs against them.
 
