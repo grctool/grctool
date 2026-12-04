@@ -6,13 +6,15 @@ package providers
 import (
 	"fmt"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/testhelpers"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func testLogger(t *testing.T) logger.Logger {
@@ -193,6 +195,50 @@ func TestGlobalRegistry_BeforeInit(t *testing.T) {
 	defer func() { globalRegistry = saved }()
 
 	assert.Nil(t, GlobalRegistry())
+}
+
+func TestEffectiveProviders_ImplicitTugboatCarriesSettings(t *testing.T) {
+	t.Parallel()
+	app := &config.Config{
+		Tugboat: config.TugboatConfig{
+			BaseURL:      "https://example.invalid",
+			OrgID:        "42",
+			Timeout:      30 * time.Second,
+			RateLimit:    10,
+			AuthMode:     "browser",
+			CookieHeader: "session=not-a-secret",
+			Username:     "user",
+			Password:     "not-a-secret",
+		},
+	}
+
+	got := EffectiveProviders(app)
+	require.Len(t, got, 1)
+	assert.Equal(t, "tugboat", got[0].Name)
+	assert.Equal(t, "tugboat", got[0].Type)
+	assert.True(t, got[0].Enabled)
+	assert.Equal(t, "https://example.invalid", got[0].Settings["base_url"])
+	assert.Equal(t, "42", got[0].Settings["org_id"])
+	assert.Equal(t, "30s", got[0].Settings["timeout"])
+	assert.Equal(t, "10", got[0].Settings["rate_limit"])
+	assert.Equal(t, "browser", got[0].Settings["auth_mode"])
+	assert.Equal(t, "session=not-a-secret", got[0].Settings["cookie_header"])
+	assert.Equal(t, "user", got[0].Settings["username"])
+	assert.Equal(t, "not-a-secret", got[0].Settings["password"])
+}
+
+func TestEffectiveProviders_ExplicitListUnchanged(t *testing.T) {
+	t.Parallel()
+	explicit := config.ProviderConfig{Name: "custom", Type: "tugboat", Enabled: true}
+	app := &config.Config{
+		Tugboat: config.TugboatConfig{BaseURL: "https://example.invalid", OrgID: "1"},
+		Providers: config.ProvidersConfig{
+			Providers: []config.ProviderConfig{explicit},
+		},
+	}
+	got := EffectiveProviders(app)
+	require.Len(t, got, 1)
+	assert.Equal(t, explicit, got[0])
 }
 
 func TestInitGlobalRegistry_Empty(t *testing.T) {

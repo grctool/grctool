@@ -19,12 +19,14 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/providers"
+	"github.com/grctool/grctool/internal/providers/register"
 	"github.com/grctool/grctool/internal/tools"
-	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var cfgFile string
@@ -273,7 +275,12 @@ func initToolRegistry() {
 		log.Warn("Failed to initialize tool registry", logger.Error(err))
 	}
 
-	// Initialize global provider registry from config
+	// Initialize global provider registry from config. Install runs first so
+	// tugboat, accountablehq, and gdrive have factories. EffectiveProviders
+	// keeps an implicit Tugboat entry when the providers list is empty.
 	provLog := logger.WithComponent("providers")
-	providers.InitGlobalRegistry(cfg.Providers, provLog)
+	register.Install()
+	providers.InitGlobalRegistry(config.ProvidersConfig{
+		Providers: providers.EffectiveProviders(cfg),
+	}, provLog)
 }

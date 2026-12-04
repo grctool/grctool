@@ -6,6 +6,7 @@ package providers
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
@@ -48,7 +49,7 @@ func InitGlobalRegistry(cfg config.ProvidersConfig, log logger.Logger) *Provider
 }
 
 // RegisterFactory registers a factory function for a provider type.
-// Call this from provider packages' init() or from explicit setup code.
+// Production startup calls register.Install before InitGlobalRegistry.
 func RegisterFactory(typeName string, factory ProviderFactoryFunc) {
 	factories[typeName] = factory
 }
@@ -114,6 +115,8 @@ func InitFromConfig(cfg config.ProvidersConfig, registry *ProviderRegistry, log 
 // EffectiveProviders returns the provider entries to register for an
 // application config. When the config declares no providers explicitly but
 // Tugboat Logic is configured, an implicit Tugboat entry is synthesized.
+// Connection fields from the legacy tugboat block are copied into settings
+// so the tugboat factory can build a client. Secret values are not logged.
 func EffectiveProviders(app *config.Config) []config.ProviderConfig {
 	if app == nil {
 		return nil
@@ -124,11 +127,40 @@ func EffectiveProviders(app *config.Config) []config.ProviderConfig {
 	if app.Tugboat.BaseURL == "" && app.Tugboat.OrgID == "" {
 		return nil
 	}
-	return []config.ProviderConfig{{
-		Name:    "tugboat",
-		Type:    "tugboat",
-		Enabled: true,
-	}}
+	return []config.ProviderConfig{implicitTugboat(app.Tugboat)}
+}
+
+func implicitTugboat(tb config.TugboatConfig) config.ProviderConfig {
+	settings := map[string]string{}
+	set := func(key, value string) {
+		if value != "" {
+			settings[key] = value
+		}
+	}
+	set("base_url", tb.BaseURL)
+	set("org_id", tb.OrgID)
+	if tb.Timeout > 0 {
+		set("timeout", tb.Timeout.String())
+	}
+	if tb.RateLimit > 0 {
+		set("rate_limit", strconv.Itoa(tb.RateLimit))
+	}
+	set("auth_mode", tb.AuthMode)
+	set("cookie_header", tb.CookieHeader)
+	set("username", tb.Username)
+	set("password", tb.Password)
+	if tb.LogAPIRequests {
+		set("log_api_requests", "true")
+	}
+	if tb.LogAPIResponses {
+		set("log_api_responses", "true")
+	}
+	return config.ProviderConfig{
+		Name:     "tugboat",
+		Type:     "tugboat",
+		Enabled:  true,
+		Settings: settings,
+	}
 }
 
 // Setting returns the named provider setting, expanding a ${ENV_VAR}

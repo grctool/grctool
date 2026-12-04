@@ -21,9 +21,9 @@ As of 2026-12-04, GRCTool's primary purpose is **ownership of the compliance
 system of record**, not mirroring an external one. The provider framework,
 registry, and sync orchestrator are in the tree, and `grctool provider status`
 reports whatever the registry was given. AccountableHQ and Google Drive
-provider implementations exist, but `RegisterFactory` has no production caller
-and there is no `internal/providers/builtin` package, so config does not
-install those types. The local filesystem holds the authoritative record;
+provider implementations exist, and startup registers their factories
+(`internal/providers/register`, called from `cmd/root.go` before
+`InitGlobalRegistry`). There is no `internal/providers/builtin` package. The local filesystem holds the authoritative record;
 external platforms hold copies.
 
 Requirements below are current-product requirements unless explicitly marked
@@ -387,7 +387,7 @@ as an unimplemented user story, not as current product.
 | FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | In Progress | SyncProvider in `internal/providers/accountablehq/` lists and pushes policies, controls, and evidence tasks; remaining scope is live-tenant validation (hx-c9966d70), not missing entity methods |
 | FEAT-002 | Google Drive Bidirectional Sync | P1 | In Progress | Bidirectional SyncProvider in `internal/providers/gdrive/`; `grctool sync provider` runs the cycle; remaining scope is live-tenant validation (hx-c9966d70), not a missing factory in this feature |
 | FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | In Progress | Operator commands bind the audit-period machine (`grctool lifecycle`, `grctool schedule`); the state machine is not pending |
-| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. No `internal/providers/builtin` package; `RegisterFactory` has no production caller (`internal/providers/factory.go`) |
+| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. Startup registers `tugboat`, `accountablehq`, and `gdrive` factories (`internal/providers/register`, called from `cmd/root.go` before `InitGlobalRegistry`). No `internal/providers/builtin` package. |
 
 ## References
 
