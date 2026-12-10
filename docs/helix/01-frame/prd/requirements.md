@@ -386,7 +386,7 @@ as an unimplemented user story, not as current product.
 |---------|------|----------|--------|-------|
 | FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | In Progress | SyncProvider in `internal/providers/accountablehq/` lists and pushes policies, controls, and evidence tasks; remaining scope is live-tenant validation (hx-c9966d70), not missing entity methods |
 | FEAT-002 | Google Drive Bidirectional Sync | P1 | In Progress | Bidirectional SyncProvider in `internal/providers/gdrive/`; `grctool sync provider` runs the cycle; remaining scope is live-tenant validation (hx-c9966d70), not a missing factory in this feature |
-| FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | In Progress | Operator commands bind the audit-period machine (`grctool lifecycle`, `grctool schedule`); the state machine is not pending |
+| FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | In Progress | Operator commands bind the audit-period machine (`grctool lifecycle`, `grctool schedule`). Remaining: policy review reminders, control testing cadence flags, and event-driven schedules |
 | FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. Startup registers `tugboat`, `accountablehq`, and `gdrive` factories (`internal/providers/register`, called from `cmd/root.go` before `InitGlobalRegistry`). No `internal/providers/builtin` package. |
 
 ## References
