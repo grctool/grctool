@@ -8,7 +8,7 @@ priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
 created: 2026-03-17
-updated: 2026-12-03
+updated: 2026-12-09
 ---
 
 # FEAT-003: Document & Audit Lifecycle Scheduler
@@ -34,7 +34,9 @@ show each schedule's audit period and whether it is collecting. `schedule run`
 skips a schedule whose named period is not collecting unless `--force` is set,
 and `--output json` lists what ran or was skipped. Scheduler run state remains
 in `<data_dir>/.state/schedule_state.yaml`, and `schedule run` still executes
-tool collection through the orchestrator.
+tool collection through the orchestrator. The feature stays in progress:
+policy review reminders (US-005), control testing cadence flags (US-006),
+and event-driven schedules are not implemented.
 
 ## Problem Statement
 

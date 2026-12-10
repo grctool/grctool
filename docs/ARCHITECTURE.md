@@ -132,7 +132,7 @@ grctool/
 │   │   └── docs/               # Document storage logic
 │   │
 │   ├── templates/               # Templates
-│   │   └── prompts/            # Claude AI prompts
+│   │   └── prompts/            # Prompt files for an external agent
 │   │
 │   ├── tools/                   # Evidence collection tools
 │   │   ├── interface.go        # Tool interface
@@ -228,9 +228,8 @@ Services contain business logic and orchestrate workflows.
 **Service Pattern:**
 ```go
 type EvidenceService struct {
-    storage     Storage
-    tugboat     TugboatClient
-    claude      ClaudeClient
+    storage      Storage
+    tugboat      TugboatClient
     toolRegistry ToolRegistry
 }
 
@@ -309,8 +308,8 @@ Adapters implement integrations with external systems.
 **Key Adapters:**
 - **Tugboat Client** - Tugboat Logic REST API
 - **GitHub Client** - GitHub REST and GraphQL APIs
-- **Claude Client** - Anthropic Claude API
 - **Google Workspace Client** - Google Admin SDK
+- **Prompt files** - assembled for a human or external agent; GRCTool does not call a model API
 
 ## Design Patterns
 
@@ -360,7 +359,6 @@ func (f *ServiceFactory) NewEvidenceService() *EvidenceService {
     return &EvidenceService{
         storage: f.storage,
         tugboat: f.NewTugboatClient(),
-        claude:  f.NewClaudeClient(),
     }
 }
 ```
@@ -446,13 +444,13 @@ Evidence Service
     │        │
     │        ▼
     ├──► Assemble Prompt ──► Prompt Templates
+    │        │
+    │        ▼
+    │    Prompt package on disk
+    │        │
+    │        ▼
+    │    Human or external agent writes the narrative
     │
-    ├──► Generate Evidence ──► Claude API
-    │        │
-    │        ▼
-    │    AI-Generated Evidence
-    │        │
-    │        ▼
     └──► Save Evidence ──► Storage
               │
               ▼
