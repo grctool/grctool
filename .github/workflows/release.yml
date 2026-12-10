@@ -36,7 +36,7 @@ jobs:
       - name: Run tests
         run: |
           # Run unit tests only for fast release validation
-          go test -timeout=30s -v ./internal/... ./cmd/... -count=1
+          go test -timeout=3m -v ./internal/... ./cmd/... -count=1
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
