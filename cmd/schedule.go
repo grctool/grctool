@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -46,7 +47,7 @@ Use subcommands to list, check status, and execute scheduled tasks.`,
 var scheduleListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all configured schedules",
-	Long:  `Display all configured schedules with their cron expression, enabled state, scope, provider, audit period, whether that period is collecting, last run, and next due time.`,
+	Long:  `Display all configured schedules with their cron expression, trigger, enabled state, scope, provider, audit period, whether that period is collecting, last run, and next due time.`,
 	RunE:  runScheduleList,
 }
 
@@ -64,7 +65,11 @@ var scheduleRunCmd = &cobra.Command{
 	Short: "Execute due schedules",
 	Long: `Execute all due schedules, or a specific named schedule.
 
-By default, only schedules that are currently due will be executed.
+By default, only periodic schedules that are currently due will be executed.
+Event and manual schedules are not cron-due. Name a manual schedule to run it,
+or pass --event to run schedules listening for that event (post_sync also runs
+after a successful sync). Pass --control to run every evidence task mapped to
+that control.
 Use --force to run a schedule regardless of whether it is due or its audit period is collecting.
 Use --dry-run to preview what would be executed without making changes.
 Use --output json for a list of schedules that ran or were skipped.
@@ -88,6 +93,8 @@ func init() {
 	scheduleRunCmd.Flags().Bool("dry-run", false, "show what would execute without running")
 	scheduleRunCmd.Flags().Bool("force", false, "run even if not due or the audit period is not collecting")
 	scheduleRunCmd.Flags().String("output", "", "output format: json (default: human text)")
+	scheduleRunCmd.Flags().String("event", "", "run enabled schedules listening for this event")
+	scheduleRunCmd.Flags().String("control", "", "run evidence tasks mapped to this control reference")
 }
 
 // scheduleStateDir is the directory shared by schedule state and audit-period state.
@@ -187,8 +194,8 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 
 	now := time.Now().UTC()
 	w := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tCRON\tENABLED\tSCOPE\tPROVIDER\tLAST RUN\tNEXT DUE\tPERIOD\tCOLLECTING")
-	fmt.Fprintln(w, "----\t----\t-------\t-----\t--------\t--------\t--------\t------\t----------")
+	fmt.Fprintln(w, "NAME\tCRON\tTRIGGER\tENABLED\tSCOPE\tPROVIDER\tLAST RUN\tNEXT DUE\tPERIOD\tCOLLECTING")
+	fmt.Fprintln(w, "----\t----\t-------\t-------\t-----\t--------\t--------\t--------\t------\t----------")
 
 	for _, sc := range schedules {
 		enabled := "yes"
@@ -217,8 +224,8 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 		}
 
 		period, collecting := auditPeriodDisplay(s, sc.AuditPeriod, now)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			sc.Name, sc.Cron, enabled, scope, provider, lastRun, nextDue, period, collecting)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			sc.Name, sc.Cron, scheduler.NormalizeTrigger(sc.Trigger), enabled, scope, provider, lastRun, nextDue, period, collecting)
 	}
 
 	return w.Flush()
@@ -344,6 +351,8 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 
 	// Evidence task due/overdue groupings.
 	printTaskDueGroupings(out, cfg, now)
+	printPolicyReviews(out, cfg, now)
+	printControlTests(out, cfg, now)
 
 	return nil
 }
@@ -429,6 +438,64 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 	}
 }
 
+func printPolicyReviews(out interface{ Write([]byte) (int, error) }, cfg *config.Config, now time.Time) {
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return
+	}
+	policies, err := store.GetAllPolicies()
+	if err != nil {
+		return
+	}
+	due := scheduler.PolicyReviewsDue(policies, cfg.Lifecycle.PolicyReviewCadence, cfg.Lifecycle.PolicyReviewReminder, now)
+	fmt.Fprintln(out, "=== Policies Due for Review ===")
+	if len(due) == 0 {
+		fmt.Fprintln(out, "  No policies are due for review.")
+		fmt.Fprintln(out)
+		return
+	}
+	for _, item := range due {
+		dueOn := "never"
+		if !item.Due.IsZero() {
+			dueOn = item.Due.UTC().Format("2006-01-02")
+		}
+		fmt.Fprintf(out, "  %s  %s  status: %s  interval: %s  due: %s\n",
+			item.Ref, item.Name, item.Status, item.Interval, dueOn)
+	}
+	fmt.Fprintln(out)
+}
+
+func printControlTests(out interface{ Write([]byte) (int, error) }, cfg *config.Config, now time.Time) {
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return
+	}
+	controls, err := store.GetAllControls()
+	if err != nil {
+		return
+	}
+	flagged := scheduler.ControlsOverdueForTesting(controls, cfg.Lifecycle.ControlTestCadence, now)
+	fmt.Fprintln(out, "=== Controls Overdue for Testing ===")
+	if len(flagged) == 0 {
+		fmt.Fprintln(out, "  No controls are overdue for testing.")
+		fmt.Fprintln(out)
+		return
+	}
+	for _, item := range flagged {
+		last := "never"
+		if !item.LastTested.IsZero() {
+			last = item.LastTested.UTC().Format("2006-01-02")
+		}
+		dueOn := "-"
+		if !item.Due.IsZero() {
+			dueOn = item.Due.UTC().Format("2006-01-02")
+		}
+		fmt.Fprintf(out, "  %s  %s  status: %s  cadence: %s  last_tested: %s  due: %s\n",
+			item.Ref, item.Name, item.Status, item.Cadence, last, dueOn)
+	}
+	fmt.Fprintln(out)
+}
+
 // configuredAuditPeriod returns the audit period named on a schedule, or "".
 func configuredAuditPeriod(cfg *config.Config, name string) string {
 	if cfg == nil {
@@ -446,8 +513,16 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	force, _ := cmd.Flags().GetBool("force")
 	format, _ := cmd.Flags().GetString("output")
+	eventName, _ := cmd.Flags().GetString("event")
+	controlRef, _ := cmd.Flags().GetString("control")
 	if format != "" && format != "json" {
 		return fmt.Errorf("unsupported --output %q (want json)", format)
+	}
+	if eventName != "" && controlRef != "" {
+		return fmt.Errorf("--event and --control cannot be combined")
+	}
+	if len(args) == 1 && (eventName != "" || controlRef != "") {
+		return fmt.Errorf("a schedule name cannot be combined with --event or --control")
 	}
 	asJSON := format == "json"
 
@@ -460,13 +535,32 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	out := cmd.OutOrStdout()
 	records := make([]scheduleRunRecord, 0)
 
-	if len(args) == 1 {
+	switch {
+	case controlRef != "":
+		rec, err := runControlSchedule(cmd, controlRef, dryRun, asJSON)
+		if err != nil {
+			return err
+		}
+		records = append(records, rec)
+	case eventName != "":
+		matches := s.SchedulesForEvent(eventName)
+		if len(matches) == 0 {
+			if !asJSON {
+				fmt.Fprintf(out, "No enabled schedules listen for event %q.\n", eventName)
+			}
+		} else {
+			orch := loadOrchestrator(s)
+			for _, match := range matches {
+				records = append(records, runOneSchedule(cmd, s, orch, match, now, dryRun, force, asJSON))
+			}
+		}
+	case len(args) == 1:
 		rec, err := runNamedSchedule(cmd, s, args[0], now, dryRun, force, asJSON)
 		if err != nil {
 			return err
 		}
 		records = append(records, rec)
-	} else {
+	default:
 		due, err := s.GetDueSchedules(now)
 		if err != nil {
 			return fmt.Errorf("checking due schedules: %w", err)
@@ -512,13 +606,19 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 		return scheduleRunRecord{}, fmt.Errorf("schedule %q not found in configuration", name)
 	}
 
+	kind := scheduler.NormalizeTrigger(found.Trigger)
 	sched := scheduler.Schedule{
 		Name: found.Name, Cron: found.Cron, Enabled: found.Enabled,
 		Scope: found.Scope, Provider: found.Provider, AuditPeriod: found.AuditPeriod,
+		Trigger: kind, Event: found.Event,
 	}
+	explicit := kind == scheduler.TriggerManual || kind == scheduler.TriggerEvent
 
 	if !force {
 		if reason := auditPeriodSkipReason(s, sched.AuditPeriod, now); reason != "" {
+			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+		}
+		if explicit {
 			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
 		}
 
@@ -609,6 +709,114 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 		fmt.Fprintf(os.Stderr, "Warning: failed to save state for %s: %v\n", sched.Name, err)
 	}
 	return rec
+}
+
+// runControlSchedule runs the evidence tasks linked to one control.
+func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool) (scheduleRunRecord, error) {
+	out := cmd.OutOrStdout()
+	rec := scheduleRunRecord{Schedule: "control:" + ref}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("loading config: %w", err)
+	}
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("opening storage: %w", err)
+	}
+	tasks, err := store.GetAllEvidenceTasks()
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("loading evidence tasks: %w", err)
+	}
+	matched := scheduler.EvidenceTasksForControl(tasks, ref)
+	if len(matched) == 0 {
+		rec.Result = "skipped"
+		rec.Reason = "no evidence tasks mapped to control"
+		if !asJSON {
+			fmt.Fprintf(out, "No evidence tasks are mapped to control %q.\n", ref)
+		}
+		return rec, nil
+	}
+
+	orch := loadOrchestrator(nil)
+	var refs, missing []string
+	for _, task := range matched {
+		taskRef := task.ReferenceID
+		if taskRef == "" {
+			taskRef = task.ID
+		}
+		if _, ok := orch.GetMappingForTask(taskRef); ok {
+			refs = append(refs, taskRef)
+		} else {
+			missing = append(missing, taskRef)
+		}
+	}
+
+	if dryRun {
+		rec.Result = "dry-run"
+		if !asJSON {
+			fmt.Fprintf(out, "[dry-run] Would test control %s via tasks: %s\n", ref, strings.Join(refs, ", "))
+			if len(missing) > 0 {
+				fmt.Fprintf(out, "[dry-run] Tasks with no tool mapping: %s\n", strings.Join(missing, ", "))
+			}
+		}
+		return rec, nil
+	}
+	if len(refs) == 0 {
+		rec.Result = "skipped"
+		rec.Reason = "matched tasks have no tool mappings"
+		if !asJSON {
+			fmt.Fprintf(out, "Evidence tasks for control %q have no tool mappings: %s\n", ref, strings.Join(missing, ", "))
+		}
+		return rec, nil
+	}
+
+	if !asJSON {
+		fmt.Fprintf(out, "Testing control %s via tasks: %s\n", ref, strings.Join(refs, ", "))
+	}
+	summary := orch.Execute(cmd.Context(), orch.BuildPlan(refs), toolExecutor)
+	if !asJSON {
+		printCollectionSummary(out, summary)
+	}
+	if summary.Failed > 0 {
+		rec.Result = "failed"
+		rec.Reason = fmt.Sprintf("%d tools failed", summary.Failed)
+		return rec, nil
+	}
+	rec.Result = "executed"
+	return rec, nil
+}
+
+// runPostSyncSchedules runs enabled event schedules for post_sync.
+// It is a no-op when none are configured. A failure is reported and does not
+// fail the sync that already completed.
+func runPostSyncSchedules(cmd *cobra.Command) {
+	cfg, err := config.Load()
+	if err != nil {
+		return
+	}
+	listening := false
+	for _, sc := range cfg.Schedules.Schedules {
+		if sc.Enabled && scheduler.NormalizeTrigger(sc.Trigger) == scheduler.TriggerEvent &&
+			strings.EqualFold(strings.TrimSpace(sc.Event), scheduler.EventPostSync) {
+			listening = true
+			break
+		}
+	}
+	if !listening {
+		return
+	}
+
+	s, err := loadScheduler()
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: post_sync schedules not run: %v\n", err)
+		return
+	}
+	now := time.Now()
+	orch := loadOrchestrator(s)
+	for _, sched := range s.SchedulesForEvent(scheduler.EventPostSync) {
+		runOneSchedule(cmd, s, orch, sched, now, false, false, false)
+	}
 }
 
 // loadOrchestrator creates an Orchestrator from schedule-task-tool mappings in config.

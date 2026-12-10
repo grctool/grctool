@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Policy review reminders and control testing cadence on `grctool schedule status`
+- Periodic, event, and manual schedule triggers, including `post_sync` after a successful sync and `schedule run --control`
 - Complete evidence submission system for Tugboat Logic API integration
 - Terraform git hash tracking to evidence reports for version control
 - VCR recording for GitHub integration tests with rate limiting support

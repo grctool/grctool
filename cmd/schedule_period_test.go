@@ -55,10 +55,14 @@ func setScheduleRunFlags(t *testing.T, dryRun, force bool, output string) {
 	require.NoError(t, scheduleRunCmd.Flags().Set("dry-run", strconv.FormatBool(dryRun)))
 	require.NoError(t, scheduleRunCmd.Flags().Set("force", strconv.FormatBool(force)))
 	require.NoError(t, scheduleRunCmd.Flags().Set("output", output))
+	require.NoError(t, scheduleRunCmd.Flags().Set("event", ""))
+	require.NoError(t, scheduleRunCmd.Flags().Set("control", ""))
 	t.Cleanup(func() {
 		_ = scheduleRunCmd.Flags().Set("dry-run", "false")
 		_ = scheduleRunCmd.Flags().Set("force", "false")
 		_ = scheduleRunCmd.Flags().Set("output", "")
+		_ = scheduleRunCmd.Flags().Set("event", "")
+		_ = scheduleRunCmd.Flags().Set("control", "")
 	})
 }
 

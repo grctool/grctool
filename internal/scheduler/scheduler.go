@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
@@ -30,6 +31,31 @@ import (
 	"github.com/grctool/grctool/internal/logger"
 	"gopkg.in/yaml.v3"
 )
+
+const (
+	// TriggerPeriodic is a cron schedule. It is the default when Trigger is empty.
+	TriggerPeriodic = "periodic"
+	// TriggerEvent runs when a named event fires, such as EventPostSync.
+	TriggerEvent = "event"
+	// TriggerManual runs only when the operator names the schedule.
+	TriggerManual = "manual"
+	// EventPostSync is the event fired after a successful non-dry-run sync.
+	EventPostSync = "post_sync"
+)
+
+// NormalizeTrigger maps empty and "cron" onto periodic and lowercases the rest.
+func NormalizeTrigger(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "periodic", "cron":
+		return TriggerPeriodic
+	case "event":
+		return TriggerEvent
+	case "manual":
+		return TriggerManual
+	default:
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+}
 
 // Schedule represents a configured schedule.
 type Schedule struct {
@@ -39,6 +65,13 @@ type Schedule struct {
 	Scope       string `json:"scope" yaml:"scope"`               // "all", "policies", "controls", "evidence"
 	Provider    string `json:"provider" yaml:"provider"`         // provider name or "" for all
 	AuditPeriod string `json:"audit_period" yaml:"audit_period"` // named audit period, or ""
+	Trigger     string `json:"trigger" yaml:"trigger"`           // periodic, event, or manual
+	Event       string `json:"event,omitempty" yaml:"event,omitempty"`
+}
+
+// IsPeriodic reports whether the schedule is selected by cron due-time.
+func (s Schedule) IsPeriodic() bool {
+	return NormalizeTrigger(s.Trigger) == TriggerPeriodic
 }
 
 // ScheduleState tracks execution state for a schedule.
@@ -78,6 +111,8 @@ func NewScheduler(schedules []config.ScheduleConfig, stateDir string, log logger
 			Scope:       sc.Scope,
 			Provider:    sc.Provider,
 			AuditPeriod: sc.AuditPeriod,
+			Trigger:     NormalizeTrigger(sc.Trigger),
+			Event:       strings.TrimSpace(sc.Event),
 		}
 	}
 	return &Scheduler{
@@ -96,7 +131,7 @@ func (s *Scheduler) GetDueSchedules(now time.Time) ([]Schedule, error) {
 
 	var due []Schedule
 	for _, sched := range s.schedules {
-		if !sched.Enabled {
+		if !sched.Enabled || !sched.IsPeriodic() {
 			continue
 		}
 
@@ -120,6 +155,22 @@ func (s *Scheduler) GetDueSchedules(now time.Time) ([]Schedule, error) {
 	}
 
 	return due, nil
+}
+
+// SchedulesForEvent returns enabled event schedules listening for event.
+// The match is case-insensitive.
+func (s *Scheduler) SchedulesForEvent(event string) []Schedule {
+	want := strings.ToLower(strings.TrimSpace(event))
+	var matched []Schedule
+	for _, sched := range s.schedules {
+		if !sched.Enabled || NormalizeTrigger(sched.Trigger) != TriggerEvent {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(sched.Event)) == want {
+			matched = append(matched, sched)
+		}
+	}
+	return matched
 }
 
 // MarkCompleted records a successful schedule execution.

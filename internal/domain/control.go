@@ -38,7 +38,10 @@ type Control struct {
 	IsAutoImplemented bool       `json:"is_auto_implemented"`
 	ImplementedDate   *time.Time `json:"implemented_date,omitempty"`
 	TestedDate        *time.Time `json:"tested_date,omitempty"`
-	Codes             string     `json:"codes,omitempty"`
+	// TestingCadence is quarterly, semi-annual, or annual.
+	// Empty uses lifecycle.control_test_cadence, which defaults to quarterly.
+	TestingCadence string `json:"testing_cadence,omitempty"`
+	Codes          string `json:"codes,omitempty"`
 	// API metadata
 	MasterVersionNum int    `json:"master_version_num"`
 	MasterControlID  int    `json:"master_control_id"`
@@ -72,9 +75,9 @@ type Control struct {
 	// Multi-provider fields
 	// ExternalIDs maps provider names to their external ID for this entity.
 	// e.g., {"tugboat": "12345", "accountablehq": "ctrl-abc-123"}
-	ExternalIDs  map[string]string `json:"external_ids,omitempty"`
+	ExternalIDs map[string]string `json:"external_ids,omitempty"`
 	// SyncMetadata tracks multi-provider sync state.
-	SyncMetadata *SyncMetadata     `json:"sync_metadata,omitempty"`
+	SyncMetadata *SyncMetadata `json:"sync_metadata,omitempty"`
 }
 
 // ControlMasterContent represents the master content for a control
