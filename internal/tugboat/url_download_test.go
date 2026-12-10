@@ -118,7 +118,7 @@ func TestGetExtensionFromContentType(t *testing.T) {
 		{"image/png", ".png"},
 		{"image/jpeg", ".jpg"},
 		{"application/octet-stream", ".html"}, // Unknown defaults to .html
-		{"", ".html"},                          // Empty defaults to .html
+		{"", ".html"},                         // Empty defaults to .html
 	}
 
 	for _, tt := range tests {

@@ -45,11 +45,11 @@ func TestPolicyStateMachine_InvalidTransitions(t *testing.T) {
 
 	invalidTransitions := []Transition{
 		{From: PolicyDraft, To: PolicyPublished},   // skip states
-		{From: PolicyDraft, To: PolicyApproved},     // skip review
-		{From: PolicyDraft, To: PolicyRetired},      // skip all
-		{From: PolicyApproved, To: PolicyDraft},     // no backward from approved to draft
-		{From: PolicyRetired, To: PolicyDraft},      // terminal cannot transition
-		{From: PolicyRetired, To: PolicyPublished},  // terminal cannot transition
+		{From: PolicyDraft, To: PolicyApproved},    // skip review
+		{From: PolicyDraft, To: PolicyRetired},     // skip all
+		{From: PolicyApproved, To: PolicyDraft},    // no backward from approved to draft
+		{From: PolicyRetired, To: PolicyDraft},     // terminal cannot transition
+		{From: PolicyRetired, To: PolicyPublished}, // terminal cannot transition
 	}
 
 	for _, tr := range invalidTransitions {

@@ -389,10 +389,10 @@ func setupSubmissionsTestClient(t *testing.T, testScenario string) *Client {
 	viper.Reset()
 	viper.SetConfigName(".grctool")
 	viper.SetConfigType("yaml")
-	viper.AddConfigPath(".")           // Current directory
-	viper.AddConfigPath("../..")       // internal/tugboat -> grctool root
-	viper.AddConfigPath("../../..")    // For nested test runs
-	viper.AddConfigPath("$HOME")       // Home directory fallback
+	viper.AddConfigPath(".")        // Current directory
+	viper.AddConfigPath("../..")    // internal/tugboat -> grctool root
+	viper.AddConfigPath("../../..") // For nested test runs
+	viper.AddConfigPath("$HOME")    // Home directory fallback
 
 	// Also try explicit read from known location
 	_ = viper.ReadInConfig()

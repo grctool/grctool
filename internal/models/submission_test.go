@@ -17,7 +17,7 @@ func TestEvidenceSubmission_JSONRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	batchName := "Q4 2025 Batch"
 	sub := EvidenceSubmission{
-		TaskID: "1",
+		TaskID:    "1",
 		TaskRef:   "ET-0001",
 		Window:    "2025-Q4",
 		Status:    "submitted",
@@ -35,12 +35,12 @@ func TestEvidenceSubmission_JSONRoundTrip(t *testing.T) {
 				ControlsSatisfied: []string{"CC6.1"},
 			},
 		},
-		TotalFileCount:   1,
-		TotalSizeBytes:   1024,
-		SubmittedBy:      "user@test.com",
-		Notes:            "Test submission",
-		Tags:             []string{"automated"},
-		ValidationStatus: "passed",
+		TotalFileCount:    1,
+		TotalSizeBytes:    1024,
+		SubmittedBy:       "user@test.com",
+		Notes:             "Test submission",
+		Tags:              []string{"automated"},
+		ValidationStatus:  "passed",
 		CompletenessScore: 0.95,
 		TugboatResponse: &TugboatSubmissionResponse{
 			SubmissionID: "tug-001",
@@ -69,7 +69,7 @@ func TestEvidenceSubmission_JSONRoundTrip(t *testing.T) {
 func TestEvidenceSubmission_JSONRoundTrip_NilOptionals(t *testing.T) {
 	t.Parallel()
 	sub := EvidenceSubmission{
-		TaskID: "1",
+		TaskID:  "1",
 		TaskRef: "ET-0001",
 		Status:  "draft",
 	}
@@ -93,20 +93,20 @@ func TestSubmissionBatch_JSONRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	startedAt := now.Add(-time.Hour)
 	batch := SubmissionBatch{
-		BatchID:        "batch-2025-10-22",
-		BatchName:      "Q4 2025 Submissions",
-		Status:         "completed",
-		TaskRefs:       []string{"ET-0001", "ET-0047"},
-		TotalTasks:     2,
-		SubmittedTasks: 2,
-		FailedTasks:    0,
-		CreatedAt:      now,
-		StartedAt:      &startedAt,
-		CompletedAt:    &now,
-		CreatedBy:      "user@test.com",
-		Notes:          "Batch note",
-		Tags:           []string{"q4"},
-		ValidationMode: "strict",
+		BatchID:         "batch-2025-10-22",
+		BatchName:       "Q4 2025 Submissions",
+		Status:          "completed",
+		TaskRefs:        []string{"ET-0001", "ET-0047"},
+		TotalTasks:      2,
+		SubmittedTasks:  2,
+		FailedTasks:     0,
+		CreatedAt:       now,
+		StartedAt:       &startedAt,
+		CompletedAt:     &now,
+		CreatedBy:       "user@test.com",
+		Notes:           "Batch note",
+		Tags:            []string{"q4"},
+		ValidationMode:  "strict",
 		ContinueOnError: false,
 		Submissions: []BatchSubmissionResult{
 			{
@@ -221,7 +221,7 @@ func TestSubmissionHistory_JSONRoundTrip(t *testing.T) {
 func TestSubmitEvidenceRequest_JSONRoundTrip(t *testing.T) {
 	t.Parallel()
 	req := SubmitEvidenceRequest{
-		TaskID: "1",
+		TaskID:           "1",
 		Content:          "Evidence content here",
 		ContentType:      "markdown",
 		CollectionWindow: "2025-Q4",
@@ -257,7 +257,7 @@ func TestSubmitEvidenceResponse_JSONRoundTrip(t *testing.T) {
 		SubmissionID: "sub-001",
 		Status:       "accepted",
 		Message:      "Evidence received",
-		TaskID: "1",
+		TaskID:       "1",
 		ReceivedAt:   now,
 	}
 
@@ -277,7 +277,7 @@ func TestSubmissionStatusResponse_JSONRoundTrip(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	resp := SubmissionStatusResponse{
 		SubmissionID: "sub-001",
-		TaskID: "1",
+		TaskID:       "1",
 		Status:       "accepted",
 		SubmittedAt:  now,
 		ReviewedAt:   &now,

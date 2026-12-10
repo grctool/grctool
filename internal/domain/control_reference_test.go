@@ -110,23 +110,23 @@ func TestControlReferenceProcessor_ProcessControlReferences(t *testing.T) {
 	// Create test controls
 	controls := []Control{
 		{
-	ID: "1",
+			ID:   "1",
 			Name: "AC1 - Access Provisioning and Approval",
 		},
 		{
-	ID: "2",
+			ID:   "2",
 			Name: "AA2 - Unique IDs and Strong Passwords - Applications",
 		},
 		{
-	ID: "3",
+			ID:   "3",
 			Name: "Security Awareness Training",
 		},
 		{
-	ID: "4",
+			ID:   "4",
 			Name: "Backup and Recovery Procedures",
 		},
 		{
-	ID: "5",
+			ID:   "5",
 			Name: "OM2 - Owners are involved in day-to-day operations",
 		},
 	}

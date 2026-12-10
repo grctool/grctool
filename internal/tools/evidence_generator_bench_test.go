@@ -221,7 +221,7 @@ func BenchmarkEvidenceGenerator_FileOperations(b *testing.B) {
 	tempDir := b.TempDir()
 
 	result := &EvidenceGenerationResult{
-		TaskID: "327992",
+		TaskID:      "327992",
 		Content:     createLargeEvidenceContent(5000), // 5KB of content
 		Format:      "markdown",
 		GeneratedAt: time.Now(),

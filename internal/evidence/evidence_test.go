@@ -49,11 +49,11 @@ func TestGenerateSimpleEvidence_Basic(t *testing.T) {
 			Evidence:    "Teams and access levels documented.",
 			Snippets: []EvidenceSnippet{
 				{
-					Content:    "Team: Engineering\nAccess: Write",
-					SourceFile: "permissions.json",
+					Content:      "Team: Engineering\nAccess: Write",
+					SourceFile:   "permissions.json",
 					OriginalPath: "docs/evidence/permissions.json",
 					LastModified: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-					Section:     "Repository Access",
+					Section:      "Repository Access",
 				},
 			},
 		},

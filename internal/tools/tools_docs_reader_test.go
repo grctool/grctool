@@ -386,8 +386,8 @@ This policy covers data protection and encryption standards.
 	t.Run("search for access control", func(t *testing.T) {
 		t.Parallel()
 		result, source, err := drt.Execute(context.Background(), map[string]interface{}{
-			"query":    "access control authentication",
-			"pattern":  "*.md",
+			"query":     "access control authentication",
+			"pattern":   "*.md",
 			"docs_path": "docs/",
 		})
 		require.NoError(t, err)

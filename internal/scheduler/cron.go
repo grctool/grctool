@@ -25,11 +25,11 @@ import (
 // cronExpr is a parsed 5-field cron expression.
 // Fields: minute (0-59), hour (0-23), day-of-month (1-31), month (1-12), day-of-week (0-6, 0=Sunday).
 type cronExpr struct {
-	minutes    []int
-	hours      []int
+	minutes     []int
+	hours       []int
 	daysOfMonth []int
-	months     []int
-	daysOfWeek []int
+	months      []int
+	daysOfWeek  []int
 }
 
 // parseCron parses a standard 5-field cron expression.

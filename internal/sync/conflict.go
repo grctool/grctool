@@ -58,7 +58,7 @@ const (
 
 // Conflict represents a detected conflict between local and remote state.
 type Conflict struct {
-	EntityType     string                 // "policy", "control", "evidence_task"
+	EntityType     string // "policy", "control", "evidence_task"
 	EntityID       string
 	Provider       string
 	Classification ConflictClassification

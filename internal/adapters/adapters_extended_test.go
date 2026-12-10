@@ -26,7 +26,7 @@ func TestConvertPolicy_BasicPolicy(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 
 	apiPolicy := tugboatmodels.Policy{
-		ID: tugboatmodels.IntOrString("42"),
+		ID:          tugboatmodels.IntOrString("42"),
 		Name:        "Access Control Policy",
 		Description: "Governs access controls",
 		Framework:   "SOC2",
@@ -50,7 +50,7 @@ func TestConvertPolicy_PolicyDetails(t *testing.T) {
 
 	apiPolicy := tugboatmodels.PolicyDetails{
 		Policy: tugboatmodels.Policy{
-			ID: tugboatmodels.IntOrString("42"),
+			ID:        tugboatmodels.IntOrString("42"),
 			Name:      "Access Control Policy",
 			Framework: "SOC2",
 			Status:    "published",
@@ -60,7 +60,7 @@ func TestConvertPolicy_PolicyDetails(t *testing.T) {
 		Summary:          "Policy summary",
 		Details:          "Full policy content here",
 		Category:         "Access Control",
-		MasterPolicyID: tugboatmodels.IntOrString("36"),
+		MasterPolicyID:   tugboatmodels.IntOrString("36"),
 		VersionNum:       3,
 		MasterVersionNum: 2,
 		Tags: []tugboatmodels.PolicyTag{
@@ -154,7 +154,7 @@ func TestConvertPolicy_PolicyDetails_ContentFallback(t *testing.T) {
 	// When Details is empty, Content should fall back to CurrentVersion.Content
 	apiPolicy := tugboatmodels.PolicyDetails{
 		Policy: tugboatmodels.Policy{
-			ID: tugboatmodels.IntOrString("1"),
+			ID:   tugboatmodels.IntOrString("1"),
 			Name: "Test Policy",
 		},
 		Details: "", // Empty details
@@ -173,7 +173,7 @@ func TestConvertPolicy_PolicyDetails_NilOptionalFields(t *testing.T) {
 
 	apiPolicy := tugboatmodels.PolicyDetails{
 		Policy: tugboatmodels.Policy{
-			ID: tugboatmodels.IntOrString("1"),
+			ID:   tugboatmodels.IntOrString("1"),
 			Name: "Minimal Policy",
 		},
 		// All optional fields are nil
@@ -204,7 +204,7 @@ func TestConvertControl_BasicControl(t *testing.T) {
 	implDate := "2024-01-15T00:00:00Z"
 
 	apiControl := tugboatmodels.Control{
-		ID: 42,
+		ID:                42,
 		Name:              "AC1 - Access Provisioning",
 		Body:              "Controls access provisioning",
 		Category:          "Access Control",
@@ -237,7 +237,7 @@ func TestConvertControl_NilOptionalFields(t *testing.T) {
 	adapter := NewTugboatToDomain()
 
 	apiControl := tugboatmodels.Control{
-		ID: 42,
+		ID:              42,
 		Name:            "Simple Control",
 		Body:            "Body",
 		RiskLevel:       nil,
@@ -257,7 +257,7 @@ func TestConvertControl_InvalidDateFormat(t *testing.T) {
 	badDate := "not-a-date"
 
 	apiControl := tugboatmodels.Control{
-		ID: 1,
+		ID:              1,
 		Name:            "Test",
 		ImplementedDate: &badDate,
 	}
@@ -281,7 +281,7 @@ func TestConvertEvidenceTask_BasicTask(t *testing.T) {
 	lastCollected := "2024-06-01T00:00:00Z"
 
 	apiTask := tugboatmodels.EvidenceTask{
-		ID: 42,
+		ID:                 42,
 		Name:               "Firewall Configuration",
 		Description:        "Show firewall config",
 		CollectionInterval: "quarter",
@@ -294,11 +294,11 @@ func TestConvertEvidenceTask_BasicTask(t *testing.T) {
 	result := adapter.ConvertEvidenceTask(apiTask)
 	assert.Equal(t, "42", result.ID)
 	assert.Equal(t, "Firewall Configuration", result.Name)
-	assert.Equal(t, "pending", result.Status)          // Derived from Completed=false
-	assert.Equal(t, "medium", result.Priority)          // Derived from quarter
+	assert.Equal(t, "pending", result.Status)  // Derived from Completed=false
+	assert.Equal(t, "medium", result.Priority) // Derived from quarter
 	assert.NotNil(t, result.LastCollected)
 	assert.NotNil(t, result.NextDue, "NextDue should be computed from LastCollected + quarter")
-	assert.NotEmpty(t, result.Category)       // Auto-assigned
+	assert.NotEmpty(t, result.Category)        // Auto-assigned
 	assert.NotEmpty(t, result.ComplexityLevel) // Auto-assigned
 	assert.NotEmpty(t, result.CollectionType)  // Auto-assigned
 }
@@ -308,7 +308,7 @@ func TestConvertEvidenceTask_WithExistingStatus(t *testing.T) {
 	adapter := NewTugboatToDomain()
 
 	apiTask := tugboatmodels.EvidenceTask{
-		ID: 1,
+		ID:       1,
 		Name:     "Test",
 		Status:   "in_progress",
 		Priority: "high",
@@ -324,7 +324,7 @@ func TestConvertEvidenceTask_CompletedTask(t *testing.T) {
 	adapter := NewTugboatToDomain()
 
 	apiTask := tugboatmodels.EvidenceTask{
-		ID: 1,
+		ID:        1,
 		Name:      "Completed Task",
 		Completed: true,
 	}
@@ -348,7 +348,7 @@ func TestConvertEvidenceTask_PriorityDerivation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		apiTask := tugboatmodels.EvidenceTask{
-			ID: 1,
+			ID:                 1,
 			Name:               "Test",
 			CollectionInterval: tt.interval,
 		}
@@ -362,7 +362,7 @@ func TestConvertEvidenceTask_NilDates(t *testing.T) {
 	adapter := NewTugboatToDomain()
 
 	apiTask := tugboatmodels.EvidenceTask{
-		ID: 1,
+		ID:            1,
 		Name:          "No Dates",
 		LastCollected: nil,
 		NextDue:       nil,
@@ -379,7 +379,7 @@ func TestConvertEvidenceTask_EmptyDates(t *testing.T) {
 	empty := ""
 
 	apiTask := tugboatmodels.EvidenceTask{
-		ID: 1,
+		ID:            1,
 		Name:          "Empty Dates",
 		LastCollected: &empty,
 		NextDue:       &empty,
@@ -501,13 +501,13 @@ func TestConvertAecStatus_Object(t *testing.T) {
 	adapter := NewTugboatToDomain()
 
 	statusObj := map[string]interface{}{
-		"id":               "aec-1",
-		"status":           "enabled",
-		"error_message":    "test error",
-		"successful_runs":  float64(10),
-		"failed_runs":      float64(2),
-		"last_executed":    "2024-06-01T00:00:00Z",
-		"next_scheduled":   "2024-07-01T00:00:00Z",
+		"id":                  "aec-1",
+		"status":              "enabled",
+		"error_message":       "test error",
+		"successful_runs":     float64(10),
+		"failed_runs":         float64(2),
+		"last_executed":       "2024-06-01T00:00:00Z",
+		"next_scheduled":      "2024-07-01T00:00:00Z",
 		"last_successful_run": "2024-05-30T00:00:00Z",
 	}
 
@@ -689,7 +689,7 @@ func TestConvertOrgScope_Valid(t *testing.T) {
 	t.Parallel()
 	adapter := NewTugboatToDomain()
 	scope := &tugboatmodels.OrgScope{
-		ID: 1,
+		ID:          1,
 		Name:        "Engineering",
 		Description: "Eng team",
 		Type:        "department",

@@ -311,7 +311,7 @@ func TestEvidenceTaskFormatter_ToDocumentMarkdown(t *testing.T) {
 		{
 			name: "Evidence task with different reference pattern",
 			task: &domain.EvidenceTask{
-	ID: "456",
+				ID:                 "456",
 				Name:               "Network Security Monitoring",
 				Description:        "Monitor network security events",
 				CollectionInterval: "daily",
@@ -414,7 +414,7 @@ func TestEvidenceTaskFormatter_GetDocumentFilename(t *testing.T) {
 		{
 			name: "Standard evidence task",
 			task: &domain.EvidenceTask{
-	ID: "123",
+				ID:          "123",
 				ReferenceID: "ET123",
 				Name:        "Access Control Review",
 			},
@@ -422,7 +422,7 @@ func TestEvidenceTaskFormatter_GetDocumentFilename(t *testing.T) {
 		{
 			name: "Evidence task with special characters",
 			task: &domain.EvidenceTask{
-	ID: "456",
+				ID:          "456",
 				ReferenceID: "ET456",
 				Name:        "Security Assessment: Network/Firewall Analysis",
 			},
@@ -430,7 +430,7 @@ func TestEvidenceTaskFormatter_GetDocumentFilename(t *testing.T) {
 		{
 			name: "Evidence task with quotes and colons",
 			task: &domain.EvidenceTask{
-	ID: "789",
+				ID:          "789",
 				ReferenceID: "ET789",
 				Name:        "Policy Review \"Access Control\"",
 			},
@@ -491,7 +491,7 @@ func TestEvidenceTaskFormatter_WithInterpolation(t *testing.T) {
 	formatter := NewEvidenceTaskFormatterWithInterpolation(interpolator)
 
 	task := &domain.EvidenceTask{
-	ID: "999",
+		ID:                 "999",
 		Name:               "{{company.name}} Access Control Policy",
 		Description:        "Review access control policy for {{company.domain}}",
 		Guidance:           "Contact {{security.team}} for implementation details",
@@ -549,7 +549,7 @@ func TestEvidenceTaskFormatter_EdgeCases(t *testing.T) {
 
 	t.Run("Evidence task with nil pointers", func(t *testing.T) {
 		task := &domain.EvidenceTask{
-	ID: "123",
+			ID:               "123",
 			Name:             "Test Task",
 			LastCollected:    nil,
 			NextDue:          nil,
@@ -572,7 +572,7 @@ func TestEvidenceTaskFormatter_EdgeCases(t *testing.T) {
 	t.Run("Evidence task with zero times", func(t *testing.T) {
 		zeroTime := time.Time{}
 		task := &domain.EvidenceTask{
-	ID: "123",
+			ID:            "123",
 			Name:          "Test Task",
 			LastCollected: &zeroTime,
 			NextDue:       &zeroTime,
@@ -597,7 +597,7 @@ func createCompleteEvidenceTask() *domain.EvidenceTask {
 	lastViewed := time.Date(2024, 6, 15, 10, 30, 0, 0, time.UTC)
 
 	return &domain.EvidenceTask{
-	ID: "327992",
+		ID:                 "327992",
 		Name:               "Access Control Registration Document",
 		Description:        "Provide user registration and de-registration process document/Access Control policy or procedure reviewed by management.",
 		Guidance:           "The documented access control policies and procedures should demonstrate account management processes.",
@@ -652,7 +652,7 @@ func createCompleteEvidenceTask() *domain.EvidenceTask {
 
 func createMinimalEvidenceTask() *domain.EvidenceTask {
 	return &domain.EvidenceTask{
-	ID: "123",
+		ID:                 "123",
 		Name:               "Basic Evidence Task",
 		Description:        "A simple evidence collection task",
 		CollectionInterval: "monthly",
@@ -665,7 +665,7 @@ func createMinimalEvidenceTask() *domain.EvidenceTask {
 
 func createEvidenceTaskWithHTML() *domain.EvidenceTask {
 	return &domain.EvidenceTask{
-	ID: "456",
+		ID:                 "456",
 		Name:               "HTML Content Task",
 		Description:        "<p>This contains <strong>bold text</strong> and <em>italic text</em>.</p>",
 		Guidance:           "<div>Some <b>guidance</b> with <a href='#'>links</a></div>",
@@ -683,7 +683,7 @@ func createEvidenceTaskWithAEC() *domain.EvidenceTask {
 	nextScheduled := time.Date(2024, 7, 1, 10, 0, 0, 0, time.UTC)
 
 	return &domain.EvidenceTask{
-	ID: "789",
+		ID:                 "789",
 		Name:               "Automated Evidence Task",
 		Description:        "Task with automated evidence collection",
 		CollectionInterval: "daily",
@@ -703,7 +703,7 @@ func createEvidenceTaskWithAEC() *domain.EvidenceTask {
 
 func createSensitiveEvidenceTask() *domain.EvidenceTask {
 	return &domain.EvidenceTask{
-	ID: "101",
+		ID:                 "101",
 		Name:               "Sensitive Data Task",
 		Description:        "Task involving sensitive data collection",
 		CollectionInterval: "quarterly",
@@ -715,7 +715,7 @@ func createSensitiveEvidenceTask() *domain.EvidenceTask {
 
 func createEvidenceTaskWithSubtasks() *domain.EvidenceTask {
 	return &domain.EvidenceTask{
-	ID: "202",
+		ID:                 "202",
 		Name:               "Task with Subtasks",
 		Description:        "Task that has multiple subtasks",
 		CollectionInterval: "monthly",
@@ -832,7 +832,7 @@ func TestEvidenceTaskFormatter_ToDocumentMarkdownWithContext(t *testing.T) {
 	formatter := NewEvidenceTaskFormatterWithInterpolation(interpolator)
 
 	task := &domain.EvidenceTask{
-	ID: "123",
+		ID:          "123",
 		Name:        "Access Control Documentation",
 		Description: "Test access control task",
 		Controls:    []string{"1", "2"},
@@ -840,7 +840,7 @@ func TestEvidenceTaskFormatter_ToDocumentMarkdownWithContext(t *testing.T) {
 
 	controls := []domain.Control{
 		{
-	ID: "1",
+			ID:          "1",
 			ReferenceID: "AC1",
 			Name:        "Access Provisioning",
 			Description: "Control access to systems",
@@ -848,7 +848,7 @@ func TestEvidenceTaskFormatter_ToDocumentMarkdownWithContext(t *testing.T) {
 			Status:      "implemented",
 		},
 		{
-	ID: "2",
+			ID:          "2",
 			ReferenceID: "AC2",
 			Name:        "Access Revocation",
 			Description: "Remove access when needed",
@@ -913,14 +913,14 @@ func TestEvidenceTaskFormatter_AddEnhancedControlSection(t *testing.T) {
 	formatter := NewEvidenceTaskFormatter()
 
 	task := &domain.EvidenceTask{
-	ID: "123",
+		ID:       "123",
 		Name:     "Test Task",
 		Controls: []string{"1", "999"}, // 999 doesn't exist to test missing control
 	}
 
 	controls := []domain.Control{
 		{
-	ID: "1",
+			ID:          "1",
 			ReferenceID: "AC1",
 			Name:        "Test Control",
 			Description: "Test control description",
@@ -962,7 +962,7 @@ func TestEvidenceTaskFormatter_AddEnhancedPolicySection(t *testing.T) {
 	formatter := NewEvidenceTaskFormatter()
 
 	task := &domain.EvidenceTask{
-	ID: "123",
+		ID:          "123",
 		Name:        "Access Control Task",
 		Description: "Task related to access control",
 		Framework:   "SOC2",
@@ -1027,14 +1027,14 @@ Test description
 | Field | Value |`
 
 	task := &domain.EvidenceTask{
-	ID: "123",
+		ID:       "123",
 		Name:     "Test Task",
 		Controls: []string{"1"},
 	}
 
 	controls := []domain.Control{
 		{
-	ID: "1",
+			ID:          "1",
 			ReferenceID: "AC1",
 			Name:        "Test Control",
 		},
