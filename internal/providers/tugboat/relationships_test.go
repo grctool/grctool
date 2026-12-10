@@ -11,10 +11,10 @@ import (
 	"testing"
 
 	"github.com/grctool/grctool/internal/adapters"
-	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/config"
-	tugboatclient "github.com/grctool/grctool/internal/tugboat"
+	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/testhelpers"
+	tugboatclient "github.com/grctool/grctool/internal/tugboat"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

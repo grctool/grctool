@@ -201,7 +201,7 @@ type stubToolWithExec struct {
 }
 
 func (s *stubToolWithExec) Name() string        { return s.name }
-func (s *stubToolWithExec) Description() string  { return "stub with exec" }
+func (s *stubToolWithExec) Description() string { return "stub with exec" }
 func (s *stubToolWithExec) GetClaudeToolDefinition() models.ClaudeTool {
 	return models.ClaudeTool{Name: s.name, Description: "stub"}
 }

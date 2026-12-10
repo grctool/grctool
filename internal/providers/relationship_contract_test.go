@@ -14,9 +14,9 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
+	tugboatprovider "github.com/grctool/grctool/internal/providers/tugboat"
 	"github.com/grctool/grctool/internal/testhelpers"
 	tugboatclient "github.com/grctool/grctool/internal/tugboat"
-	tugboatprovider "github.com/grctool/grctool/internal/providers/tugboat"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

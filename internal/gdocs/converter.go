@@ -64,13 +64,13 @@ type TextStyle struct {
 type DocsElement struct {
 	Type     ElementType   `json:"type"`
 	Content  string        `json:"content,omitempty"`
-	Level    int           `json:"level,omitempty"`      // heading level 1-6
-	Items    []DocsElement `json:"items,omitempty"`       // list items, table cells, inline runs
-	Style    *TextStyle    `json:"style,omitempty"`       // inline formatting
-	Rows     [][]string    `json:"rows,omitempty"`        // table rows (simplified: cells as strings)
-	Language string        `json:"language,omitempty"`    // code block language
-	URL      string        `json:"url,omitempty"`         // link URL
-	ListType string        `json:"list_type,omitempty"`   // "bullet" or "ordered"
+	Level    int           `json:"level,omitempty"`     // heading level 1-6
+	Items    []DocsElement `json:"items,omitempty"`     // list items, table cells, inline runs
+	Style    *TextStyle    `json:"style,omitempty"`     // inline formatting
+	Rows     [][]string    `json:"rows,omitempty"`      // table rows (simplified: cells as strings)
+	Language string        `json:"language,omitempty"`  // code block language
+	URL      string        `json:"url,omitempty"`       // link URL
+	ListType string        `json:"list_type,omitempty"` // "bullet" or "ordered"
 }
 
 // Document represents a complete Google Doc structure.

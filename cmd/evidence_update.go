@@ -149,7 +149,7 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 		return "", nil, err
 	}
 	windowDir := filepath.Join(dir, window)
-	if err := os.MkdirAll(windowDir, 0o755); err != nil {
+	if err := os.MkdirAll(windowDir, 0o750); err != nil {
 		return "", nil, err
 	}
 	var written []string
@@ -161,7 +161,7 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 			return r
 		}, file.name)
 		path := filepath.Join(windowDir, safe+".txt")
-		if err := os.WriteFile(path, []byte(file.body), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(file.body), 0o600); err != nil {
 			for _, path := range written {
 				_ = os.Remove(path)
 			}

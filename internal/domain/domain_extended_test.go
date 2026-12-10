@@ -155,7 +155,7 @@ func TestPolicy_JSON_Roundtrip(t *testing.T) {
 func TestControl_JSON_Roundtrip(t *testing.T) {
 	t.Parallel()
 	control := Control{
-	ID: "123",
+		ID:          "123",
 		ReferenceID: "AC1",
 		Name:        "Access Provisioning",
 		Description: "Controls access",
@@ -530,7 +530,7 @@ func TestEvidenceTask_JSON_Roundtrip(t *testing.T) {
 	t.Parallel()
 	now := time.Now().Truncate(time.Second)
 	task := EvidenceTask{
-	ID: "42",
+		ID:                 "42",
 		ReferenceID:        "ET-0042",
 		Name:               "Test Evidence Task",
 		Description:        "A test task",
@@ -565,7 +565,7 @@ func TestEvidenceRecord_JSON_Roundtrip(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	record := EvidenceRecord{
 		ID:          "ev-1",
-		TaskID: "42",
+		TaskID:      "42",
 		Title:       "Firewall Rules",
 		Description: "Current firewall configuration",
 		Content:     "rule1...",

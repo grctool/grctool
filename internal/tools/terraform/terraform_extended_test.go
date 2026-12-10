@@ -305,7 +305,7 @@ func TestAnalyzer_GenerateEvidenceReport_CSV(t *testing.T) {
 			ResourceName:      "admin_role",
 			FilePath:          "iam/roles.tf",
 			LineStart:         10,
-			LineEnd:            25,
+			LineEnd:           25,
 			SecurityRelevance: []string{"CC6.1", "CC6.3"},
 			Configuration: map[string]interface{}{
 				"assume_role_policy": "admin-policy",
@@ -331,7 +331,7 @@ func TestAnalyzer_GenerateEvidenceReport_Markdown(t *testing.T) {
 			ResourceName:      "web_sg",
 			FilePath:          "vpc/security.tf",
 			LineStart:         1,
-			LineEnd:            20,
+			LineEnd:           20,
 			SecurityRelevance: []string{"CC6.6"},
 			Configuration: map[string]interface{}{
 				"ingress": "0.0.0.0/0",

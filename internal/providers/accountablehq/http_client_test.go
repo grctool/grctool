@@ -68,7 +68,7 @@ func TestHTTPClient_ListPolicies(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/policies", r.URL.Path)
-		assert.Equal(t, "1", r.URL.Query().Get("page"))   // 0-indexed input → 1-indexed API
+		assert.Equal(t, "1", r.URL.Query().Get("page")) // 0-indexed input → 1-indexed API
 		assert.Equal(t, "25", r.URL.Query().Get("per_page"))
 		json.NewEncoder(w).Encode(apiResponse{
 			Data: json.RawMessage(`[{"id":"p1","title":"Policy One","version":2},{"id":"p2","title":"Policy Two","version":1}]`),

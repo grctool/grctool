@@ -48,9 +48,9 @@ import (
 // policy, one control, and one evidence task. It also returns the known IDs
 // for those entities so Get* tests can reference them.
 type ContractFixtureIDs struct {
-	PolicyID       string
-	ControlID      string
-	EvidenceTaskID string
+	PolicyID        string
+	ControlID       string
+	EvidenceTaskID  string
 	PolicyFramework string // framework value used by the pre-loaded policy
 }
 

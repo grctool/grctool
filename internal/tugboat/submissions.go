@@ -240,9 +240,9 @@ func (c *Client) DownloadAttachment(ctx context.Context, attachmentID int, destP
 
 // URLDownloadResult contains the result of downloading a URL
 type URLDownloadResult struct {
-	Filename    string // Suggested filename (from Content-Disposition or URL)
-	ContentType string // MIME type from Content-Type header
-	BytesWritten int64 // Number of bytes written
+	Filename     string // Suggested filename (from Content-Disposition or URL)
+	ContentType  string // MIME type from Content-Type header
+	BytesWritten int64  // Number of bytes written
 }
 
 // DownloadFromURL downloads content from an arbitrary URL to the specified directory

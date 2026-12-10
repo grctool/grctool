@@ -37,17 +37,17 @@ func TestEvidenceContext_MapBasedSummaries(t *testing.T) {
 
 		// Add summaries in different order to test mapping
 		context.ControlSummaries["200"] = models.AIControlSummary{
-			ControlID: "200",
+			ControlID:   "200",
 			ControlName: "Control 200",
 			Summary:     "Summary for control 200",
 		}
 		context.ControlSummaries["100"] = models.AIControlSummary{
-			ControlID: "100",
+			ControlID:   "100",
 			ControlName: "Control 100",
 			Summary:     "Summary for control 100",
 		}
 		context.ControlSummaries["300"] = models.AIControlSummary{
-			ControlID: "300",
+			ControlID:   "300",
 			ControlName: "Control 300",
 			Summary:     "Summary for control 300",
 		}
@@ -113,7 +113,7 @@ func TestEvidenceContext_MapBasedSummaries(t *testing.T) {
 
 		// Only add summary for one control
 		context.ControlSummaries["200"] = models.AIControlSummary{
-			ControlID: "200",
+			ControlID:   "200",
 			ControlName: "Control 200",
 			Summary:     "Summary for control 200",
 		}
@@ -180,13 +180,13 @@ func TestSummaryGeneration_NoArrayIndexing(t *testing.T) {
 		// Simulate scenario where control 200 fails to generate summary
 		// In old array-based system, this would cause misalignment
 		context.ControlSummaries["100"] = models.AIControlSummary{
-			ControlID: "100",
+			ControlID:   "100",
 			ControlName: "Control 100",
 			Summary:     "Summary for control 100",
 		}
 		// Skip control 200
 		context.ControlSummaries["300"] = models.AIControlSummary{
-			ControlID: "300",
+			ControlID:   "300",
 			ControlName: "Control 300",
 			Summary:     "Summary for control 300",
 		}

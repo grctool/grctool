@@ -31,10 +31,11 @@ import (
 	"testing"
 	"time"
 
+	"strings"
+
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/vcr"
 	"github.com/spf13/viper"
-	"strings"
 )
 
 // skipIfCassetteMissing skips the test when a VCR cassette is not recorded.

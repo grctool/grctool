@@ -65,7 +65,7 @@ func TestProviderPipeline_EndToEnd(t *testing.T) {
 	// 4. Test conflict detection
 	detector := &grcsync.ConflictDetector{}
 	meta := &domain.SyncMetadata{
-		ContentHash: map[string]string{"test-provider": "hash-old"},
+		ContentHash:  map[string]string{"test-provider": "hash-old"},
 		LastSyncTime: map[string]time.Time{"test-provider": time.Now().Add(-1 * time.Hour)},
 	}
 	changes := []interfaces.ChangeEntry{
