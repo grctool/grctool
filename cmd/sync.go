@@ -246,6 +246,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 
 	cmd.Println("✅ Sync completed successfully with new architecture")
+	runPostSyncSchedules(cmd)
 	return nil
 }
 

@@ -36,7 +36,9 @@ Current product, with named quality gaps rather than roadmap status:
   `ET-NNNN`, control references). Ledger persistence is atomic.
 - **Audit-period lifecycle state machine** (FEAT-003). Operator commands bind
   that machine: `grctool lifecycle` and `grctool schedule` read and update
-  audit periods.
+  audit periods. `schedule status` flags policies due for review and controls
+  past their testing cadence. A schedule is periodic, event-driven (including
+  after sync), or manual.
 - **Evidence packages for an audit** (FEAT-013, implemented).
   An evidence package answers an auditor's request list. The operator
   maintains that list, the mappings onto evidence tasks, and local additions

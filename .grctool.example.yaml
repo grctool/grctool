@@ -124,3 +124,30 @@ logging:
   show_caller: false
   buffer_size: 100
   flush_interval: "5s"
+
+# Schedules. trigger defaults to periodic (cron). event schedules run for the
+# named event; post_sync runs after a successful sync. manual schedules run
+# only when named on the command line.
+schedules:
+  schedules:
+    - name: nightly
+      cron: "0 2 * * *"
+      enabled: true
+      trigger: periodic
+      scope: evidence
+    - name: after-sync
+      enabled: true
+      trigger: event
+      event: post_sync
+      scope: evidence
+  task_mappings:
+    - task_ref: ET-0001
+      tools: []
+      schedule: nightly
+
+# Policy review reminders and control testing cadence. Empty values mean
+# 12 months, a 30-day reminder, and quarterly testing.
+lifecycle:
+  policy_review_cadence: "12m"
+  policy_review_reminder: "30d"
+  control_test_cadence: "quarterly"

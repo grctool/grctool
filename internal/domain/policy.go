@@ -62,12 +62,17 @@ type Policy struct {
 	LastReferencedAt *time.Time `json:"last_referenced_at,omitempty"`
 	// Lifecycle state (managed by lifecycle state machine)
 	LifecycleState string `json:"lifecycle_state,omitempty"`
+	// ReviewInterval is how often the policy must be re-approved, for example "12m".
+	// Empty uses lifecycle.policy_review_cadence, which defaults to 12 months.
+	ReviewInterval string `json:"review_interval,omitempty"`
+	// LastApprovedAt is the last approval. Nil means the policy has never been approved.
+	LastApprovedAt *time.Time `json:"last_approved_date,omitempty"`
 	// Multi-provider fields
 	// ExternalIDs maps provider names to their external ID for this entity.
 	// e.g., {"tugboat": "12345", "accountablehq": "pol-abc-123"}
-	ExternalIDs  map[string]string `json:"external_ids,omitempty"`
+	ExternalIDs map[string]string `json:"external_ids,omitempty"`
 	// SyncMetadata tracks multi-provider sync state.
-	SyncMetadata *SyncMetadata     `json:"sync_metadata,omitempty"`
+	SyncMetadata *SyncMetadata `json:"sync_metadata,omitempty"`
 }
 
 // PolicyVersion represents a version of a policy document

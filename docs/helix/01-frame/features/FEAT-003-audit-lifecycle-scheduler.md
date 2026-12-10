@@ -34,9 +34,19 @@ show each schedule's audit period and whether it is collecting. `schedule run`
 skips a schedule whose named period is not collecting unless `--force` is set,
 and `--output json` lists what ran or was skipped. Scheduler run state remains
 in `<data_dir>/.state/schedule_state.yaml`, and `schedule run` still executes
-tool collection through the orchestrator. The feature stays in progress:
-policy review reminders (US-005), control testing cadence flags (US-006),
-and event-driven schedules are not implemented.
+tool collection through the orchestrator. Policies carry `review_interval`
+and `last_approved_date`. `schedule status` lists policies inside the review
+reminder window (`lifecycle.policy_review_reminder`, default 30 days; the
+interval default is 12 months). Controls carry `testing_cadence`. `schedule
+status` flags controls whose last test is missing or older than that cadence
+(default quarterly). `schedule run --control REF` runs the evidence tasks
+linked to that control. Schedule `trigger` is `periodic` (cron, the default),
+`event`, or `manual`. Event schedules are not cron-due; `schedule run --event
+NAME` runs them, and a successful sync runs enabled schedules listening for
+`post_sync`. Naming a manual schedule is the trigger, so it does not require
+`--force`. The feature stays in progress: US-004 still has no audit-period,
+framework, or state filters and no completion summary, and US-007 still has
+no `--parallel`, no `--schedule` override, and no partial-failure exit code.
 
 ## Problem Statement
 

@@ -64,6 +64,12 @@ type ScheduleConfig struct {
 	// AuditPeriod binds this schedule to a named audit period. When set, the
 	// period's boundaries gate whether the schedule is due.
 	AuditPeriod string `yaml:"audit_period,omitempty" mapstructure:"audit_period"`
+	// Trigger is periodic (cron, the default), event, or manual.
+	// Event schedules run for Event, such as post_sync. Manual schedules run
+	// only when the operator names them.
+	Trigger string `yaml:"trigger,omitempty" mapstructure:"trigger"`
+	// Event is the event name when Trigger is event.
+	Event string `yaml:"event,omitempty" mapstructure:"event"`
 }
 
 // AuditPeriodConfig defines an audit observation window whose boundaries drive
@@ -92,9 +98,12 @@ type SchedulesConfig struct {
 
 // LifecycleConfig holds configuration for lifecycle state machine cadences
 type LifecycleConfig struct {
-	PolicyReviewCadence string `yaml:"policy_review_cadence,omitempty" mapstructure:"policy_review_cadence"` // e.g., "90d"
-	ControlTestCadence  string `yaml:"control_test_cadence,omitempty" mapstructure:"control_test_cadence"`   // e.g., "quarterly"
-	EvidenceRetention   string `yaml:"evidence_retention,omitempty" mapstructure:"evidence_retention"`       // e.g., "7y"
+	PolicyReviewCadence string `yaml:"policy_review_cadence,omitempty" mapstructure:"policy_review_cadence"` // e.g., "12m"
+	// PolicyReviewReminder is how far before a review due date schedule status
+	// flags the policy. Empty means 30 days.
+	PolicyReviewReminder string `yaml:"policy_review_reminder,omitempty" mapstructure:"policy_review_reminder"`
+	ControlTestCadence   string `yaml:"control_test_cadence,omitempty" mapstructure:"control_test_cadence"` // e.g., "quarterly"
+	EvidenceRetention    string `yaml:"evidence_retention,omitempty" mapstructure:"evidence_retention"`     // e.g., "7y"
 	// AuditPeriods declares the observation windows that group evidence collection.
 	AuditPeriods []AuditPeriodConfig `yaml:"audit_periods,omitempty" mapstructure:"audit_periods"`
 }
