@@ -43,6 +43,11 @@ coverage_*.out
 # AI Context Cache (generated files)
 .ai-context/*.json
 .ai-context/*.txt
+**/.ai-context/
+
+# Audit logs and docs written by tests into the working tree
+**/.audit/
+internal/services/docs/
 
 # Test fixture generated data
 test/fixtures/e2e/local_data/
