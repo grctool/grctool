@@ -13,8 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build e2e
-
 package tools
 
 import (
@@ -144,4 +142,19 @@ func TestGoogleEvidenceMappingsLoaderSimple(t *testing.T) {
 		// Test refresh mappings (should not error even without mappings file)
 		enhancedTool.RefreshMappings()
 	})
+}
+
+// These end before anything is sent to Google.
+func TestGoogleWorkspaceTool_RefusesBadParameters(t *testing.T) {
+	log, err := logger.New(&logger.Config{Level: logger.ErrorLevel, Format: "text", Output: "stdout"})
+	require.NoError(t, err)
+	tool := NewGoogleWorkspaceTool(&config.Config{}, log)
+	for want, params := range map[string]map[string]interface{}{
+		"document_id parameter is required":  {"document_id": ""},
+		"failed to read credentials file":    {"document_id": "x", "credentials_path": "/nonexistent/path.json"},
+		"max_results must be from 1 to 1000": {"document_id": "x", "extraction_rules": map[string]interface{}{"max_results": 0}},
+	} {
+		_, _, err := tool.Execute(t.Context(), params)
+		assert.ErrorContains(t, err, want)
+	}
 }

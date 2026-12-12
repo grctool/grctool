@@ -666,31 +666,25 @@ Google API quotas:
 
 ## Testing
 
+No test contacts Google.
+
 ### Unit Tests
-Located in `internal/tools/google_workspace_unit_test.go`
+Located in `internal/tools/google_workspace_unit_test.go`,
+`google_workspace_simple_test.go` and `google_evidence_mappings_test.go`
 - Validation logic testing
 - Parameter parsing tests
 - Error handling tests
 
-### Integration Tests
-Located in multiple test files with `//go:build e2e` tag:
-- `google_workspace_test.go` - End-to-end API tests
-- `google_workspace_comprehensive_test.go` - Full coverage tests
-- `google_workspace_edge_cases_test.go` - Edge cases and error conditions
-- `google_workspace_performance_test.go` - Performance and concurrency tests
+### Functional Test
+`test/functional/google_workspace_functional_test.go` runs the built program
+against a fake Google server on 127.0.0.1. It covers Drive, Docs, Sheets and
+Forms, and what the program says when Google refuses a read.
 
 ### Running Tests
 
 ```bash
-# Unit tests only (no API calls)
-go test ./internal/tools -run TestGoogleWorkspace -short
-
-# Integration tests (requires credentials)
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/test-credentials.json
-go test ./internal/tools -tags=e2e -run TestGoogleWorkspace
-
-# Performance tests
-go test ./internal/tools -tags=e2e -run TestGoogleWorkspacePerformance -v
+go test ./internal/tools -run Google
+make test-functional
 ```
 
 ## Compliance Framework Mappings
