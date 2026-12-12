@@ -893,17 +893,27 @@ func (s *SyncService) GetSyncSummary(ctx context.Context) (map[string]interface{
 		return nil, fmt.Errorf("failed to get evidence tasks for summary: %w", err)
 	}
 
-	// Get last sync metadata from storage
-	lastSync, syncStatus := s.getLastSyncMetadata()
+	meta := s.resolveSyncMetadata()
 
 	summary := map[string]interface{}{
-		"last_sync":            lastSync,
+		"last_sync":            meta.lastSync,
 		"total_policies":       len(policies),
 		"total_controls":       len(controls),
 		"total_evidence_tasks": len(evidenceTasks),
-		"sync_status":          syncStatus,
-		"next_scheduled":       lastSync.Add(24 * time.Hour), // Daily sync
-		"data_freshness":       time.Since(lastSync).String(),
+		"sync_status":          meta.status,
+	}
+	switch meta.status {
+	case "never_synced":
+		summary["data_freshness"] = "never synced"
+	case "unknown":
+		summary["data_freshness"] = "unknown"
+	default:
+		if !meta.lastSync.IsZero() {
+			summary["data_freshness"] = time.Since(meta.lastSync).String()
+		}
+	}
+	if len(meta.warnings) > 0 {
+		summary["sync_warnings"] = meta.warnings
 	}
 
 	return summary, nil
@@ -925,6 +935,7 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 	checks := make(map[string]interface{})
 	var errors []string
 	var warnings []string
+	var remoteSkipped []map[string]string
 
 	// Validate policy data
 	if opts.Policies || (!opts.Policies && !opts.Controls && !opts.Evidence) {
@@ -938,7 +949,15 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 		} else {
 			checks["policy_validation"] = policyCheck
 			if policyCheck["status"] == "warning" {
-				warnings = append(warnings, policyCheck["message"].(string))
+				if msg, ok := policyCheck["message"].(string); ok {
+					warnings = append(warnings, msg)
+				}
+			}
+			if policyCheck["status"] == "skipped" {
+				remoteSkipped = append(remoteSkipped, map[string]string{
+					"check":  "policy_validation",
+					"reason": policyCheck["remote_reason"].(string),
+				})
 			}
 		}
 	}
@@ -955,7 +974,15 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 		} else {
 			checks["control_validation"] = controlCheck
 			if controlCheck["status"] == "warning" {
-				warnings = append(warnings, controlCheck["message"].(string))
+				if msg, ok := controlCheck["message"].(string); ok {
+					warnings = append(warnings, msg)
+				}
+			}
+			if controlCheck["status"] == "skipped" {
+				remoteSkipped = append(remoteSkipped, map[string]string{
+					"check":  "control_validation",
+					"reason": controlCheck["remote_reason"].(string),
+				})
 			}
 		}
 	}
@@ -972,7 +999,15 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 		} else {
 			checks["evidence_validation"] = evidenceCheck
 			if evidenceCheck["status"] == "warning" {
-				warnings = append(warnings, evidenceCheck["message"].(string))
+				if msg, ok := evidenceCheck["message"].(string); ok {
+					warnings = append(warnings, msg)
+				}
+			}
+			if evidenceCheck["status"] == "skipped" {
+				remoteSkipped = append(remoteSkipped, map[string]string{
+					"check":  "evidence_validation",
+					"reason": evidenceCheck["remote_reason"].(string),
+				})
 			}
 		}
 	}
@@ -998,12 +1033,15 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 		status = "error"
 	} else if len(warnings) > 0 {
 		status = "warning"
+	} else if hasSkippedRemoteCheck(checks) {
+		status = "warning"
 	}
 
 	validation["status"] = status
 	validation["checks"] = checks
 	validation["errors"] = errors
 	validation["warnings"] = warnings
+	validation["remote_skipped"] = remoteSkipped
 	validation["duration"] = time.Since(startTime).String()
 
 	return validation, nil
@@ -1011,20 +1049,135 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 
 // Helper methods for sync validation and metadata
 
-// getLastSyncMetadata retrieves the last sync metadata from storage
-func (s *SyncService) getLastSyncMetadata() (time.Time, string) {
-	// In a real implementation, this would read from a metadata file or database
-	// For now, we'll check the modification time of the data files
+type syncMetadataSummary struct {
+	lastSync time.Time
+	status   string
+	warnings []string
+}
 
-	// Try to get the modification time of the most recent data file
-	policies, err := s.storage.GetAllPolicies()
-	if err != nil || len(policies) == 0 {
-		return time.Time{}, "never_synced"
+func (s *SyncService) resolveSyncMetadata() syncMetadataSummary {
+	now := time.Now()
+	var warnings []string
+	var newest time.Time
+	hasFull := false
+	hasPartial := false
+	unreadable := false
+	invalidMeta := false
+	validFromFiles := false
+
+	keys, err := s.storage.ListSyncTimeKeys()
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("could not list sync metadata records: %v", err))
+	}
+	for _, key := range keys {
+		t, err := s.storage.GetSyncTime(key)
+		if err != nil {
+			unreadable = true
+			warnings = append(warnings, fmt.Sprintf("sync metadata unreadable (%s)", storage.SyncTimeFileLabel(key)))
+			continue
+		}
+		if t.After(now) {
+			invalidMeta = true
+			warnings = append(warnings, fmt.Sprintf("sync metadata has a future timestamp (%s)", storage.SyncTimeFileLabel(key)))
+			continue
+		}
+		validFromFiles = true
+		switch key {
+		case "full_sync":
+			hasFull = true
+		case "partial_sync":
+			hasPartial = true
+		}
+		if t.After(newest) {
+			newest = t
+		}
 	}
 
-	// Use a reasonable default - in practice this would be stored as sync metadata
-	lastSync := time.Now().Add(-2 * time.Hour) // Assume synced 2 hours ago
-	return lastSync, "completed"
+	newest = latestSyncTimeFromEntities(s.storage, newest, now)
+
+	status := "never_synced"
+	if !newest.IsZero() {
+		if hasPartial && !hasFull {
+			status = "partial"
+		} else {
+			status = "completed"
+		}
+	} else if !validFromFiles && (unreadable || invalidMeta) {
+		status = "unknown"
+	}
+
+	return syncMetadataSummary{
+		lastSync: newest,
+		status:   status,
+		warnings: warnings,
+	}
+}
+
+func latestSyncTimeFromEntities(store *storage.Storage, current time.Time, now time.Time) time.Time {
+	newest := current
+	update := func(t time.Time) {
+		if !t.IsZero() && !t.After(now) && t.After(newest) {
+			newest = t
+		}
+	}
+
+	if policies, err := store.GetAllPolicies(); err == nil {
+		for _, p := range policies {
+			if p.SyncMetadata != nil {
+				for _, t := range p.SyncMetadata.LastSyncTime {
+					update(t)
+				}
+			}
+		}
+	}
+	if controls, err := store.GetAllControls(); err == nil {
+		for _, c := range controls {
+			if c.SyncMetadata != nil {
+				for _, t := range c.SyncMetadata.LastSyncTime {
+					update(t)
+				}
+			}
+		}
+	}
+	if tasks, err := store.GetAllEvidenceTasks(); err == nil {
+		for _, task := range tasks {
+			if task.SyncMetadata != nil {
+				for _, t := range task.SyncMetadata.LastSyncTime {
+					update(t)
+				}
+			}
+		}
+	}
+	return newest
+}
+
+func remoteSkipReason(err error) string {
+	if err == nil {
+		return "remote provider unreachable"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "connection refused"),
+		strings.Contains(msg, "no such host"),
+		strings.Contains(msg, "context deadline exceeded"),
+		strings.Contains(msg, "i/o timeout"):
+		return "remote provider unreachable"
+	default:
+		return "remote comparison could not run"
+	}
+}
+
+func hasSkippedRemoteCheck(checks map[string]interface{}) bool {
+	for _, checkData := range checks {
+		checkMap, ok := checkData.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if checkMap["status"] == "skipped" {
+			return true
+		}
+	}
+	return false
 }
 
 // validatePolicyData validates policy data consistency
@@ -1035,20 +1188,33 @@ func (s *SyncService) validatePolicyData(ctx context.Context, opts SyncOptions) 
 		return nil, fmt.Errorf("failed to get local policies: %w", err)
 	}
 
+	localCount := len(localPolicies)
+
+	check := map[string]interface{}{
+		"local_count": localCount,
+		"status":      "valid",
+	}
+
+	check["local_message"] = fmt.Sprintf("%d local policy records", localCount)
+
+	if s.tugboatClient == nil {
+		check["status"] = "skipped"
+		check["remote_status"] = "unavailable"
+		check["remote_reason"] = "remote provider not configured"
+		return check, nil
+	}
+
 	// Get remote policies for comparison
 	remotePolicies, err := s.tugboatClient.GetAllPolicies(ctx, opts.OrgID, opts.Framework)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get remote policies: %w", err)
+		check["status"] = "skipped"
+		check["remote_status"] = "unreachable"
+		check["remote_reason"] = remoteSkipReason(err)
+		return check, nil
 	}
 
-	localCount := len(localPolicies)
 	remoteCount := len(remotePolicies)
-
-	check := map[string]interface{}{
-		"local_count":  localCount,
-		"remote_count": remoteCount,
-		"status":       "valid",
-	}
+	check["remote_count"] = remoteCount
 
 	if localCount != remoteCount {
 		check["status"] = "warning"
@@ -1071,20 +1237,33 @@ func (s *SyncService) validateControlData(ctx context.Context, opts SyncOptions)
 		return nil, fmt.Errorf("failed to get local controls: %w", err)
 	}
 
+	localCount := len(localControls)
+
+	check := map[string]interface{}{
+		"local_count": localCount,
+		"status":      "valid",
+	}
+
+	check["local_message"] = fmt.Sprintf("%d local control records", localCount)
+
+	if s.tugboatClient == nil {
+		check["status"] = "skipped"
+		check["remote_status"] = "unavailable"
+		check["remote_reason"] = "remote provider not configured"
+		return check, nil
+	}
+
 	// Get remote controls for comparison
 	remoteControls, err := s.tugboatClient.GetAllControls(ctx, opts.OrgID, opts.Framework)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get remote controls: %w", err)
+		check["status"] = "skipped"
+		check["remote_status"] = "unreachable"
+		check["remote_reason"] = remoteSkipReason(err)
+		return check, nil
 	}
 
-	localCount := len(localControls)
 	remoteCount := len(remoteControls)
-
-	check := map[string]interface{}{
-		"local_count":  localCount,
-		"remote_count": remoteCount,
-		"status":       "valid",
-	}
+	check["remote_count"] = remoteCount
 
 	if localCount != remoteCount {
 		check["status"] = "warning"
@@ -1107,20 +1286,33 @@ func (s *SyncService) validateEvidenceTaskData(ctx context.Context, opts SyncOpt
 		return nil, fmt.Errorf("failed to get local evidence tasks: %w", err)
 	}
 
+	localCount := len(localTasks)
+
+	check := map[string]interface{}{
+		"local_count": localCount,
+		"status":      "valid",
+	}
+
+	check["local_message"] = fmt.Sprintf("%d local evidence task records", localCount)
+
+	if s.tugboatClient == nil {
+		check["status"] = "skipped"
+		check["remote_status"] = "unavailable"
+		check["remote_reason"] = "remote provider not configured"
+		return check, nil
+	}
+
 	// Get remote evidence tasks for comparison
 	remoteTasks, err := s.tugboatClient.GetAllEvidenceTasks(ctx, opts.OrgID, opts.Framework)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get remote evidence tasks: %w", err)
+		check["status"] = "skipped"
+		check["remote_status"] = "unreachable"
+		check["remote_reason"] = remoteSkipReason(err)
+		return check, nil
 	}
 
-	localCount := len(localTasks)
 	remoteCount := len(remoteTasks)
-
-	check := map[string]interface{}{
-		"local_count":  localCount,
-		"remote_count": remoteCount,
-		"status":       "valid",
-	}
+	check["remote_count"] = remoteCount
 
 	if localCount != remoteCount {
 		check["status"] = "warning"

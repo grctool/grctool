@@ -248,11 +248,19 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 
 	// Update last sync time
-	if err := storage.SetSyncTime("full_sync", time.Now()); err != nil {
+	syncKey := "full_sync"
+	if len(result.Errors) > 0 {
+		syncKey = "partial_sync"
+	}
+	if err := storage.SetSyncTime(syncKey, time.Now()); err != nil {
 		cmd.Printf("⚠️  Warning: failed to save sync time: %v\n", err)
 	}
 
-	cmd.Println("✅ Sync completed successfully with new architecture")
+	if len(result.Errors) > 0 {
+		cmd.Println("⚠️  Sync finished with errors; recorded as partial")
+	} else {
+		cmd.Println("✅ Sync completed successfully with new architecture")
+	}
 	runPostSyncSchedules(cmd)
 	return nil
 }
@@ -393,34 +401,20 @@ func printSyncValidationResults(cmd *cobra.Command, result map[string]interface{
 
 	cmd.Printf("%s Overall Status: %s\n\n", statusIcon, status)
 
-	// Individual checks
 	checks, ok := result["checks"].(map[string]interface{})
 	if ok {
-		for checkName, checkData := range checks {
-			if checkMap, ok := checkData.(map[string]interface{}); ok {
-				checkStatus := checkMap["status"].(string)
-				var checkIcon string
-				switch checkStatus {
-				case "valid":
-					checkIcon = "✅"
-				case "warning":
-					checkIcon = "⚠️"
-				case "error":
-					checkIcon = "❌"
-				default:
-					checkIcon = "❓"
-				}
+		cmd.Println("Local checks:")
+		printOrderedValidationChecks(cmd, checks, func(status string) bool {
+			return status != "skipped"
+		})
+	}
 
-				cmd.Printf("%s %s\n", checkIcon, checkName)
-				if message, exists := checkMap["message"]; exists {
-					cmd.Printf("   %s\n", message)
-				}
-				if checkMap["local_count"] != nil && checkMap["remote_count"] != nil {
-					cmd.Printf("   Local: %v, Remote: %v\n", checkMap["local_count"], checkMap["remote_count"])
-				}
-				cmd.Println()
-			}
+	if skipped, ok := result["remote_skipped"].([]map[string]string); ok && len(skipped) > 0 {
+		cmd.Println("Remote checks not run:")
+		for _, entry := range skipped {
+			cmd.Printf("  - %s: %s\n", entry["check"], entry["reason"])
 		}
+		cmd.Println()
 	}
 
 	// Errors
@@ -447,10 +441,14 @@ func printSyncSummary(cmd *cobra.Command, summary map[string]interface{}) {
 	cmd.Println("Sync Summary")
 	cmd.Println("============")
 
+	syncStatus, _ := summary["sync_status"].(string)
 	if lastSync, ok := summary["last_sync"].(time.Time); ok {
-		if lastSync.IsZero() {
+		switch {
+		case syncStatus == "unknown":
+			cmd.Println("📅 Last Sync: unknown")
+		case lastSync.IsZero():
 			cmd.Println("📅 Last Sync: Never")
-		} else {
+		default:
 			cmd.Printf("📅 Last Sync: %s\n", lastSync.Format("2006-01-02 15:04:05"))
 		}
 	}
@@ -466,6 +464,10 @@ func printSyncSummary(cmd *cobra.Command, summary map[string]interface{}) {
 			statusIcon = "🔄"
 		case "never_synced":
 			statusIcon = "⏳"
+		case "partial":
+			statusIcon = "⚠️"
+		case "unknown":
+			statusIcon = "❓"
 		default:
 			statusIcon = "❓"
 		}
@@ -487,7 +489,52 @@ func printSyncSummary(cmd *cobra.Command, summary map[string]interface{}) {
 		cmd.Printf("  📝 Evidence Tasks: %d\n", evidenceTasks)
 	}
 
-	if nextScheduled, ok := summary["next_scheduled"].(time.Time); ok {
-		cmd.Printf("\n⏰ Next Scheduled Sync: %s\n", nextScheduled.Format("2006-01-02 15:04:05"))
+	if warnings, ok := summary["sync_warnings"].([]string); ok && len(warnings) > 0 {
+		cmd.Println("\nSync metadata warnings:")
+		for _, warning := range warnings {
+			cmd.Printf("  - %s\n", warning)
+		}
 	}
+}
+
+func printOrderedValidationChecks(cmd *cobra.Command, checks map[string]interface{}, include func(status string) bool) {
+	names := []string{"data_integrity", "policy_validation", "control_validation", "evidence_validation"}
+	for _, checkName := range names {
+		checkData, exists := checks[checkName]
+		if !exists {
+			continue
+		}
+		checkMap, ok := checkData.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		checkStatus, _ := checkMap["status"].(string)
+		if !include(checkStatus) {
+			continue
+		}
+		var checkIcon string
+		switch checkStatus {
+		case "valid":
+			checkIcon = "✅"
+		case "warning":
+			checkIcon = "⚠️"
+		case "error":
+			checkIcon = "❌"
+		default:
+			checkIcon = "❓"
+		}
+		cmd.Printf("  %s %s\n", checkIcon, checkName)
+		if localMsg, exists := checkMap["local_message"]; exists {
+			cmd.Printf("     %s\n", localMsg)
+		}
+		if message, exists := checkMap["message"]; exists {
+			cmd.Printf("     %s\n", message)
+		} else if errMsg, exists := checkMap["error"]; exists {
+			cmd.Printf("     %s\n", errMsg)
+		}
+		if checkMap["local_count"] != nil && checkMap["remote_count"] != nil {
+			cmd.Printf("     Local: %v, Remote: %v\n", checkMap["local_count"], checkMap["remote_count"])
+		}
+	}
+	cmd.Println()
 }

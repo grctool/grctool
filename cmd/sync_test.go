@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -204,6 +205,21 @@ func TestGetControlSyncSummary(t *testing.T) {
 	// Test moved to service layer - use services.SyncService in future tests
 }
 */
+
+func TestPrintSyncSummary_UnknownShowsUnknownLastSync(t *testing.T) {
+	out := &bytes.Buffer{}
+	cmd := &cobra.Command{}
+	cmd.SetOut(out)
+	printSyncSummary(cmd, map[string]interface{}{
+		"last_sync":      time.Time{},
+		"sync_status":    "unknown",
+		"data_freshness": "unknown",
+	})
+	text := out.String()
+	assert.Contains(t, text, "Last Sync: unknown")
+	assert.Contains(t, text, "unknown")
+	assert.NotContains(t, text, "Last Sync: Never")
+}
 
 // Helper functions
 func contains(slice []string, item string) bool {

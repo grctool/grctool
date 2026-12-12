@@ -77,6 +77,11 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	staleOnly, _ := cmd.Flags().GetBool("stale")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	staleAfterFlag, _ := cmd.Flags().GetString("stale-after")
+	entityType, _ := cmd.Flags().GetString("type")
+
+	if err := validateSyncStatusType(entityType); err != nil {
+		return err
+	}
 
 	threshold, err := parseStaleAfter(staleAfterFlag)
 	if err != nil {
@@ -98,59 +103,65 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	var entries []syncEntry
 
 	// Collect policies
-	policies, err := store.GetAllPolicies()
-	if err != nil {
-		return fmt.Errorf("failed to get policies: %w", err)
-	}
-	for _, p := range policies {
-		e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
-		if p.SyncMetadata != nil {
-			e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
-			e.ContentHash = p.SyncMetadata.ContentHash
-			e.ConflictStates = p.SyncMetadata.ConflictStates
+	if entityType == "" || entityType == "policy" {
+		policies, err := store.GetAllPolicies()
+		if err != nil {
+			return fmt.Errorf("failed to get policies: %w", err)
 		}
-		include, stale := includeEntry(p.SyncMetadata)
-		e.Stale = stale
-		if include {
-			entries = append(entries, e)
+		for _, p := range policies {
+			e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
+			if p.SyncMetadata != nil {
+				e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
+				e.ContentHash = p.SyncMetadata.ContentHash
+				e.ConflictStates = p.SyncMetadata.ConflictStates
+			}
+			include, stale := includeEntry(p.SyncMetadata)
+			e.Stale = stale
+			if include {
+				entries = append(entries, e)
+			}
 		}
 	}
 
 	// Collect controls
-	controls, err := store.GetAllControls()
-	if err != nil {
-		return fmt.Errorf("failed to get controls: %w", err)
-	}
-	for _, c := range controls {
-		e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
-		if c.SyncMetadata != nil {
-			e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
-			e.ContentHash = c.SyncMetadata.ContentHash
-			e.ConflictStates = c.SyncMetadata.ConflictStates
+	if entityType == "" || entityType == "control" {
+		controls, err := store.GetAllControls()
+		if err != nil {
+			return fmt.Errorf("failed to get controls: %w", err)
 		}
-		include, stale := includeEntry(c.SyncMetadata)
-		e.Stale = stale
-		if include {
-			entries = append(entries, e)
+		for _, c := range controls {
+			e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
+			if c.SyncMetadata != nil {
+				e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
+				e.ContentHash = c.SyncMetadata.ContentHash
+				e.ConflictStates = c.SyncMetadata.ConflictStates
+			}
+			include, stale := includeEntry(c.SyncMetadata)
+			e.Stale = stale
+			if include {
+				entries = append(entries, e)
+			}
 		}
 	}
 
 	// Collect evidence tasks
-	tasks, err := store.GetAllEvidenceTasks()
-	if err != nil {
-		return fmt.Errorf("failed to get evidence tasks: %w", err)
-	}
-	for _, t := range tasks {
-		e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
-		if t.SyncMetadata != nil {
-			e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
-			e.ContentHash = t.SyncMetadata.ContentHash
-			e.ConflictStates = t.SyncMetadata.ConflictStates
+	if entityType == "" || entityType == "evidence_task" {
+		tasks, err := store.GetAllEvidenceTasks()
+		if err != nil {
+			return fmt.Errorf("failed to get evidence tasks: %w", err)
 		}
-		include, stale := includeEntry(t.SyncMetadata)
-		e.Stale = stale
-		if include {
-			entries = append(entries, e)
+		for _, t := range tasks {
+			e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
+			if t.SyncMetadata != nil {
+				e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
+				e.ContentHash = t.SyncMetadata.ContentHash
+				e.ConflictStates = t.SyncMetadata.ConflictStates
+			}
+			include, stale := includeEntry(t.SyncMetadata)
+			e.Stale = stale
+			if include {
+				entries = append(entries, e)
+			}
 		}
 	}
 
@@ -218,12 +229,7 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		if len(typeEntries) == 0 {
 			continue
 		}
-		label := strings.ReplaceAll(typeName, "_", " ")
-		// Capitalize first letter without deprecated strings.Title
-		if len(label) > 0 {
-			label = strings.ToUpper(label[:1]) + label[1:]
-		}
-		cmd.Printf("%ss: %d\n", label, len(typeEntries))
+		cmd.Printf("%s: %d\n", entityTypePluralLabel(typeName), len(typeEntries))
 		for _, e := range typeEntries {
 			syncInfo := "-"
 			if len(e.LastSyncTime) > 0 {
@@ -333,4 +339,5 @@ func init() {
 	syncStatusCmd.Flags().Bool("json", false, "Output in JSON format")
 	syncStatusCmd.Flags().Bool("stale", false, "Show only stale entities")
 	syncStatusCmd.Flags().String("stale-after", "7d", "Staleness threshold (Go duration, or a number with a 'd' day suffix)")
+	syncStatusCmd.Flags().String("type", "", "Filter by entity type (policy, control, evidence_task)")
 }

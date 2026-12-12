@@ -551,6 +551,16 @@ func (us *Storage) SetSyncTime(syncType string, syncTime time.Time) error {
 	})
 }
 
+// ListSyncTimeKeys returns stored sync metadata record keys.
+func (us *Storage) ListSyncTimeKeys() ([]string, error) {
+	return us.fileStorage.List("sync_times")
+}
+
+// SyncTimeFileLabel returns the relative path label used in CLI warnings.
+func SyncTimeFileLabel(syncType string) string {
+	return fmt.Sprintf("sync_times/%s.json", syncType)
+}
+
 // GetSyncTime retrieves the last sync time for a given sync type
 func (us *Storage) GetSyncTime(syncType string) (time.Time, error) {
 	var syncData map[string]interface{}

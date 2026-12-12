@@ -128,7 +128,7 @@ Examples:
 			}
 			cmd.Printf("Control %s saved to %s\n", controlID, outputFile)
 		} else {
-			cmd.Print(content)
+			fmt.Fprint(cmd.OutOrStdout(), content)
 		}
 
 		return nil

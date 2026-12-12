@@ -78,6 +78,13 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 	providerFilter, _ := cmd.Flags().GetString("provider")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 
+	if err := validateIndexListType(entityType); err != nil {
+		return err
+	}
+	if err := validateMasterIndexProvider(providerFilter); err != nil {
+		return err
+	}
+
 	var entries []indexEntry
 
 	// Collect policies
@@ -194,7 +201,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 	parts := make([]string, 0)
 	for _, t := range []string{"policy", "control", "evidence_task"} {
 		if c, ok := counts[t]; ok {
-			parts = append(parts, fmt.Sprintf("%d %ss", c, t))
+			parts = append(parts, fmt.Sprintf("%d %s", c, strings.ToLower(entityTypePluralLabel(t))))
 		}
 	}
 	cmd.Printf("\n%d entities total (%s).\n", len(entries), strings.Join(parts, ", "))
@@ -274,6 +281,9 @@ func runIndexLookup(cmd *cobra.Command, args []string) error {
 	}
 	if externalID == "" {
 		return fmt.Errorf("--external-id is required")
+	}
+	if err := validateMasterIndexProvider(provider); err != nil {
+		return err
 	}
 	switch entityType {
 	case "", "policy", "control", "evidence_task":

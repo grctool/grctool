@@ -416,8 +416,12 @@ func (v *DataValidatorImpl) ValidateEvidenceTasks(ctx context.Context) (*Evidenc
 			validation.WithGuidance++
 		}
 
-		// Check for control links (simplified)
-		validation.WithControlLinks++
+		hasControlLinks := len(task.Controls) > 0 || len(task.RelatedControls) > 0
+		if hasControlLinks {
+			validation.WithControlLinks++
+		} else {
+			validation.MissingControlLinks++
+		}
 	}
 
 	if len(evidenceTasks) > 0 {
@@ -429,17 +433,7 @@ func (v *DataValidatorImpl) ValidateEvidenceTasks(ctx context.Context) (*Evidenc
 
 // ValidateRelationships validates relationships between entities
 func (v *DataValidatorImpl) ValidateRelationships(ctx context.Context) (*RelationshipValidation, []ValidationIssue, error) {
-	validation := &RelationshipValidation{}
-	var issues []ValidationIssue
-
-	// This is a simplified implementation
-	// In practice, you would validate actual relationship consistency
-	validation.ControlsWithPolicies = 0
-	validation.EvidenceWithControls = 0
-	validation.BrokenControlReferences = 0
-	validation.BrokenPolicyReferences = 0
-
-	return validation, issues, nil
+	return validateStoredRelationships(v.storage)
 }
 
 // generateSummary generates the summary section of the validation report
@@ -461,6 +455,9 @@ func (v *DataValidatorImpl) generateSummary(report *ValidationReport) Validation
 
 	summary.CriticalIssues = criticalCount
 	summary.Warnings = warningCount
+	summary.TotalPolicies = report.Policies.WithContent + report.Policies.MissingContent
+	summary.TotalControls = report.Controls.WithDescription + report.Controls.MissingDescription
+	summary.TotalEvidenceTasks = report.Evidence.WithDescription + report.Evidence.MissingDescription
 
 	// Calculate overall score (simplified)
 	totalChecks := 0

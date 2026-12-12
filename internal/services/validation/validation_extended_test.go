@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,21 +158,51 @@ func TestDataValidatorImpl_ValidateEvidenceTasks_WithGuidance(t *testing.T) {
 	assert.Equal(t, 1, ev.MissingDescription)
 	assert.Equal(t, 1, ev.WithGuidance)
 	assert.Equal(t, 1, ev.MissingGuidance)
-	assert.Equal(t, 2, ev.WithControlLinks) // simplified impl always increments
+	assert.Equal(t, 1, ev.WithControlLinks)
+	assert.Equal(t, 1, ev.MissingControlLinks)
 	assert.Equal(t, 50.0, ev.ContentCompleteness)
 	assert.Len(t, issues, 1) // one for missing description
 }
 
-func TestDataValidatorImpl_ValidateRelationships_Returns_Empty(t *testing.T) {
+func TestDataValidatorImpl_ValidateRelationships_BrokenControlReference(t *testing.T) {
 	t.Parallel()
 	stor, tmpDir := setupValidationStorage(t)
-	v := NewDataValidator(stor, tmpDir)
+	_ = tmpDir
 
+	require.NoError(t, stor.SaveControl(&domain.Control{
+		ID:          "ctrl-ok",
+		ReferenceID: "CC-01",
+		Name:        "Existing",
+		Description: "desc",
+	}))
+	require.NoError(t, stor.SaveEvidenceTask(&domain.EvidenceTask{
+		ID:          "task-1",
+		Name:        "Broken link task",
+		Description: "desc",
+		Controls:    []string{"missing-control"},
+	}))
+	v := NewDataValidator(stor, tmpDir)
 	rv, issues, err := v.ValidateRelationships(context.Background())
 	require.NoError(t, err)
-	assert.NotNil(t, rv)
-	assert.Empty(t, issues)
-	assert.Equal(t, 0, rv.BrokenControlReferences)
+	require.NotNil(t, rv)
+	require.Len(t, issues, 1)
+	assert.Equal(t, "critical", issues[0].Type)
+	assert.Equal(t, 1, rv.BrokenControlReferences)
+}
+
+func TestDataValidatorImpl_ValidateAll_ReportsEntityTotals(t *testing.T) {
+	t.Parallel()
+	stor, tmpDir := setupValidationStorage(t)
+
+	paths := config.StoragePaths{}.WithDefaults()
+	writeJSON(t, filepath.Join(tmpDir, paths.PoliciesJSON, "POL-0001.json"), map[string]interface{}{
+		"id": "1", "name": "P", "description": "content",
+	})
+
+	v := NewDataValidator(stor, tmpDir)
+	report, err := v.ValidateAll(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, report.Summary.TotalPolicies)
 }
 
 func TestDataValidatorImpl_GenerateSummary_StatusVariants(t *testing.T) {
