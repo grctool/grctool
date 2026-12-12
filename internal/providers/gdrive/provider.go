@@ -9,7 +9,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"strings"
@@ -38,7 +41,20 @@ type GDriveSyncProvider struct {
 	driveClient DriveClient
 
 	// scope defines selective-sync filters per FEAT-002 US-5.
-	scope SyncScope
+	scope             SyncScope
+	variables         map[string]string
+	localPolicies     map[string]*domain.Policy
+	scopeAuditPath    string
+	auditorScope      *auditorScope
+	inventoryErrors   []error
+	describedRows     map[string]bool
+	batchSheets       map[string]bool
+	inventorySheets   map[string]sheetInventory
+	inventoryPolicies map[string]rowReadback
+	batchReadbacks    map[string]rowReadback
+	policyWrites      map[string]policyWrite
+	mappingPolicies   []domain.Policy
+	storedSheets      map[string]string
 }
 
 // DriveClient abstracts the Google Drive/Docs/Sheets API operations.
@@ -90,10 +106,14 @@ type Permission struct {
 
 // DriveFile represents a file in Google Drive.
 type DriveFile struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	MimeType string    `json:"mime_type"`
-	Modified time.Time `json:"modified"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	MimeType     string            `json:"mime_type"`
+	Modified     time.Time         `json:"modified"`
+	Parents      []string          `json:"parents,omitempty"`
+	Properties   map[string]string `json:"app_properties,omitempty"`
+	Version      int64
+	HeadRevision string
 }
 
 // Revision represents a file revision.
@@ -114,6 +134,7 @@ type SyncAuditEntry struct {
 	Resolution string    `json:"resolution,omitempty"`
 	Winner     string    `json:"winner,omitempty"`
 	Error      string    `json:"error,omitempty"`
+	Details    string    `json:"details,omitempty"`
 }
 
 // NewGDriveSyncProvider creates a GDrive sync provider with all entity types enabled by default.
@@ -359,9 +380,14 @@ func (p *GDriveSyncProvider) GetEvidenceTask(ctx context.Context, id string) (*d
 // ---------------------------------------------------------------------------
 
 func (p *GDriveSyncProvider) PushPolicy(ctx context.Context, policy *domain.Policy) error {
-	if !p.scope.PolicyInScope(policy) {
+	if !p.IncludesLocal(policy) {
 		p.recordAudit("policy", policy.ID, "", "unchanged", "", "", "filtered by sync scope")
 		return nil
+	}
+
+	content, err := p.renderPolicy(policy)
+	if err != nil {
+		return err
 	}
 
 	gdID := ""
@@ -370,24 +396,54 @@ func (p *GDriveSyncProvider) PushPolicy(ctx context.Context, policy *domain.Poli
 	}
 
 	if gdID != "" {
-		if err := p.driveClient.UpdateDoc(ctx, gdID, policy.Content); err != nil {
-			p.recordAudit("policy", policy.ID, gdID, "exported", "error", "", err.Error())
-			return err
+		if updateErr := p.driveClient.UpdateDoc(ctx, gdID, content); updateErr != nil {
+			p.recordAudit("policy", policy.ID, gdID, "exported", "error", "", updateErr.Error())
+			return updateErr
 		}
 		p.recordAudit("policy", policy.ID, gdID, "exported", "", "", "")
 		return nil
 	}
-	newID, err := p.driveClient.CreateDoc(ctx, p.rootFolderID, policy.Name, policy.Content)
+	title, err := p.renderPolicyText(policy, policy.Name)
 	if err != nil {
-		p.recordAudit("policy", policy.ID, "", "exported", "error", "", err.Error())
 		return err
+	}
+	var newID string
+	if client, ok := p.driveClient.(*APIClient); ok {
+		tags, _ := json.Marshal(tagNames(policy.Tags))
+		properties := map[string]string{
+			"grctool_reference": policy.ReferenceID, "grctool_tags": string(tags),
+			"grctool_status": policy.Status, "grctool_lifecycle": policy.LifecycleState,
+		}
+		// Drive limits the combined key and value to 124 bytes.
+		for key, value := range properties {
+			if len(key)+len(value) > 124 {
+				delete(properties, key)
+			}
+		}
+		created, createErr := client.createDocWithVersion(ctx, p.rootFolderID, title, content, properties)
+		err = createErr
+		if created != nil {
+			newID = created.Id
+			p.trackPolicyWrite(newID, created, &content)
+		}
+	} else {
+		newID, err = p.driveClient.CreateDoc(ctx, p.rootFolderID, title, content)
+	}
+	if err != nil {
+		p.recordAudit("policy", policy.ID, newID, "exported", "error", "", err.Error())
+		if newID == "" {
+			return err
+		}
+		err = fmt.Errorf("%w: %w", grcsync.ErrCreated, err)
 	}
 	if policy.ExternalIDs == nil {
 		policy.ExternalIDs = make(map[string]string)
 	}
 	policy.ExternalIDs["gdrive"] = newID
-	p.recordAudit("policy", policy.ID, newID, "exported", "", "", "")
-	return nil
+	if err == nil {
+		p.recordAudit("policy", policy.ID, newID, "exported", "", "", "")
+	}
+	return err
 }
 
 func (p *GDriveSyncProvider) PushControl(ctx context.Context, control *domain.Control) error {
@@ -510,28 +566,108 @@ func (p *GDriveSyncProvider) ResolveConflict(ctx context.Context, conflict inter
 // ---------------------------------------------------------------------------
 
 func (p *GDriveSyncProvider) DetectChanges(ctx context.Context, since time.Time) (*interfaces.ChangeSet, error) {
+	p.inventoryErrors = nil
+	p.batchReadbacks = nil
+	p.inventorySheets = make(map[string]sheetInventory)
+	p.inventoryPolicies = make(map[string]rowReadback)
+	p.batchSheets = nil
+	p.policyWrites = nil
+	p.describedRows = make(map[string]bool)
+	var changes []interfaces.ChangeEntry
+	var partial []string
 	files, err := p.driveClient.ListFiles(ctx, p.rootFolderID, "")
 	if err != nil {
-		return nil, fmt.Errorf("list files for change detection: %w", err)
+		listErr := fmt.Errorf("list files for change detection: %w", err)
+		partial = []string{"policy", "control", "evidence_task"}
+		if files == nil {
+			return &interfaces.ChangeSet{Provider: "gdrive", Partial: partial}, listErr
+		}
+		p.inventoryErrors = append(p.inventoryErrors, listErr)
 	}
 
-	var changes []interfaces.ChangeEntry
+	seen := make(map[string]bool, len(files))
 	for _, f := range files {
-		if f.Modified.After(since) {
-			entityType := entityTypeFromFile(f)
-			// Honor the configured sync scope on the inbound side too: an
-			// entity type that is switched off is not pulled back from Drive.
-			// Filtering here is by entity type only — per-entity include and
-			// exclude globs match on reference IDs, which a Drive file listing
-			// does not carry.
-			if !p.entityTypeInScope(entityType) {
+		seen[f.ID] = true
+	}
+	for _, sheet := range []struct{ kind, id string }{
+		{"control", p.scope.Controls.sheetID}, {"evidence_task", p.scope.EvidenceTasks.sheetID},
+	} {
+		if sheet.id != "" && !seen[sheet.id] {
+			files = append(files, DriveFile{ID: sheet.id, MimeType: mimeSpreadsheet})
+			seen[sheet.id] = true
+		}
+	}
+	for id := range p.storedSheets {
+		if !seen[id] {
+			files = append(files, DriveFile{ID: id, MimeType: mimeSpreadsheet})
+			seen[id] = true
+		}
+	}
+	for _, f := range files {
+		if f.MimeType == folderMIMEType {
+			continue
+		}
+		if f.MimeType == mimeSpreadsheet && since.IsZero() {
+			kinds := []string{p.fileEntityType(f)}
+			if p.scope.Controls.sheetID == f.ID && p.scope.EvidenceTasks.sheetID == f.ID {
+				kinds = []string{"control", "evidence_task"}
+			}
+			for _, kind := range kinds {
+				if kind == "unknown" || !p.entityTypeInScope(kind) {
+					continue
+				}
+				rows, err := p.listSheetRecords(ctx, kind, f.ID, f.Modified)
+				if err != nil {
+					p.inventoryErrors = append(p.inventoryErrors, err)
+					if !slices.Contains(partial, kind) {
+						partial = append(partial, kind)
+					}
+					p.logger.Warn("cannot sync Drive sheet", logger.Error(err))
+				}
+				changes = append(changes, rows...)
+			}
+			continue
+		}
+		entityType := p.fileEntityType(f)
+		if !p.entityTypeInScope(entityType) {
+			continue
+		}
+		hash, changed := driveChangeHash(f), f.Modified.After(since)
+		if since.IsZero() {
+			switch entityType {
+			case "policy":
+				local := p.localPolicies[f.ID]
+				if local == nil && !p.includesUnlinkedPolicy(f) {
+					continue
+				}
+				hash, changed = "", true // compare the unfiltered document body
+				if local == nil && p.localPolicies != nil {
+					record, readErr := p.RemoteRecord(ctx, "policy", f.ID)
+					p.inventoryPolicies[f.ID] = rowReadback{record, readErr}
+					if readErr == nil {
+						hash = record.Hash
+					}
+				}
+			default:
 				continue
 			}
+		} else if entityType == "policy" {
+			local := p.localPolicies[f.ID]
+			if local != nil && !p.IncludesLocal(local) {
+				continue
+			}
+			revision := p.latestRevision(ctx, f.ID)
+			hash, changed = policyVersionHash(f, revision), policyChanged(f, revision, local, since)
+			if revision.Modified.After(f.Modified) {
+				f.Modified = revision.Modified
+			}
+		}
+		if changed {
 			changes = append(changes, interfaces.ChangeEntry{
 				EntityType: entityType,
 				EntityID:   f.ID,
 				ChangeType: "updated",
-				Hash:       driveChangeHash(f),
+				Hash:       hash,
 				ModifiedAt: f.Modified,
 			})
 		}
@@ -542,7 +678,79 @@ func (p *GDriveSyncProvider) DetectChanges(ctx context.Context, since time.Time)
 		Since:      since,
 		DetectedAt: time.Now(),
 		Changes:    changes,
+		Partial:    partial,
 	}, nil
+}
+
+// CheckRemotePresence asks Drive directly about a linked policy omitted by its folder.
+func (p *GDriveSyncProvider) CheckRemotePresence(ctx context.Context, kind, id string) (string, bool, error) {
+	if kind != "policy" {
+		return "", false, nil
+	}
+	file, err := p.policyFile(ctx, id)
+	if err != nil {
+		var status documentPresenceError
+		if errors.As(err, &status) {
+			return status.RemotePresence(), false, nil
+		}
+		return "", false, err
+	}
+	if !slices.Contains(file.Parents, p.rootFolderID) {
+		p.logger.Warn("linked document moved outside the Drive sync folder; syncing by ID", logger.String("file_id", id))
+	}
+	return "", true, nil
+}
+
+// SyncInventoryErrors returns sheet and row errors alongside the partial inventory.
+func (p *GDriveSyncProvider) SyncInventoryErrors() []error {
+	return slices.Clone(p.inventoryErrors)
+}
+
+func (p *GDriveSyncProvider) fileEntityType(f DriveFile) string {
+	if f.MimeType == mimeSpreadsheet {
+		if p.scope.Controls.sheetID == f.ID && f.ID != "" {
+			return "control"
+		}
+		if p.scope.EvidenceTasks.sheetID == f.ID && f.ID != "" {
+			return "evidence_task"
+		}
+		if kind := p.storedSheets[f.ID]; kind != "" {
+			return kind
+		}
+		kind := f.Properties["grctool_sheet"]
+		if kind == "" {
+			kind = entityTypeFromFile(f)
+		}
+		switch kind {
+		case "control":
+			if p.scope.Controls.sheetID == "" {
+				return kind
+			}
+		case "evidence_task":
+			if p.scope.EvidenceTasks.sheetID == "" {
+				return kind
+			}
+		}
+		return "unknown"
+	}
+	return entityTypeFromFile(f)
+}
+
+func (p *GDriveSyncProvider) includesUnlinkedPolicy(f DriveFile) bool {
+	return p.IncludesLocal(scopedDrivePolicy(f))
+}
+
+func scopedDrivePolicy(f DriveFile) *domain.Policy {
+	var tags []string
+	_ = json.Unmarshal([]byte(f.Properties["grctool_tags"]), &tags)
+	policy := &domain.Policy{
+		ReferenceID: f.Properties["grctool_reference"], Status: f.Properties["grctool_status"],
+		LifecycleState: f.Properties["grctool_lifecycle"],
+	}
+	for _, name := range tags {
+		policy.Tags = append(policy.Tags, domain.Tag{Name: name})
+	}
+	return policy
 }
 
 // ---------------------------------------------------------------------------
@@ -575,6 +783,7 @@ func (p *GDriveSyncProvider) ProviderAuditEntries() []grcsync.ProviderAuditEntry
 			Resolution: e.Resolution,
 			Winner:     e.Winner,
 			Error:      e.Error,
+			Details:    e.Details,
 		})
 	}
 	return entries
@@ -605,7 +814,7 @@ func directionForAction(action string) string {
 		return "outbound"
 	case "imported":
 		return "inbound"
-	case "conflict_detected", "conflict_resolved":
+	case "conflict_detected", "conflict_resolved", "scope_changed":
 		return "bidirectional"
 	default:
 		return "unknown"
@@ -614,9 +823,7 @@ func directionForAction(action string) string {
 
 // entityTypeInScope reports whether an entity type is enabled by the current
 // sync scope. Spreadsheets carry both controls and evidence tasks, so a
-// spreadsheet stays in scope while either of those types is enabled. Entity
-// types the provider cannot classify are left in scope so that unrecognized
-// Drive content is still surfaced to the caller.
+// spreadsheet is tracked according to the entity type it carries.
 func (p *GDriveSyncProvider) entityTypeInScope(entityType string) bool {
 	switch entityType {
 	case "policy":
@@ -646,7 +853,10 @@ func entityTypeFromFile(f DriveFile) string {
 		if strings.EqualFold(strings.TrimSpace(f.Name), "Evidence Tasks") {
 			return "evidence_task"
 		}
-		return "control"
+		if strings.EqualFold(strings.TrimSpace(f.Name), "Control Matrix") {
+			return "control"
+		}
+		return "unknown"
 	default:
 		return "unknown"
 	}
@@ -658,16 +868,43 @@ func (p *GDriveSyncProvider) resolveSheetID(ctx context.Context, externalIDs map
 			return id, nil
 		}
 	}
+	kind := "control"
+	if title == "Evidence Tasks" {
+		kind = "evidence_task"
+	}
+	if id := p.rowScope(kind).sheetID; id != "" {
+		return id, nil
+	}
+	var linkedID string
+	for id, linkedKind := range p.storedSheets {
+		if linkedKind != kind {
+			continue
+		}
+		if linkedID != "" {
+			return "", fmt.Errorf("multiple Drive spreadsheets are linked for %q; configure its managed spreadsheet ID", title)
+		}
+		linkedID = id
+	}
+	if linkedID != "" {
+		return linkedID, nil
+	}
+
 	files, err := p.driveClient.ListFiles(ctx, p.rootFolderID, "application/vnd.google-apps.spreadsheet")
 	if err != nil {
 		return "", fmt.Errorf("list sheets for %q: %w", title, err)
 	}
+	var id string
 	for _, f := range files {
-		if strings.EqualFold(strings.TrimSpace(f.Name), title) {
-			return f.ID, nil
+		managedKind := f.Properties["grctool_sheet"]
+		if managedKind != kind && (managedKind != "" || !strings.EqualFold(strings.TrimSpace(f.Name), title)) {
+			continue
 		}
+		if id != "" {
+			return "", fmt.Errorf("more than one Drive spreadsheet is named %q", title)
+		}
+		id = f.ID
 	}
-	return "", nil
+	return id, nil
 }
 
 func (p *GDriveSyncProvider) writeSheet(ctx context.Context, entityType, entityID string, externalIDs *map[string]string, title, sheetID string, sheet *SheetData) error {

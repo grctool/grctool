@@ -36,6 +36,8 @@ type ProviderSyncResult struct {
 	Manual    int           `json:"manual" yaml:"manual"`
 	Errors    []string      `json:"errors,omitempty" yaml:"errors,omitempty"`
 	Duration  time.Duration `json:"duration" yaml:"duration"`
+	// Unsent counts linked records whose local edits the run did not send.
+	Unsent int `json:"unsent_local_edits,omitempty" yaml:"unsent_local_edits,omitempty"`
 }
 
 // ProviderSyncSummary summarizes a scheduled sync run.
@@ -123,7 +125,8 @@ func (s *Scheduler) ProviderSyncSchedules() []Schedule {
 
 // SyncSince returns the change-detection window start for a schedule: the last
 // time it ran, anchored to the audit period it is bound to. A schedule that has
-// never run returns the zero time, which sync providers treat as "everything".
+// never run, or whose last run failed, returns the zero time, which sync
+// providers treat as "everything": a failed run must not hide what it missed.
 func (s *Scheduler) SyncSince(sched Schedule) (time.Time, error) {
 	state, err := s.LoadState()
 	if err != nil {
@@ -131,7 +134,7 @@ func (s *Scheduler) SyncSince(sched Schedule) (time.Time, error) {
 	}
 
 	lastRun := time.Time{}
-	if ss, ok := state.Schedules[sched.Name]; ok {
+	if ss, ok := state.Schedules[sched.Name]; ok && ss.LastError == "" {
 		lastRun = ss.LastRun
 	}
 

@@ -7,6 +7,9 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,9 +18,13 @@ import (
 
 // SheetData represents a spreadsheet's content as rows and columns.
 type SheetData struct {
-	Title   string     `json:"title"`
-	Headers []string   `json:"headers"`
-	Rows    [][]string `json:"rows"`
+	Title       string     `json:"title"`
+	Headers     []string   `json:"headers"`
+	Rows        [][]string `json:"rows"`
+	tabTitle    string
+	tabID       int64
+	invalidRows map[string]error
+	rowErrors   []error
 }
 
 // ControlMatrixBuilder builds a SheetData from a slice of controls.
@@ -29,6 +36,8 @@ var controlMatrixHeaders = []string{
 	"Framework Codes", "Category", "Implemented Date", "Tested Date",
 }
 
+var controlDetailHeaders = []string{"Description", "Mapped Policies", "Mapped Evidence Tasks"}
+
 // evidenceTaskHeaders are the column headers for the evidence task sheet.
 var evidenceTaskHeaders = []string{
 	"Reference ID", "Name", "Status", "Priority",
@@ -36,28 +45,65 @@ var evidenceTaskHeaders = []string{
 	"Last Collected", "Next Due",
 }
 
+const frameworkHeaderPrefix = "Framework: "
+
 // BuildControlMatrix creates a SheetData with controls as rows.
 // Columns: Reference ID, Name, Status, Risk Level, Framework Codes, Category, Implemented Date, Tested Date
 func (b *ControlMatrixBuilder) BuildControlMatrix(controls []domain.Control) *SheetData {
+	frameworks := map[string]bool{}
+	for _, control := range controls {
+		for _, code := range control.FrameworkCodes {
+			if code.Framework != "" {
+				frameworks[code.Framework] = true
+			}
+		}
+	}
+	names := slices.Sorted(maps.Keys(frameworks))
+	headers := slices.Clone(controlMatrixHeaders)
+	headers = append(headers, controlDetailHeaders...)
+	for _, name := range names {
+		headers = append(headers, frameworkHeaderPrefix+name)
+	}
 	rows := make([][]string, 0, len(controls))
 	for _, c := range controls {
-		frameworkCodes := formatFrameworkCodes(c.FrameworkCodes)
-		rows = append(rows, []string{
+		codes := map[string][]domain.FrameworkCode{}
+		for _, code := range c.FrameworkCodes {
+			codes[code.Framework] = append(codes[code.Framework], code)
+		}
+		row := []string{
 			c.ReferenceID,
 			c.Name,
 			c.Status,
 			c.RiskLevel,
-			frameworkCodes,
+			formatFrameworkCodes(codes[""]),
 			c.Category,
 			formatDate(c.ImplementedDate),
 			formatDate(c.TestedDate),
-		})
+			c.Description,
+			"",
+			controlEvidenceReferences(c.RelatedEvidenceTasks),
+		}
+		for _, name := range names {
+			row = append(row, formatFrameworkCodes(codes[name]))
+		}
+		rows = append(rows, row)
 	}
 	return &SheetData{
 		Title:   "Control Matrix",
-		Headers: controlMatrixHeaders,
+		Headers: headers,
 		Rows:    rows,
 	}
+}
+
+func controlEvidenceReferences(tasks []domain.EvidenceTask) string {
+	refs := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		if task.ReferenceID != "" {
+			refs = append(refs, task.ReferenceID)
+		}
+	}
+	slices.Sort(refs)
+	return strings.Join(slices.Compact(refs), ", ")
 }
 
 // BuildEvidenceTaskSheet creates a SheetData for evidence tasks.
@@ -101,6 +147,18 @@ func (b *ControlMatrixBuilder) ParseControlMatrix(sheet *SheetData) ([]domain.Co
 			RiskLevel:      getCell(row, colIndex["Risk Level"]),
 			Category:       getCell(row, colIndex["Category"]),
 			FrameworkCodes: parseFrameworkCodes(getCell(row, colIndex["Framework Codes"])),
+		}
+		if col, ok := colIndex["Description"]; ok {
+			c.Description = getCell(row, col)
+		}
+
+		for column, header := range sheet.Headers {
+			if framework, ok := strings.CutPrefix(header, frameworkHeaderPrefix); ok {
+				for _, code := range parseFrameworkCodes(getCell(row, column)) {
+					code.Framework = framework
+					c.FrameworkCodes = append(c.FrameworkCodes, code)
+				}
+			}
 		}
 
 		implDate, err := parseDate(getCell(row, colIndex["Implemented Date"]))
@@ -208,11 +266,16 @@ func parseDate(s string) (*time.Time, error) {
 	if s == "" {
 		return nil, nil
 	}
-	t, err := time.Parse("2006-01-02", s)
-	if err != nil {
-		return nil, err
+	for _, layout := range []string{time.DateOnly, "1/2/2006", "1/2/06", time.RFC3339} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return &t, nil
+		}
 	}
-	return &t, nil
+	if serial, err := strconv.ParseFloat(s, 64); err == nil && serial >= 0 && serial <= 2958465 {
+		date := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(serial))
+		return &date, nil
+	}
+	return nil, fmt.Errorf("invalid date %q", s)
 }
 
 // formatFrameworkCodes joins FrameworkCode.Code values with ", ".

@@ -1,0 +1,30 @@
+{
+  "id": "ctl-1",
+  "reference_id": "C1",
+  "name": "MFA",
+  "description": "MFA is required",
+  "category": "access",
+  "framework": "SOC2",
+  "status": "implemented",
+  "is_auto_implemented": false,
+  "master_version_num": 0,
+  "master_control_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "recommended_evidence_count": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "accountablehq": "ctl-1"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "accountablehq": "2026-12-12T01:56:53.832906893-05:00"
+    },
+    "content_hash": {
+      "accountablehq": "3ec93d01d52ec980a5427e85fae48b4e125f7805634ceb54e84626c3c59a19d4"
+    }
+  }
+}

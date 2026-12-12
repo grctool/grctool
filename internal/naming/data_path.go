@@ -66,8 +66,34 @@ func EvidenceLinkError(path string) error {
 // RejectEvidenceLinks checks every existing component below an open root.
 // Missing components are allowed so callers can prepare a new path.
 func RejectEvidenceLinks(root *os.Root, relative string) error {
+	return rejectLinks(root, relative, EvidenceLinkError)
+}
+
+// CheckDataPath verifies that a managed path only uses links at the data
+// directory or its immediate folder boundary. Missing paths are allowed.
+func CheckDataPath(dataDir, path string) (err error) {
+	relative, err := filepath.Rel(dataDir, path)
+	if err != nil {
+		return err
+	}
+	root, name, _, err := OpenDataPath(dataDir, relative)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, statErr := os.Stat(dataDir); errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return rejectLinks(root, name, func(link string) error {
+		return fmt.Errorf("%s: grctool does not follow links inside storage folders; move the files in or link the whole top-level folder", link)
+	})
+}
+
+func rejectLinks(root *os.Root, relative string, linkError func(string) error) error {
 	if !filepath.IsLocal(relative) {
-		return fmt.Errorf("path outside evidence folder: %s", relative)
+		return fmt.Errorf("path outside storage folder: %s", relative)
 	}
 	var prefix string
 	for _, part := range strings.Split(relative, string(filepath.Separator)) {
@@ -81,7 +107,7 @@ func RejectEvidenceLinks(root *os.Root, relative string) error {
 			return fmt.Errorf("inspect %s: %w", path, err)
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return EvidenceLinkError(path)
+			return linkError(path)
 		}
 	}
 	return nil

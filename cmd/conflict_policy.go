@@ -64,15 +64,38 @@ func resolveConflictPolicy(override string, pc config.ProviderConfig, hasConfig 
 }
 
 // conflictPolicyForProvider resolves the conflict policy for a named provider.
-// It is the entry point for scheduled sync, which has no flag to override with:
-// it looks the provider up in config and then defers to resolveConflictPolicy,
+// It is the entry point for scheduled sync, which has no flag to override with,
 // so a scheduled sync and a manual one can never disagree about what
 // `conflict_policy` means.
 func conflictPolicyForProvider(cfg *config.Config, providerName string) (syncpkg.ConflictPolicy, error) {
-	pc, ok := providerConfigFor(cfg, providerName)
-	policy, err := resolveConflictPolicy("", pc, ok)
+	policy, _, err := syncConflictPolicies(cfg, "", providerName)
 	if err != nil {
 		return defaultConflictPolicy, fmt.Errorf("provider %q: %w", providerName, err)
 	}
 	return policy, nil
+}
+
+// syncConflictPolicies resolves the conflict policies of one provider's sync.
+// A policy document's own setting beats the provider's, which beats
+// sync.conflict_policy, which beats the manual default. An explicit override
+// (--conflict-policy) beats them all.
+func syncConflictPolicies(cfg *config.Config, override, providerName string) (syncpkg.ConflictPolicy, map[string]syncpkg.ConflictPolicy, error) {
+	pc, ok := providerConfigFor(cfg, providerName)
+	value := strings.TrimSpace(override)
+	if value == "" && (!ok || strings.TrimSpace(providers.Setting(pc, "conflict_policy", "")) == "") && cfg != nil {
+		value = cfg.Sync.ConflictPolicy
+	}
+	policy, err := resolveConflictPolicy(value, pc, ok)
+	if err != nil || cfg == nil || strings.TrimSpace(override) != "" {
+		return policy, nil, err
+	}
+	documents := make(map[string]syncpkg.ConflictPolicy, len(cfg.Sync.PolicyConflictPolicies))
+	for key, raw := range cfg.Sync.PolicyConflictPolicies {
+		documentPolicy, err := resolveConflictPolicy(raw, config.ProviderConfig{}, false)
+		if err != nil {
+			return policy, nil, fmt.Errorf("sync.policy_conflict_policies[%s]: %w", key, err)
+		}
+		documents[key] = documentPolicy
+	}
+	return policy, documents, nil
 }

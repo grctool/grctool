@@ -6,6 +6,8 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/storage"
+	syncengine "github.com/grctool/grctool/internal/sync"
 	"github.com/spf13/cobra"
 )
 
@@ -63,6 +66,7 @@ type syncEntry struct {
 	LastSyncTime   map[string]string `json:"last_sync_time,omitempty"`
 	ContentHash    map[string]string `json:"content_hash,omitempty"`
 	ConflictStates map[string]string `json:"conflict_states,omitempty"`
+	RemotePresence map[string]string `json:"remote_presence,omitempty"`
 	Stale          bool              `json:"stale"`
 }
 
@@ -125,6 +129,7 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 				e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
 				e.ContentHash = p.SyncMetadata.ContentHash
 				e.ConflictStates = p.SyncMetadata.ConflictStates
+				e.RemotePresence = linkedPresence(p.ExternalIDs, p.SyncMetadata.RemotePresence)
 			}
 			include, stale := includeEntry(p.SyncMetadata)
 			e.Stale = stale
@@ -149,6 +154,7 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 				e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
 				e.ContentHash = c.SyncMetadata.ContentHash
 				e.ConflictStates = c.SyncMetadata.ConflictStates
+				e.RemotePresence = linkedPresence(c.ExternalIDs, c.SyncMetadata.RemotePresence)
 			}
 			include, stale := includeEntry(c.SyncMetadata)
 			e.Stale = stale
@@ -173,6 +179,7 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 				e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
 				e.ContentHash = t.SyncMetadata.ContentHash
 				e.ConflictStates = t.SyncMetadata.ConflictStates
+				e.RemotePresence = linkedPresence(t.ExternalIDs, t.SyncMetadata.RemotePresence)
 			}
 			include, stale := includeEntry(t.SyncMetadata)
 			e.Stale = stale
@@ -190,6 +197,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 		cmd.Println(string(data))
 		return nil
 	}
+
+	// The JSON document stays a list of entities.
+	defer printNextScheduledSyncs(cmd, now)
 
 	if len(entries) == 0 {
 		switch {
@@ -233,6 +243,12 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			}
 		}
 		cmd.Println()
+	}
+
+	for _, e := range entries {
+		for _, provider := range slices.Sorted(maps.Keys(e.RemotePresence)) {
+			cmd.Printf("  %s %s: %s\n", e.Type, terminalSafe(e.Name), syncengine.RemotePresenceMessage(provider, e.RemotePresence[provider]))
+		}
 	}
 
 	// Show entities grouped by type
@@ -383,4 +399,17 @@ func init() {
 	syncStatusCmd.Flags().String("stale-after", "7d", "Staleness threshold (Go duration, or a number with a 'd' day suffix)")
 	syncStatusCmd.Flags().String("type", "", "Filter by entity type (policy, control, evidence_task)")
 	syncStatusCmd.Flags().String("provider", "", "Filter to entities for this provider (tugboat, accountablehq, gdrive)")
+}
+
+func linkedPresence(ids, states map[string]string) map[string]string {
+	var linked map[string]string
+	for provider, state := range states {
+		if ids[provider] != "" {
+			if linked == nil {
+				linked = make(map[string]string)
+			}
+			linked[provider] = state
+		}
+	}
+	return linked
 }

@@ -174,6 +174,18 @@ func (c *stubAHQClient) DeleteEvidenceTask(ctx context.Context, id string) error
 	return nil
 }
 
+func (c *stubAHQClient) Patch(_ context.Context, _, _ string, _ map[string]any) error {
+	return nil
+}
+
+func (c *stubAHQClient) Record(_ context.Context, _, _ string) (map[string]any, error) {
+	return map[string]any{}, nil
+}
+
+func (c *stubAHQClient) Replace(_ context.Context, _, _ string, _ map[string]any) error {
+	return nil
+}
+
 func (c *stubAHQClient) ListControls(ctx context.Context, page, pageSize int) ([]AHQControl, int, error) {
 	if c.listControlsErr != nil {
 		return nil, 0, c.listControlsErr

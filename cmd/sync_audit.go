@@ -16,6 +16,7 @@
 package cmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -104,7 +105,8 @@ func syncAuditDir(cfg *config.Config) string {
 
 // syncAuditTrail builds the audit trail reader/writer for the current config.
 func syncAuditTrail(cfg *config.Config) *syncpkg.AuditTrail {
-	return syncpkg.NewAuditTrail(syncAuditDir(cfg), logger.WithComponent("sync-audit"))
+	dir := syncAuditDir(cfg)
+	return syncpkg.NewDataAuditTrail(filepath.Dir(filepath.Dir(dir)), dir, logger.WithComponent("sync-audit"))
 }
 
 // auditFilterFromFlags assembles the query filter from command flags.
@@ -267,6 +269,17 @@ func printAuditRuns(out interface{ Write([]byte) (int, error) }, trail *syncpkg.
 
 // auditDetail picks the most informative field to show for an entry.
 func auditDetail(r syncpkg.AuditRecord) string {
+	if len(r.Changes) > 0 {
+		names := make([]string, len(r.Changes))
+		for i, c := range r.Changes {
+			names[i] = c.Field
+		}
+		detail := "fields: " + strings.Join(names, ",")
+		if extra := cmp.Or(r.Details, r.Resolution); extra != "" {
+			detail += "; " + extra
+		}
+		return detail
+	}
 	if r.Details != "" {
 		return r.Details
 	}

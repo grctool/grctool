@@ -39,7 +39,25 @@ type Config struct {
 	Providers     ProvidersConfig     `mapstructure:"providers" yaml:"providers,omitempty"`
 	Schedules     SchedulesConfig     `mapstructure:"schedules" yaml:"schedules,omitempty"`
 	Lifecycle     LifecycleConfig     `mapstructure:"lifecycle" yaml:"lifecycle,omitempty"`
+	Sync          SyncConfig          `mapstructure:"sync" yaml:"sync,omitempty"`
 	Validation    ValidationConfig    `mapstructure:"validation" yaml:"validation,omitempty"`
+}
+
+// SyncConfig holds settings shared by every provider sync.
+type SyncConfig struct {
+	// ConflictPolicy applies where neither the document nor the provider sets one.
+	ConflictPolicy string `mapstructure:"conflict_policy" yaml:"conflict_policy,omitempty"`
+	// PolicyConflictPolicies sets a conflict policy per policy document, keyed
+	// by reference ID, ID or external ID.
+	PolicyConflictPolicies map[string]string `mapstructure:"policy_conflict_policies" yaml:"policy_conflict_policies,omitempty"`
+	Alerts                 SyncAlertConfig   `mapstructure:"alerts" yaml:"alerts,omitempty"`
+}
+
+// SyncAlertConfig configures alerts for failed syncs. They are always logged;
+// the webhook is off unless a URL is set.
+type SyncAlertConfig struct {
+	WebhookURL     string        `mapstructure:"webhook_url" yaml:"webhook_url,omitempty"`
+	WebhookTimeout time.Duration `mapstructure:"webhook_timeout" yaml:"webhook_timeout,omitempty"`
 }
 
 // ValidationConfig holds operator thresholds for validate-data.
@@ -519,6 +537,7 @@ func validateConfigStructure() {
 		"providers":     true,
 		"schedules":     true,
 		"lifecycle":     true,
+		"sync":          true,
 		"validation":    true,
 	}
 
@@ -640,6 +659,11 @@ func processEnvVars(config *Config) error {
 	}
 
 	// Removed API key processing - browser auth only
+
+	// The webhook URL may carry a token, so it can come from the environment.
+	if url := config.Sync.Alerts.WebhookURL; strings.HasPrefix(url, "${") && strings.HasSuffix(url, "}") {
+		config.Sync.Alerts.WebhookURL = os.Getenv(strings.TrimSuffix(strings.TrimPrefix(url, "${"), "}"))
+	}
 
 	// Process cookie header (optional)
 	if strings.HasPrefix(config.Tugboat.CookieHeader, "${") && strings.HasSuffix(config.Tugboat.CookieHeader, "}") {

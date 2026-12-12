@@ -242,6 +242,9 @@ func runConfigValidate(cmd *cobra.Command, args []string) error {
 	// Print validation results
 	printValidationResults(cmd, result)
 	printEnvOverrides(cmd)
+	if cfg, err := internalConfig.Load(); err == nil {
+		printScheduleWarnings(cmd, cfg)
+	}
 
 	// Return error if validation failed
 	if !result.Valid {

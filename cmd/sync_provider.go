@@ -10,8 +10,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/providers"
@@ -100,6 +103,9 @@ func init() {
 	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual)")
 	syncProviderCmd.Flags().String("direction", "", "Sync one way only: inbound (import), outbound (publish), or bidirectional (default)")
 	syncProviderCmd.Flags().Bool("dry-run", false, "Report what would be synced without writing anything")
+	syncProviderCmd.Flags().StringSlice("retry-create", nil, "Allow one new create of these unlinked entities (reference or ID), after a lost answer or an unlink")
+	syncProviderCmd.Flags().StringSlice("link", nil, "Link a local entity to a remote record before syncing, as REFERENCE=REMOTE_ID")
+	syncProviderCmd.Flags().StringSlice("unlink", nil, "Remove the link of these entities (reference or ID) before syncing; they are not published again without --retry-create")
 	syncProviderCmd.Flags().Bool("skip-auditor", false, "Skip the Google Drive auditor folder refresh")
 	syncProviderCmd.Flags().Bool("json", false, "Output in JSON format")
 }
@@ -115,8 +121,9 @@ type syncProviderReport struct {
 	// allowed to touch (FEAT-002 US-5).
 	Scope *gdrive.SyncScope `json:"scope,omitempty"`
 
-	// Detected is populated on a dry run instead of Result.
-	Detected *syncChangePreview `json:"detected,omitempty"`
+	// Detected and Preview are populated on a dry run instead of Result.
+	Detected *syncChangePreview             `json:"detected,omitempty"`
+	Preview  *syncengine.OrchestratorResult `json:"preview,omitempty"`
 
 	Result  *syncengine.OrchestratorResult `json:"result,omitempty"`
 	Auditor *gdrive.AuditorFolderResult    `json:"auditor,omitempty"`
@@ -177,6 +184,10 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	sinceFlag, _ := cmd.Flags().GetString("since")
 	policyFlag, _ := cmd.Flags().GetString("conflict-policy")
+	links, err := linkFlags(cmd)
+	if err != nil {
+		return err
+	}
 	directionFlag, _ := cmd.Flags().GetString("direction")
 
 	direction, err := syncengine.ParseSyncDirection(directionFlag)
@@ -187,6 +198,14 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 	names, err := syncProviderNames(registry, args, syncAll)
 	if err != nil {
 		return err
+	}
+	switch {
+	case syncAll && len(links.Link)+len(links.Unlink)+len(links.Create) > 0:
+		return fmt.Errorf("--link, --unlink and --retry-create name records of one provider; do not use them with --all")
+	case len(links.Create) > 0 && !direction.AllowsPush():
+		return fmt.Errorf("--retry-create allows a create, and --direction inbound sends nothing")
+	case dryRun && len(links.Link)+len(links.Unlink) > 0:
+		return fmt.Errorf("--link and --unlink change local records; do not use them with --dry-run")
 	}
 
 	store, err := storage.NewStorage(cfg.Storage)
@@ -209,6 +228,7 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 			direction:   direction,
 			dryRun:      dryRun,
 			skipAuditor: skipAuditor,
+			links:       links,
 		})
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
@@ -232,6 +252,17 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 	if len(failures) > 0 {
 		return fmt.Errorf("sync failed for %d provider(s): %s", len(failures), strings.Join(failures, "; "))
 	}
+	// The report above is complete; a failed entity still fails the command.
+	// A manual conflict is not a failure.
+	if n := failedEntities(reports); n > 0 {
+		return fmt.Errorf("sync finished with %d error(s); see the report above", n)
+	}
+
+	// post_sync is raised once, and only when every provider synced without
+	// error. Raise does nothing inside a schedule run.
+	if !dryRun && len(reports) > 0 {
+		events.Raise(events.PostSync)
+	}
 	return nil
 }
 
@@ -247,10 +278,42 @@ type providerSyncRequest struct {
 	direction   syncengine.SyncDirection
 	dryRun      bool
 	skipAuditor bool
+	links       syncengine.Links
+}
+
+// linkFlags reads the operator's changes to record links.
+func linkFlags(cmd *cobra.Command) (syncengine.Links, error) {
+	links := syncengine.Links{Link: map[string]string{}}
+	links.Create, _ = cmd.Flags().GetStringSlice("retry-create")
+	links.Unlink, _ = cmd.Flags().GetStringSlice("unlink")
+	pairs, _ := cmd.Flags().GetStringSlice("link")
+	for _, pair := range pairs {
+		name, id, ok := strings.Cut(pair, "=")
+		if !ok || name == "" || id == "" || links.Link[name] != "" {
+			return links, fmt.Errorf("invalid --link %q: give each entity once, as REFERENCE=REMOTE_ID", pair)
+		}
+		links.Link[name] = id
+	}
+	return links, nil
+}
+
+// failedEntities counts the errors the providers' syncs recorded, including a
+// failure to save what a sync has to remember.
+func failedEntities(reports []*syncProviderReport) int {
+	n := 0
+	for _, r := range reports {
+		n += len(r.Errors)
+		for _, result := range []*syncengine.OrchestratorResult{r.Result, r.Preview} {
+			if result != nil {
+				n += len(result.Errors)
+			}
+		}
+	}
+	return n
 }
 
 // runOneProviderSync executes the sync cycle for a single provider.
-func runOneProviderSync(ctx context.Context, req providerSyncRequest) (*syncProviderReport, error) {
+func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *syncProviderReport, err error) {
 	sp, err := req.registry.GetSyncProvider(req.name)
 	if err != nil {
 		return nil, err
@@ -258,12 +321,23 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (*syncProv
 
 	pc, hasConfig := providerConfigFor(req.cfg, req.name)
 
+	// A dry run writes nothing, so it neither takes the sync lock nor alerts.
+	var result *syncengine.OrchestratorResult
+	if !req.dryRun {
+		defer func() { alertSyncFailure(ctx, req.cfg, req.name, result, err) }()
+		lock, lockErr := lockProviderSync(syncDataDir(req.cfg, req.store), req.name)
+		if lockErr != nil {
+			return nil, lockErr
+		}
+		defer func() { _ = lock.Release() }()
+	}
+
 	since, err := resolveSyncSince(req.since, req.store, req.name)
 	if err != nil {
 		return nil, err
 	}
 
-	report := &syncProviderReport{
+	report = &syncProviderReport{
 		Provider:  req.name,
 		DryRun:    req.dryRun,
 		Since:     since.Format(time.RFC3339),
@@ -272,37 +346,54 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (*syncProv
 
 	gp, isGDrive := sp.(*gdrive.GDriveSyncProvider)
 	if isGDrive {
+		if setupErr := configureDriveSync(gp, req.cfg, pc, req.name, req.store); setupErr != nil {
+			return nil, setupErr
+		}
 		scope := gp.Scope()
 		report.Scope = &scope
 	}
 
 	startedAt := time.Now()
 
+	// A dry run runs the same cycle, so it rejects the same configuration.
+	policy, documents, err := syncConflictPolicies(req.cfg, req.policy, req.name)
+	if err != nil {
+		return nil, err
+	}
+	orchestrator := syncengine.NewSyncOrchestrator(req.registry, req.store, policy, req.log)
+	configureSyncOrchestrator(orchestrator, req.cfg, syncDataDir(req.cfg, req.store), req.log, documents)
+	orchestrator.SetActor("cli:sync provider")
+	// Direction is the orchestrator's, not the command's: every provider that
+	// reaches the cycle obeys it the same way (FEAT-002 US-6).
+	orchestrator.SetDirection(req.direction)
+	orchestrator.SetRetryCreate(req.links.Create)
 	if req.dryRun {
-		changes, err := sp.DetectChanges(ctx, since)
-		if err != nil {
-			return nil, fmt.Errorf("detect changes: %w", err)
+		orchestrator.SetPreview(true)
+		orchestrator.SetAuditTrail(nil)
+	}
+	var linkNotes []string
+	if len(req.links.Link)+len(req.links.Unlink)+len(req.links.Create) > 0 {
+		if linkNotes, err = orchestrator.Relink(ctx, req.name, req.links); err != nil {
+			return nil, err
 		}
-		report.Detected = summarizeChanges(changes)
+	}
+	if req.dryRun {
+		preview, err := orchestrator.SyncProvider(ctx, req.name, since)
+		if err != nil {
+			return nil, err
+		}
+		preview.Notes = append(linkNotes, preview.Notes...)
+		report.Preview = preview
+		report.Detected = summarizeChanges(remoteChangesIn(preview))
 	} else {
-		policy, err := resolveConflictPolicy(req.policy, pc, hasConfig)
+		result, err = orchestrator.SyncProvider(ctx, req.name, since)
 		if err != nil {
 			return nil, err
 		}
-		orchestrator := syncengine.NewSyncOrchestrator(req.registry, req.store, policy, req.log)
-		attachNativeIdentity(orchestrator, req.cfg, req.log)
-		// Persist the audit trail. A manual sync mutates the same compliance
-		// record a scheduled one does, so it must leave the same evidence of
-		// what was imported, exported, and how conflicts were resolved.
-		orchestrator.SetAuditTrail(syncAuditTrail(req.cfg))
-		orchestrator.SetActor("cli:sync provider")
-		// Direction is the orchestrator's, not the command's: every provider
-		// that reaches the cycle obeys it the same way (FEAT-002 US-6).
-		orchestrator.SetDirection(req.direction)
-		result, err := orchestrator.SyncProvider(ctx, req.name, since)
-		if err != nil {
-			return nil, err
+		if _, complete := sp.(syncengine.FieldProvider); complete && req.since != "" {
+			result.Notes = append(result.Notes, "--since has no effect: every record of this provider is compared")
 		}
+		result.Notes = append(linkNotes, result.Notes...)
 		report.Result = result
 	}
 
@@ -320,13 +411,60 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (*syncProv
 		}
 	}
 
-	if !req.dryRun {
+	// The next run looks for changes from the recorded time, so it only moves
+	// when nothing is left to retry.
+	if !req.dryRun && len(result.Errors) == 0 {
 		if err := req.store.SetSyncTime(syncTimeKey(req.name), startedAt); err != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("failed to record sync time: %v", err))
 		}
 	}
 
 	return report, nil
+}
+
+func configureDriveSync(gp *gdrive.GDriveSyncProvider, cfg *config.Config, pc config.ProviderConfig, name string, store *storage.Storage) error {
+	auditor, err := auditorConfigFromSettings(pc)
+	if err != nil {
+		return err
+	}
+	var variables map[string]string
+	if cfg != nil {
+		variables = cfg.Interpolation.GetFlatVariables()
+	}
+	local := map[string]*domain.Policy{}
+	var policies []domain.Policy
+	scope := gp.Scope()
+	if scope.Policies.Enabled || scope.Controls.Enabled {
+		policies, err = store.GetAllPolicies()
+		if err != nil {
+			return fmt.Errorf("load policies for Drive change detection: %w", err)
+		}
+		for i := range policies {
+			policy := &policies[i]
+			if id := policy.ExternalIDs[name]; id != "" {
+				local[id] = policy
+			}
+		}
+	}
+	gp.ConfigureDocuments(variables, local)
+	gp.ConfigurePolicyMappings(policies)
+	var linkedControls []domain.Control
+	var linkedTasks []domain.EvidenceTask
+	if scope.Controls.Enabled {
+		linkedControls, err = store.GetAllControls()
+		if err != nil {
+			return fmt.Errorf("load controls for Drive sheet links: %w", err)
+		}
+	}
+	if scope.EvidenceTasks.Enabled {
+		linkedTasks, err = store.GetAllEvidenceTasks()
+		if err != nil {
+			return fmt.Errorf("load evidence tasks for Drive sheet links: %w", err)
+		}
+	}
+	gp.ConfigureStoredSheets(linkedControls, linkedTasks)
+	gp.ConfigureScopeAudit(syncDataDir(cfg, store), auditor)
+	return nil
 }
 
 // refreshAuditorFolder provisions and refreshes the Drive auditor folder, or
@@ -361,6 +499,42 @@ func refreshAuditorFolder(ctx context.Context, gp *gdrive.GDriveSyncProvider, au
 		return fmt.Errorf("refresh auditor folder: %w", err)
 	}
 	return nil
+}
+
+// printSyncFindings reports what a cycle, or a dry run of one, has to tell.
+func printSyncFindings(cmd *cobra.Command, result *syncengine.OrchestratorResult) {
+	if result.UnsentCount > 0 {
+		cmd.Println("  " + unsentNotice(result.UnsentCount))
+	}
+	for _, note := range result.Notes {
+		cmd.Printf("    note: %s\n", terminalSafe(note))
+	}
+	for _, e := range result.Errors {
+		cmd.Printf("    error: %s\n", terminalSafe(e))
+	}
+	printManualConflicts(cmd, result.ManualConflicts)
+}
+
+// unsentNotice says how many local edits a plain sync left unsent.
+func unsentNotice(count int) string {
+	return fmt.Sprintf("%d linked record(s) have local edits that were not sent; --direction outbound sends them", count)
+}
+
+// describePlanned is one line of a dry run.
+func describePlanned(change syncengine.PlannedChange) string {
+	verb := map[string]string{syncengine.DirectionInbound: "import", syncengine.DirectionOutbound: "send"}[change.Direction]
+	if change.Direction == syncengine.DirectionOutbound && change.Action == "create" {
+		verb = "create"
+	}
+	name := change.Reference
+	if name == "" {
+		name = "record " + change.ExternalID
+	}
+	line := fmt.Sprintf("  Would %s %s %s", verb, change.EntityType, terminalSafe(name))
+	if len(change.Fields) > 0 {
+		line += ": " + strings.Join(change.Fields, ", ")
+	}
+	return line
 }
 
 // syncProviderLogger returns the component logger, falling back to a no-op when
@@ -479,9 +653,11 @@ func attachNativeIdentity(orch *syncengine.SyncOrchestrator, cfg *config.Config,
 // provider's settings block.
 func auditorConfigFromSettings(pc config.ProviderConfig) (gdrive.AuditorConfig, error) {
 	cfg := gdrive.AuditorConfig{
-		FolderName: providers.Setting(pc, "auditor_folder_name", ""),
-		Viewers:    settingCSV(pc, "auditor_emails"),
-		Exclude:    settingCSV(pc, "auditor_exclude"),
+		FolderName:      providers.Setting(pc, "auditor_folder_name", ""),
+		Viewers:         settingCSV(pc, "auditor_emails"),
+		Exclude:         settingCSV(pc, "auditor_exclude"),
+		ExcludeStatuses: settingCSV(pc, "auditor_exclude_statuses"),
+		ExcludeTags:     settingCSV(pc, "auditor_exclude_tags"),
 	}
 
 	for _, f := range []struct {
@@ -543,6 +719,24 @@ func settingCSV(pc config.ProviderConfig, key string) []string {
 	return out
 }
 
+// remoteChangesIn lists the remote changes a dry run found: those it would
+// import and those left in conflict.
+func remoteChangesIn(preview *syncengine.OrchestratorResult) *interfaces.ChangeSet {
+	changes := &interfaces.ChangeSet{Provider: preview.Provider, DetectedAt: time.Now()}
+	add := func(entityType, externalID string) {
+		changes.Changes = append(changes.Changes, interfaces.ChangeEntry{EntityType: entityType, EntityID: externalID})
+	}
+	for _, p := range preview.Planned {
+		if p.Direction == syncengine.DirectionInbound {
+			add(p.EntityType, p.ExternalID)
+		}
+	}
+	for _, m := range preview.ManualConflicts {
+		add(m.EntityType, m.ExternalID)
+	}
+	return changes
+}
+
 // summarizeChanges condenses a change set for dry-run output.
 func summarizeChanges(changes *interfaces.ChangeSet) *syncChangePreview {
 	preview := &syncChangePreview{ByType: map[string]int{}}
@@ -587,9 +781,17 @@ func printSyncProviderReport(cmd *cobra.Command, report *syncProviderReport) {
 			report.Result.PullCount, report.Result.PushCount, report.Result.ConflictCount,
 			report.Result.ResolvedCount, report.Result.ManualCount, report.Result.SkippedCount,
 			report.Result.Duration.Round(time.Millisecond))
-		for _, e := range report.Result.Errors {
-			cmd.Printf("    error: %s\n", e)
+		if report.Result.UnchangedCount > 0 {
+			cmd.Printf("  Unchanged, nothing sent: %d\n", report.Result.UnchangedCount)
 		}
+		printSyncFindings(cmd, report.Result)
+	}
+
+	if preview := report.Preview; preview != nil {
+		for _, change := range preview.Planned {
+			cmd.Println(describePlanned(change))
+		}
+		printSyncFindings(cmd, preview)
 	}
 
 	if plan := report.AuditorPlan; plan != nil {
@@ -622,6 +824,39 @@ func printSyncProviderReport(cmd *cobra.Command, report *syncProviderReport) {
 		cmd.Printf("  warning: %s\n", e)
 	}
 	cmd.Println()
+}
+
+// printManualConflicts shows both versions of each unresolved conflict.
+func printManualConflicts(cmd *cobra.Command, conflicts []syncengine.ManualConflict) {
+	for _, c := range conflicts {
+		name := c.Reference
+		if name == "" {
+			name = c.EntityID
+		}
+		cmd.Printf("  Conflict: %s %s (remote %s) needs a decision. - local, + remote:\n",
+			c.EntityType, terminalSafe(name), terminalSafe(c.ExternalID))
+		for _, field := range c.Fields {
+			cmd.Printf("    %s:\n", field.Field)
+			for _, line := range field.Diff {
+				cmd.Printf("      %s\n", terminalSafe(line))
+			}
+		}
+	}
+	if len(conflicts) > 0 {
+		cmd.Println("  To settle, make both copies agree, set " +
+			"sync.policy_conflict_policies for the document, or run again with --conflict-policy.")
+	}
+}
+
+// terminalSafe removes control characters, so remote content cannot send
+// escape sequences to the operator's terminal.
+func terminalSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // describeEntityScope renders one entity type's scope for the summary line.

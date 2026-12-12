@@ -36,11 +36,14 @@ type ZerologLogger struct {
 	redactFields []string
 }
 
+// The time format is global to zerolog, so it is set once: loggers are built
+// concurrently.
+func init() {
+	zerolog.TimeFieldFormat = time.RFC3339
+}
+
 // NewZerologLogger creates a new zerolog-based logger
 func NewZerologLogger(config *Config) (*ZerologLogger, error) {
-	// Set global time format
-	zerolog.TimeFieldFormat = time.RFC3339
-
 	// Configure zerolog level
 	level := parseZerologLevel(config.Level)
 

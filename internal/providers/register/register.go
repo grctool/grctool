@@ -117,11 +117,19 @@ func newGDrive(pc config.ProviderConfig, log logger.Logger) (interfaces.DataProv
 	client, err := gdrive.NewAPIClient(context.Background(), gdrive.APIClientConfig{
 		CredentialsFile: credentials,
 		ImpersonateUser: firstSetting(pc, "impersonate_user", "impersonate"),
+		Endpoint:        providers.Setting(pc, "api_endpoint", ""),
 	}, log)
 	if err != nil {
 		return nil, err
 	}
 	provider := gdrive.NewGDriveSyncProvider(client, root, log)
+	scope, err := gdrive.ScopeFromSettings(pc.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if err := provider.SetScope(scope); err != nil {
+		return nil, err
+	}
 	return provider, nil
 }
 

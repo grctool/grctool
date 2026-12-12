@@ -54,6 +54,18 @@ func (c *fakeAHQClient) UpdatePolicy(_ context.Context, _ string, _ *accountable
 }
 func (c *fakeAHQClient) DeletePolicy(_ context.Context, _ string) error { return nil }
 
+func (c *fakeAHQClient) Patch(_ context.Context, _, _ string, _ map[string]any) error {
+	return fmt.Errorf("not supported by fake client")
+}
+
+func (c *fakeAHQClient) Record(_ context.Context, _, _ string) (map[string]any, error) {
+	return nil, fmt.Errorf("not supported by fake client")
+}
+
+func (c *fakeAHQClient) Replace(_ context.Context, _, _ string, _ map[string]any) error {
+	return fmt.Errorf("not supported by fake client")
+}
+
 func (c *fakeAHQClient) ListControls(_ context.Context, _, _ int) ([]accountablehq.AHQControl, int, error) {
 	return c.controls, len(c.controls), nil
 }

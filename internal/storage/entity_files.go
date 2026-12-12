@@ -56,11 +56,18 @@ func warnUnreadable(p FileProblem) {
 // cannot be parsed is reported through WarningWriter and returned in the
 // problem list; the remaining files still load.
 func loadCollection[T any](fs interfaces.FileService, collection string) ([]T, []FileProblem, error) {
+	items, _, problems, err := loadNamed[T](fs, collection)
+	return items, problems, err
+}
+
+// loadNamed is loadCollection with the file name of each record.
+func loadNamed[T any](fs interfaces.FileService, collection string) ([]T, []string, []FileProblem, error) {
 	ids, err := fs.List(collection)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var items []T
+	var names []string
 	var problems []FileProblem
 	for _, id := range ids {
 		var item T
@@ -71,8 +78,9 @@ func loadCollection[T any](fs interfaces.FileService, collection string) ([]T, [
 			continue
 		}
 		items = append(items, item)
+		names = append(names, id)
 	}
-	return items, problems, nil
+	return items, names, problems, nil
 }
 
 // saveEntity writes entity as collection/name.json and then removes any other

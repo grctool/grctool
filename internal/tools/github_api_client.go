@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/transport"
@@ -50,6 +51,8 @@ func NewGitHubAPIClient(cfg *config.Config, log logger.Logger) *GitHubAPIClient 
 		httpClient: &http.Client{
 			Timeout:   60 * time.Second, // Longer timeout for comprehensive API calls
 			Transport: httpTransport,
+			// GraphQL queries are POSTs; none follows a redirect.
+			CheckRedirect: httpretry.RefuseWriteRedirects,
 		},
 		logger:     log,
 		baseURL:    "https://api.github.com",

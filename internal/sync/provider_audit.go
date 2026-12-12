@@ -34,6 +34,7 @@ type ProviderAuditEntry struct {
 	Resolution string
 	Winner     string // "local", "remote", or ""
 	Error      string
+	Details    string
 }
 
 // ProviderAuditSource is implemented by SyncProviders that keep an in-cycle
@@ -82,6 +83,9 @@ func (e ProviderAuditEntry) toAuditEntry(actor string) AuditEntry {
 	}
 
 	details := e.Error
+	if details == "" {
+		details = e.Details
+	}
 	if details == "" && e.Winner != "" {
 		details = "winner=" + e.Winner
 	}

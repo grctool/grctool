@@ -74,7 +74,7 @@ func (f AuditFilter) Matches(runID string, e AuditEntry) bool {
 	if f.EntityID != "" && !strings.EqualFold(f.EntityID, e.EntityID) && !strings.EqualFold(f.EntityID, e.ExternalID) {
 		return false
 	}
-	if f.Actor != "" && !strings.EqualFold(f.Actor, e.Actor) {
+	if f.Actor != "" && !strings.EqualFold(f.Actor, e.Actor) && !strings.EqualFold(f.Actor, e.Operator) {
 		return false
 	}
 	if !f.Since.IsZero() && e.Timestamp.Before(f.Since) {
@@ -175,7 +175,7 @@ func runMatches(f AuditFilter, l *AuditLog) bool {
 	if f.RunID != "" && !strings.EqualFold(f.RunID, l.RunID) {
 		return false
 	}
-	if f.Actor != "" && !strings.EqualFold(f.Actor, l.Actor) {
+	if f.Actor != "" && !strings.EqualFold(f.Actor, l.Actor) && !strings.EqualFold(f.Actor, l.Operator) {
 		return false
 	}
 	if f.Provider != "" {

@@ -18,7 +18,9 @@ package sync
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +51,17 @@ type SyncOrchestrator struct {
 	// identity allocates native references for first-time imports. When nil,
 	// pull still merges onto an existing local entity found by external ID.
 	identity NativeIdentity
+	// state holds last synced copies for FieldProviders; nil disables them.
+	state *StateStore
+	// dataLock serializes entity rewrites with other commands.
+	dataLock func(func() error) error
+	// documentPolicies holds per-document conflict policies, keyed by
+	// lower-cased reference, ID or external ID.
+	documentPolicies map[string]ConflictPolicy
+	// preview runs the cycle without writing anything, anywhere.
+	preview bool
+	// retryCreate names entities for which one new create is allowed.
+	retryCreate []string
 }
 
 // NewSyncOrchestrator creates an orchestrator with the given registry,
@@ -107,6 +120,41 @@ func (o *SyncOrchestrator) SetNativeIdentity(identity NativeIdentity) {
 	o.identity = identity
 }
 
+// SetStateStore installs the store of last synced copies.
+func (o *SyncOrchestrator) SetStateStore(store *StateStore) {
+	o.state = store
+}
+
+// SetDataLock installs the lock held while a stored entity is re-read and
+// rewritten. It is never held during a provider call.
+func (o *SyncOrchestrator) SetDataLock(lock func(func() error) error) {
+	o.dataLock = lock
+}
+
+// SetDocumentPolicies sets per-document conflict policies, which take
+// precedence over the policy the orchestrator was built with. Keys are
+// reference IDs, IDs or external IDs, in any case.
+func (o *SyncOrchestrator) SetDocumentPolicies(policies map[string]ConflictPolicy) {
+	o.documentPolicies = make(map[string]ConflictPolicy, len(policies))
+	for key, policy := range policies {
+		o.documentPolicies[strings.ToLower(strings.TrimSpace(key))] = policy
+	}
+}
+
+// SetPreview makes the cycle a dry run: it reads and compares as a real run
+// does, writes nothing locally or remotely, and lists what a real run would do
+// in OrchestratorResult.Planned.
+func (o *SyncOrchestrator) SetPreview(preview bool) {
+	o.preview = preview
+}
+
+// SetRetryCreate names entities, by reference ID or ID, for which one new
+// create is allowed: after a lost answer, or after their link was removed. A run
+// that sends no create leaves them as they were.
+func (o *SyncOrchestrator) SetRetryCreate(entities []string) {
+	o.retryCreate = entities
+}
+
 // DefaultActor derives an actor identity from the environment, falling back to
 // "grctool" when the user cannot be determined.
 func DefaultActor() string {
@@ -145,6 +193,29 @@ type OrchestratorResult struct {
 	SkippedCount  int           `json:"skipped_count,omitempty"` // operations a one-directional run declined to apply
 	Errors        []string      `json:"errors,omitempty"`
 	Duration      time.Duration `json:"duration"`
+	// UnchangedCount counts exports that had nothing to send.
+	UnchangedCount int `json:"unchanged_count,omitempty"`
+	// ManualConflicts shows both versions of every conflict left unresolved.
+	ManualConflicts []ManualConflict `json:"manual_conflicts,omitempty"`
+	// Notes are things the operator should know that are not failures.
+	Notes []string `json:"notes,omitempty"`
+	// Failures are the causes behind Errors, for classification.
+	Failures []error `json:"-"`
+	// UnsentCount counts linked records with local edits that this direction
+	// does not send.
+	UnsentCount int `json:"unsent_local_edits,omitempty"`
+	// Planned is what a preview would do.
+	Planned []PlannedChange `json:"planned,omitempty"`
+}
+
+// PlannedChange is one thing a preview would do.
+type PlannedChange struct {
+	Direction  string   `json:"direction"`
+	Action     string   `json:"action"` // "import", "create", "update"
+	EntityType string   `json:"entity_type"`
+	Reference  string   `json:"reference,omitempty"`
+	ExternalID string   `json:"external_id,omitempty"`
+	Fields     []string `json:"fields,omitempty"`
 }
 
 // SyncProvider runs the detect-resolve-apply cycle for one SyncProvider.
@@ -156,7 +227,7 @@ func (o *SyncOrchestrator) SyncProvider(ctx context.Context, providerName string
 	result, err := o.syncProvider(ctx, providerName, since, runLog)
 	if err != nil {
 		if runLog != nil {
-			runLog.RecordError(providerName, "", "", err.Error())
+			runLog.RecordError(providerName, "", "", auditMessage(err))
 		}
 		o.endRun(runLog)
 		return nil, err
@@ -179,7 +250,7 @@ func (o *SyncOrchestrator) SyncAll(ctx context.Context, since time.Time) ([]*Orc
 		res, err := o.syncProvider(ctx, name, since, runLog)
 		if err != nil {
 			if runLog != nil {
-				runLog.RecordError(name, "", "", err.Error())
+				runLog.RecordError(name, "", "", auditMessage(err))
 			}
 			o.endRun(runLog)
 			return results, fmt.Errorf("sync provider %s: %w", name, err)
@@ -223,164 +294,6 @@ func (o *SyncOrchestrator) endRun(runLog *AuditLog) {
 	o.saveRun(runLog)
 }
 
-// pullItem pairs a change to apply with the local content hash it replaces,
-// so the audit trail can record before/after state for every pull.
-type pullItem struct {
-	entry      interfaces.ChangeEntry
-	beforeHash string
-}
-
-// syncProvider runs one provider's cycle, recording into the given audit log
-// (which may be nil).
-func (o *SyncOrchestrator) syncProvider(ctx context.Context, providerName string, since time.Time, runLog *AuditLog) (*OrchestratorResult, error) {
-	start := time.Now()
-	result := &OrchestratorResult{Provider: providerName}
-
-	// 1. Get the SyncProvider from the registry.
-	sp, err := o.registry.GetSyncProvider(providerName)
-	if err != nil {
-		return nil, err
-	}
-
-	// Start the provider's own in-cycle audit log from empty so that only this
-	// cycle's provider-side entries are harvested below.
-	if src, ok := sp.(ProviderAuditSource); ok {
-		src.ClearAuditLog()
-	}
-	defer o.harvestProviderAudit(sp, providerName, runLog)
-
-	o.info("starting sync", logger.Field{Key: "provider", Value: providerName})
-
-	// 2. DETECT — get remote changes since the given time.
-	changeSet, err := sp.DetectChanges(ctx, since)
-	if err != nil {
-		return nil, fmt.Errorf("detect changes: %w", err)
-	}
-
-	// 3. For each change, load local entity and detect conflicts.
-	var conflicts []Conflict
-	var pullEntries []pullItem
-
-	for _, change := range changeSet.Changes {
-		localMeta := o.getLocalSyncMetadata(change.EntityType, change.EntityID, providerName)
-		localHash := ""
-		if localMeta != nil {
-			localHash = localMeta.ContentHash[providerName]
-		}
-
-		detected := o.detector.DetectConflicts(localMeta, []interfaces.ChangeEntry{change}, providerName)
-		if len(detected) == 0 {
-			// In sync — nothing to do.
-			continue
-		}
-
-		// Classify: remote-only and remote-changed are not true conflicts,
-		// they can be pulled directly. Only both_changed and local_changed
-		// require conflict resolution.
-		for _, d := range detected {
-			switch d.Classification {
-			case ClassificationRemoteOnly, ClassificationRemoteChanged:
-				pullEntries = append(pullEntries, pullItem{entry: change, beforeHash: localHash})
-			default:
-				conflicts = append(conflicts, d)
-			}
-		}
-	}
-
-	// 4. RESOLVE conflicts.
-	resolutions := o.resolver.ResolveAll(conflicts)
-	for _, res := range resolutions {
-		result.ConflictCount++
-		switch res.Winner {
-		case "remote":
-			// The winning side is the remote one, which means applying it
-			// locally. An outbound-only run must not write local storage, so
-			// the decision is recorded and left for a bidirectional run.
-			if !o.direction.AllowsPull() {
-				result.SkippedCount++
-				runLog.recordSkipped(providerName, res.Conflict.EntityType, res.Conflict.EntityID,
-					DirectionInbound, "remote won the conflict; not applied under direction=outbound")
-				continue
-			}
-			pullEntries = append(pullEntries, pullItem{
-				entry: interfaces.ChangeEntry{
-					EntityType: res.Conflict.EntityType,
-					EntityID:   res.Conflict.EntityID,
-					ChangeType: "updated",
-					Hash:       res.Conflict.RemoteHash,
-					ModifiedAt: res.Conflict.RemoteModified,
-				},
-				beforeHash: res.Conflict.LocalHash,
-			})
-			result.ResolvedCount++
-			runLog.recordConflictResolved(providerName, res, string(o.policy))
-		case "local":
-			// Local wins — push local entity to remote.
-			if !o.direction.AllowsPush() {
-				result.SkippedCount++
-				runLog.recordSkipped(providerName, res.Conflict.EntityType, res.Conflict.EntityID,
-					DirectionOutbound, "local won the conflict; not pushed under direction=inbound")
-				continue
-			}
-			if pushErr := o.pushEntity(ctx, sp, res.Conflict.EntityType, res.Conflict.EntityID); pushErr != nil {
-				result.Errors = append(result.Errors, pushErr.Error())
-				runLog.recordError(providerName, res.Conflict.EntityType, res.Conflict.EntityID, pushErr.Error())
-			} else {
-				result.PushCount++
-				runLog.recordConflictResolved(providerName, res, string(o.policy))
-				runLog.recordPush(providerName, res.Conflict.EntityType, res.Conflict.EntityID,
-					res.Conflict.RemoteHash, res.Conflict.LocalHash)
-			}
-			result.ResolvedCount++
-		default:
-			// Manual — mark entity as conflicted.
-			result.ManualCount++
-			runLog.recordConflictManual(providerName, res.Conflict.EntityType, res.Conflict.EntityID,
-				res.Conflict.LocalHash, res.Conflict.RemoteHash)
-		}
-	}
-
-	// 5. APPLY — pull remote changes to local storage. An outbound-only run
-	// records what it saw and applies none of it.
-	for _, item := range pullEntries {
-		if !o.direction.AllowsPull() {
-			result.SkippedCount++
-			runLog.recordSkipped(providerName, item.entry.EntityType, item.entry.EntityID,
-				DirectionInbound, "remote change not applied under direction=outbound")
-			continue
-		}
-		if pullErr := o.pullEntity(ctx, sp, item.entry); pullErr != nil {
-			result.Errors = append(result.Errors, pullErr.Error())
-			runLog.recordError(providerName, item.entry.EntityType, item.entry.EntityID, pullErr.Error())
-			continue
-		}
-		result.PullCount++
-		runLog.recordPull(providerName, item.entry.EntityType, item.entry.EntityID, item.beforeHash, item.entry.Hash)
-	}
-
-	// 6. PUBLISH — export local entities the detect phase cannot see.
-	// Detect only reports remote changes, so a locally created policy is never
-	// pushed unless we walk local storage. Bidirectional (the default) must do
-	// this for unpublished locals; outbound still exports the full set.
-	if o.direction.AllowsPush() {
-		unpublishedOnly := o.direction.normalize() != SyncDirectionOutbound
-		o.publishLocalEntities(ctx, sp, providerName, result, runLog, unpublishedOnly)
-	}
-
-	result.Duration = time.Since(start)
-
-	o.info("sync complete",
-		logger.Field{Key: "provider", Value: providerName},
-		logger.Field{Key: "direction", Value: o.direction.String()},
-		logger.Field{Key: "pulled", Value: result.PullCount},
-		logger.Field{Key: "pushed", Value: result.PushCount},
-		logger.Field{Key: "conflicts", Value: result.ConflictCount},
-		logger.Field{Key: "skipped", Value: result.SkippedCount},
-	)
-
-	return result, nil
-}
-
 // harvestProviderAudit moves a provider's in-cycle audit entries into the run
 // log and clears them, so a provider reused across cycles does not double-report.
 func (o *SyncOrchestrator) harvestProviderAudit(sp interfaces.SyncProvider, providerName string, runLog *AuditLog) {
@@ -419,65 +332,6 @@ func (o *SyncOrchestrator) getLocalSyncMetadata(entityType, entityID, provider s
 		return et.SyncMetadata
 	default:
 		return nil
-	}
-}
-
-// pullEntity fetches an entity from the remote provider and saves it to local
-// storage. If a local record is already mapped via ExternalIDs, remote content
-// is copied onto that record and the native ID / reference are kept. New
-// entities allocate a native reference through NativeIdentity when attached.
-func (o *SyncOrchestrator) pullEntity(ctx context.Context, sp interfaces.SyncProvider, change interfaces.ChangeEntry) error {
-	now := time.Now()
-	providerName := sp.Name()
-
-	switch change.EntityType {
-	case "policy":
-		remote, err := sp.GetPolicy(ctx, change.EntityID)
-		if err != nil {
-			return fmt.Errorf("pull policy %s: %w", change.EntityID, err)
-		}
-		hash := pullHash(change, remote.SyncMetadata, providerName)
-		local, _ := o.storage.GetPolicyByExternalID(providerName, change.EntityID)
-		policy := mergePulledPolicy(local, remote, providerName, change.EntityID, hash, now)
-		if local == nil && o.identity != nil {
-			if bindErr := o.identity.BindPolicy(policy); bindErr != nil {
-				return fmt.Errorf("allocate native policy reference: %w", bindErr)
-			}
-		}
-		return o.storage.SavePolicy(policy)
-
-	case "control":
-		remote, err := sp.GetControl(ctx, change.EntityID)
-		if err != nil {
-			return fmt.Errorf("pull control %s: %w", change.EntityID, err)
-		}
-		hash := pullHash(change, remote.SyncMetadata, providerName)
-		local, _ := o.storage.GetControlByExternalID(providerName, change.EntityID)
-		control := mergePulledControl(local, remote, providerName, change.EntityID, hash, now)
-		if local == nil && o.identity != nil {
-			if bindErr := o.identity.BindControl(control); bindErr != nil {
-				return fmt.Errorf("allocate native control reference: %w", bindErr)
-			}
-		}
-		return o.storage.SaveControl(control)
-
-	case "evidence_task":
-		remote, err := sp.GetEvidenceTask(ctx, change.EntityID)
-		if err != nil {
-			return fmt.Errorf("pull evidence_task %s: %w", change.EntityID, err)
-		}
-		hash := pullHash(change, remote.SyncMetadata, providerName)
-		local, _ := o.storage.GetEvidenceTaskByExternalID(providerName, change.EntityID)
-		task := mergePulledTask(local, remote, providerName, change.EntityID, hash, now)
-		if local == nil && o.identity != nil {
-			if bindErr := o.identity.BindEvidenceTask(task); bindErr != nil {
-				return fmt.Errorf("allocate native evidence-task reference: %w", bindErr)
-			}
-		}
-		return o.storage.SaveEvidenceTask(task)
-
-	default:
-		return fmt.Errorf("unknown entity type: %s", change.EntityType)
 	}
 }
 
@@ -550,11 +404,77 @@ func mergePulledPolicy(local, remote *domain.Policy, provider, extID, hash strin
 		} else {
 			merged.CreatedAt = local.CreatedAt
 		}
+		keepUnreportedPolicyFields(&merged, local)
+		merged.SyncMetadata = mergeSyncMetadata(local.SyncMetadata, remote.SyncMetadata)
 	} else {
 		merged.ExternalIDs = mergeExternalIDs(nil, remote.ExternalIDs, provider, extID)
 	}
 	stampSyncMetadata(&merged.SyncMetadata, provider, hash, now)
 	return &merged
+}
+
+// keepUnreportedPolicyFields carries over values the provider did not report,
+// so a pull from a provider without them does not erase them.
+func keepUnreportedPolicyFields(merged, local *domain.Policy) {
+	if merged.Owner == "" {
+		merged.Owner = local.Owner
+	}
+	if merged.ApprovalStatus == "" {
+		merged.ApprovalStatus = local.ApprovalStatus
+	}
+	if merged.LastApprovedAt == nil {
+		merged.LastApprovedAt = local.LastApprovedAt
+	}
+	if merged.ReviewInterval == "" {
+		merged.ReviewInterval = local.ReviewInterval
+	}
+	if merged.VersionNum == 0 {
+		merged.VersionNum = local.VersionNum
+	}
+	if merged.Version == "" {
+		merged.Version = local.Version
+	}
+}
+
+// applyReportedClears empties what a provider that tells empty from missing
+// reported as empty, which keepUnreportedPolicyFields had restored.
+func applyReportedClears(merged, pulled *domain.Policy, unreported []string) {
+	reported := func(name string) bool { return !slices.Contains(unreported, name) }
+	if pulled.Owner == "" && reported("owner") {
+		merged.Owner = ""
+	}
+	if pulled.ApprovalStatus == "" && reported("approval_status") {
+		merged.ApprovalStatus, merged.LastApprovedAt = "", pulled.LastApprovedAt
+	}
+}
+
+// mergeSyncMetadata keeps the local record of every provider. A pulled entity
+// only knows about the provider it came from.
+func mergeSyncMetadata(local, remote *domain.SyncMetadata) *domain.SyncMetadata {
+	out := &domain.SyncMetadata{}
+	for _, src := range []*domain.SyncMetadata{local, remote} {
+		if src == nil {
+			continue
+		}
+		out.LastSyncTime = overlay(out.LastSyncTime, src.LastSyncTime)
+		out.ContentHash = overlay(out.ContentHash, src.ContentHash)
+		out.ConflictStates = overlay(out.ConflictStates, src.ConflictStates)
+		out.RemotePresence = overlay(out.RemotePresence, src.RemotePresence)
+		out.RemoteVersion = overlay(out.RemoteVersion, src.RemoteVersion)
+		out.RemoteModified = overlay(out.RemoteModified, src.RemoteModified)
+	}
+	return out
+}
+
+func overlay[V any](dst, src map[string]V) map[string]V {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string]V, len(src))
+	}
+	maps.Copy(dst, src)
+	return dst
 }
 
 func mergePulledControl(local, remote *domain.Control, provider, extID, hash string, now time.Time) *domain.Control {
@@ -568,6 +488,7 @@ func mergePulledControl(local, remote *domain.Control, provider, extID, hash str
 		// Lifecycle state is local; a pull must never erase it.
 		merged.LifecycleState = local.LifecycleState
 		merged.ExternalIDs = mergeExternalIDs(local.ExternalIDs, remote.ExternalIDs, provider, extID)
+		merged.SyncMetadata = mergeSyncMetadata(local.SyncMetadata, remote.SyncMetadata)
 	} else {
 		merged.ExternalIDs = mergeExternalIDs(nil, remote.ExternalIDs, provider, extID)
 	}
@@ -591,120 +512,12 @@ func mergePulledTask(local, remote *domain.EvidenceTask, provider, extID, hash s
 		} else {
 			merged.CreatedAt = local.CreatedAt
 		}
+		merged.SyncMetadata = mergeSyncMetadata(local.SyncMetadata, remote.SyncMetadata)
 	} else {
 		merged.ExternalIDs = mergeExternalIDs(nil, remote.ExternalIDs, provider, extID)
 	}
 	stampSyncMetadata(&merged.SyncMetadata, provider, hash, now)
 	return &merged
-}
-
-// publishLocalEntities exports local entities to the provider. It runs only for
-// an outbound-only cycle: the detect phase reports what changed remotely, so an
-// entity that has never reached the provider produces no change entry and would
-// otherwise never be published.
-//
-// Entity types the provider does not support are skipped. Failures are
-// collected rather than fatal, so one unpublishable entity does not abandon the
-// rest of the export.
-func (o *SyncOrchestrator) publishLocalEntities(ctx context.Context, sp interfaces.SyncProvider, providerName string, result *OrchestratorResult, runLog *AuditLog, unpublishedOnly bool) {
-	caps := sp.Capabilities()
-	if !caps.SupportsWrite {
-		msg := fmt.Sprintf("provider %s does not support writes", providerName)
-		result.Errors = append(result.Errors, msg)
-		runLog.recordError(providerName, "", "", msg)
-		return
-	}
-
-	if caps.SupportsPolicies {
-		policies, err := o.storage.GetAllPolicies()
-		if err != nil {
-			o.recordPublishError(providerName, "policy", "", err, result, runLog)
-		}
-		for i := range policies {
-			policy := &policies[i]
-			before := externalIDFor(policy.ExternalIDs, providerName)
-			if unpublishedOnly && before != "" {
-				continue
-			}
-			if pushErr := sp.PushPolicy(ctx, policy); pushErr != nil {
-				o.recordPublishError(providerName, "policy", policy.ID, pushErr, result, runLog)
-				continue
-			}
-			o.notePublished(providerName, "policy", policy.ID, before, policy.ExternalIDs, result, runLog)
-			if externalIDFor(policy.ExternalIDs, providerName) != before {
-				// The provider assigned a remote identifier. Persist it, or the
-				// next outbound run creates a second remote copy instead of
-				// updating this one.
-				touchSyncMetadata(&policy.SyncMetadata, providerName)
-				if saveErr := o.storage.SavePolicy(policy); saveErr != nil {
-					o.recordPublishError(providerName, "policy", policy.ID, saveErr, result, runLog)
-				}
-			}
-		}
-	}
-
-	if caps.SupportsControls {
-		controls, err := o.storage.GetAllControls()
-		if err != nil {
-			o.recordPublishError(providerName, "control", "", err, result, runLog)
-		}
-		for i := range controls {
-			control := &controls[i]
-			before := externalIDFor(control.ExternalIDs, providerName)
-			if unpublishedOnly && before != "" {
-				continue
-			}
-			if pushErr := sp.PushControl(ctx, control); pushErr != nil {
-				o.recordPublishError(providerName, "control", control.ID, pushErr, result, runLog)
-				continue
-			}
-			o.notePublished(providerName, "control", control.ID, before, control.ExternalIDs, result, runLog)
-			if externalIDFor(control.ExternalIDs, providerName) != before {
-				touchSyncMetadata(&control.SyncMetadata, providerName)
-				if saveErr := o.storage.SaveControl(control); saveErr != nil {
-					o.recordPublishError(providerName, "control", control.ID, saveErr, result, runLog)
-				}
-			}
-		}
-	}
-
-	if caps.SupportsEvidenceTasks {
-		tasks, err := o.storage.GetAllEvidenceTasks()
-		if err != nil {
-			o.recordPublishError(providerName, "evidence_task", "", err, result, runLog)
-		}
-		for i := range tasks {
-			task := &tasks[i]
-			before := externalIDFor(task.ExternalIDs, providerName)
-			if unpublishedOnly && before != "" {
-				continue
-			}
-			if pushErr := sp.PushEvidenceTask(ctx, task); pushErr != nil {
-				o.recordPublishError(providerName, "evidence_task", task.ID, pushErr, result, runLog)
-				continue
-			}
-			o.notePublished(providerName, "evidence_task", task.ID, before, task.ExternalIDs, result, runLog)
-			if externalIDFor(task.ExternalIDs, providerName) != before {
-				touchSyncMetadata(&task.SyncMetadata, providerName)
-				if saveErr := o.storage.SaveEvidenceTask(task); saveErr != nil {
-					o.recordPublishError(providerName, "evidence_task", task.ID, saveErr, result, runLog)
-				}
-			}
-		}
-	}
-}
-
-// notePublished counts a successful export and records it in the audit trail.
-func (o *SyncOrchestrator) notePublished(providerName, entityType, entityID, beforeExternalID string, externalIDs map[string]string, result *OrchestratorResult, runLog *AuditLog) {
-	result.PushCount++
-	runLog.recordPush(providerName, entityType, entityID, beforeExternalID, externalIDFor(externalIDs, providerName))
-}
-
-// recordPublishError collects an export failure without abandoning the run.
-func (o *SyncOrchestrator) recordPublishError(providerName, entityType, entityID string, err error, result *OrchestratorResult, runLog *AuditLog) {
-	msg := fmt.Sprintf("publish %s %s to %s: %v", entityType, entityID, providerName, err)
-	result.Errors = append(result.Errors, msg)
-	runLog.recordError(providerName, entityType, entityID, msg)
 }
 
 // externalIDFor reads a provider's external identifier, tolerating a nil map.
@@ -713,18 +526,6 @@ func externalIDFor(externalIDs map[string]string, provider string) string {
 		return ""
 	}
 	return externalIDs[provider]
-}
-
-// touchSyncMetadata records the sync time for a provider, allocating the
-// metadata when the entity has never been synced.
-func touchSyncMetadata(meta **domain.SyncMetadata, provider string) {
-	if *meta == nil {
-		*meta = &domain.SyncMetadata{}
-	}
-	if (*meta).LastSyncTime == nil {
-		(*meta).LastSyncTime = make(map[string]time.Time)
-	}
-	(*meta).LastSyncTime[provider] = time.Now()
 }
 
 // pushEntity loads an entity from local storage and pushes it to the remote provider.

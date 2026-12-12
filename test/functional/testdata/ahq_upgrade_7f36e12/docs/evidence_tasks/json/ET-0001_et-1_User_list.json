@@ -1,0 +1,37 @@
+{
+  "id": "et-1",
+  "reference_id": "ET-0001",
+  "name": "User list",
+  "description": "Export users",
+  "guidance": "",
+  "collection_interval": "",
+  "priority": "",
+  "framework": "",
+  "status": "pending",
+  "completed": false,
+  "category": "Process",
+  "due_days_before": 0,
+  "ad_hoc": false,
+  "sensitive": false,
+  "created_at": "2025-01-01T00:00:00Z",
+  "updated_at": "2026-03-01T10:00:00Z",
+  "master_version_num": 0,
+  "master_evidence_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "accountablehq": "et-1"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "accountablehq": "2026-12-12T01:56:53.841585154-05:00"
+    },
+    "content_hash": {
+      "accountablehq": "36ead87027276104d63d6ead61118087a7d99b92154485e35a6f83f6530d6c93"
+    }
+  }
+}

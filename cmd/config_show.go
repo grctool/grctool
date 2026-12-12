@@ -5,9 +5,14 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	internalConfig "github.com/grctool/grctool/internal/config"
 	"github.com/spf13/cobra"
@@ -16,6 +21,9 @@ import (
 )
 
 const redactedValue = "[REDACTED]"
+
+// referenceKey is a GRCTool reference ID, which is safe to print.
+var referenceKey = regexp.MustCompile(`(?i)^(pol|p|c|ctl|et)-?[0-9]{1,6}$`)
 
 // secretValueMinLen is the shortest hidden value that can hide another
 // setting by appearing inside it. Shorter strings collide with ordinary words.
@@ -75,6 +83,11 @@ const (
 	kindURLMap
 	kindPathList
 	kindEnumList
+	// kindEnumMap holds a word per document; a key is printed only when it is a
+	// reference such as POL-0001, since it may also be a provider's record ID.
+	kindEnumMap
+	// kindDuration is a number, or a duration such as 30s.
+	kindDuration
 )
 
 type allowedSetting struct {
@@ -99,10 +112,12 @@ func allowedSettings() map[string]allowedSetting {
 	numberSetting := allowedSetting{kind: kindNumber}
 	pathSetting := allowedSetting{kind: kindPath}
 	urlSetting := allowedSetting{kind: kindURL}
+	durationSetting := allowedSetting{kind: kindDuration}
 	pathList := allowedSetting{kind: kindPathList}
+	conflictPolicy := allowedSetting{kind: kindEnum, words: words("manual", "local_wins", "remote_wins", "newest_wins")}
 	return map[string]allowedSetting{
 		"tugboat.base_url":          urlSetting,
-		"tugboat.timeout":           numberSetting,
+		"tugboat.timeout":           durationSetting,
 		"tugboat.rate_limit":        numberSetting,
 		"tugboat.auth_mode":         {kind: kindEnum, words: words("form", "browser")},
 		"tugboat.log_api_requests":  boolSetting,
@@ -179,6 +194,27 @@ func allowedSettings() map[string]allowedSetting {
 		"providers.providers.enabled":           boolSetting,
 		"providers.providers.settings.base_url": urlSetting,
 
+		// Switches, numbers, policy words and endpoints of the providers. API
+		// keys, credential paths, addresses, names and folder and sheet IDs are
+		// not listed.
+		"providers.providers.settings.api_endpoint":                 urlSetting,
+		"providers.providers.settings.conflict_policy":              conflictPolicy,
+		"providers.providers.settings.timeout":                      durationSetting,
+		"providers.providers.settings.rate_limit":                   numberSetting,
+		"providers.providers.settings.auth_mode":                    {kind: kindEnum, words: words("form", "browser")},
+		"providers.providers.settings.log_api_requests":             boolSetting,
+		"providers.providers.settings.log_api_responses":            boolSetting,
+		"providers.providers.settings.auditor_folder":               boolSetting,
+		"providers.providers.settings.auditor_notify":               boolSetting,
+		"providers.providers.settings.auditor_revoke_unlisted":      boolSetting,
+		"providers.providers.settings.scope_policies_enabled":       boolSetting,
+		"providers.providers.settings.scope_controls_enabled":       boolSetting,
+		"providers.providers.settings.scope_evidence_tasks_enabled": boolSetting,
+
+		"sync.conflict_policy":          conflictPolicy,
+		"sync.policy_conflict_policies": {kind: kindEnumMap, words: conflictPolicy.words},
+		"sync.alerts.webhook_timeout":   durationSetting,
+
 		"schedules.parallel":          numberSetting,
 		"schedules.schedules.enabled": boolSetting,
 		"schedules.schedules.scope":   {kind: kindEnum, words: words("all", "policies", "controls", "evidence")},
@@ -236,9 +272,12 @@ func secretMaterial(val string) bool {
 func collectHidden(node interface{}, path []string, secrets map[string]struct{}) {
 	switch n := node.(type) {
 	case map[string]interface{}:
-		if setting, ok := lookupAllowed(path); ok && setting.kind == kindURLMap {
-			for _, value := range n {
+		if setting, ok := lookupAllowed(path); ok && (setting.kind == kindURLMap || setting.kind == kindEnumMap) {
+			for key, value := range n {
 				noteHiddenScalar(setting, value, secrets)
+				if setting.kind == kindEnumMap && !referenceKey.MatchString(key) {
+					noteIfHiddenString(key, secrets)
+				}
 			}
 			return
 		}
@@ -286,6 +325,8 @@ func noteHiddenScalar(setting allowedSetting, value interface{}, secrets map[str
 		elem.kind = kindEnum
 	case kindURLMap:
 		elem.kind = kindURL
+	case kindEnumMap:
+		elem.kind = kindEnum
 	}
 	if !scalarMatches(elem, value) {
 		noteIfHiddenString(value, secrets)
@@ -308,6 +349,21 @@ func renderNode(node interface{}, path []string, secrets map[string]struct{}) in
 			elem.kind = kindURL
 			for key, value := range n {
 				out[key] = renderScalar(elem, value, secrets)
+			}
+			return out
+		}
+		if setting, ok := lookupAllowed(path); ok && setting.kind == kindEnumMap {
+			out := make(map[string]interface{}, len(n))
+			elem := setting
+			elem.kind = kindEnum
+			hidden := 0
+			for _, key := range slices.Sorted(maps.Keys(n)) {
+				name := key
+				if !referenceKey.MatchString(key) {
+					hidden++
+					name = fmt.Sprintf("%s %d", redactedValue, hidden)
+				}
+				out[name] = renderScalar(elem, n[key], secrets)
 			}
 			return out
 		}
@@ -369,7 +425,7 @@ func renderScalar(setting allowedSetting, value interface{}, secrets map[string]
 			return b
 		}
 		return strings.EqualFold(strings.TrimSpace(value.(string)), "true")
-	case kindNumber:
+	case kindNumber, kindDuration:
 		return value
 	case kindEnum:
 		return strings.ToLower(strings.TrimSpace(value.(string)))
@@ -399,7 +455,19 @@ func scalarMatches(setting allowedSetting, value interface{}) bool {
 		text = strings.ToLower(strings.TrimSpace(text))
 		return text == "true" || text == "false"
 	case kindNumber:
+		// Provider settings are strings, numbers among them.
+		if text, ok := value.(string); ok {
+			_, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+			return err == nil
+		}
 		return isNumber(value)
+	case kindDuration:
+		if text, ok := value.(string); ok {
+			if _, err := time.ParseDuration(strings.TrimSpace(text)); err == nil {
+				return true
+			}
+		}
+		return scalarMatches(allowedSetting{kind: kindNumber}, value)
 	case kindEnum:
 		text, ok := value.(string)
 		if !ok {

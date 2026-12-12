@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,6 +23,7 @@ func newTestServer(handler http.HandlerFunc) (*httptest.Server, *HTTPClient) {
 		BaseURL: server.URL,
 		APIKey:  "test-api-key",
 		Timeout: 5 * time.Second,
+		Retry:   httpretry.Policy{BaseDelay: time.Millisecond},
 	})
 	return server, client
 }
@@ -225,7 +227,7 @@ func TestHTTPClient_ListPolicies_NoEnvelope(t *testing.T) {
 
 	policies, total, err := client.ListPolicies(context.Background(), 0, 25)
 	require.NoError(t, err)
-	assert.Equal(t, 1, total) // no meta, falls back to len(result)
+	assert.Equal(t, 0, total) // no total was given
 	assert.Len(t, policies, 1)
 }
 

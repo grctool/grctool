@@ -52,6 +52,9 @@ type ChangeSet struct {
 	Since      time.Time     `json:"since"`
 	DetectedAt time.Time     `json:"detected_at"`
 	Changes    []ChangeEntry `json:"changes,omitempty"`
+	// Partial names the entity types whose listing may be incomplete, so an
+	// absent record says nothing about them.
+	Partial []string `json:"partial,omitempty"`
 }
 
 // ProviderInfo summarizes a registered provider's state for operator display.

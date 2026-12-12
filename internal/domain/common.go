@@ -105,6 +105,7 @@ const legacyConflictProvider = "unknown"
 
 // SyncMetadata tracks multi-provider synchronization state for an entity.
 type SyncMetadata struct {
+	RemotePresence map[string]string `json:"remote_presence,omitempty"`
 	// LastSyncTime records when each provider last synced this entity.
 	// Key: provider name (e.g., "tugboat", "accountablehq", "gdrive")
 	LastSyncTime map[string]time.Time `json:"last_sync_time,omitempty"`
@@ -124,6 +125,11 @@ type SyncMetadata struct {
 	// came from. Values: "" (none), "local_modified", "remote_modified",
 	// "both_modified", "resolved".
 	ConflictStates map[string]string `json:"conflict_states,omitempty"`
+
+	// RemoteVersion and RemoteModified are what each provider reported for its
+	// copy at the last import or export.
+	RemoteVersion  map[string]string    `json:"remote_version,omitempty"`
+	RemoteModified map[string]time.Time `json:"remote_modified,omitempty"`
 }
 
 // UnmarshalJSON decodes SyncMetadata, migrating a bare legacy ConflictState

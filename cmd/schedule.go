@@ -974,6 +974,15 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 		}
 	}
 
+	if cfg, err := config.Load(); err == nil {
+		if warning := scheduleAmbiguity(cfg, sched); warning != "" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", warning)
+		}
+		if syncsProvider(cfg, sched) {
+			return runProviderSyncSchedule(cmd, s, sched, rec, now, dryRun, asJSON)
+		}
+	}
+
 	if dryRun {
 		rec.Result = "dry-run"
 		if orch == nil {
@@ -1160,7 +1169,10 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 	taskSchedules := map[string][]string{}
 	var bound []string
 	for _, sc := range cfg.Schedules.Schedules {
-		if !sc.Enabled || !strings.EqualFold(sc.AuditPeriod, period.Name) {
+		// Provider sync schedules collect nothing, so a collection cycle must
+		// not record them as run.
+		if !sc.Enabled || !strings.EqualFold(sc.AuditPeriod, period.Name) ||
+			syncsProvider(cfg, scheduler.Schedule{Name: sc.Name, Provider: sc.Provider, Scope: sc.Scope}) {
 			continue
 		}
 		bound = append(bound, sc.Name)

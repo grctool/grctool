@@ -5,6 +5,7 @@ package gdrive
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/logger"
 )
 
@@ -30,6 +32,9 @@ type AuditorConfig struct {
 	// Exclude holds glob patterns on policy reference IDs that must stay out
 	// of the auditor folder (draft, internal-only, or sensitive policies).
 	Exclude []string `json:"exclude,omitempty" yaml:"exclude,omitempty"`
+	// ExcludeStatuses matches either the policy status or lifecycle state.
+	ExcludeStatuses []string `json:"exclude_statuses,omitempty" yaml:"exclude_statuses,omitempty"`
+	ExcludeTags     []string `json:"exclude_tags,omitempty" yaml:"exclude_tags,omitempty"`
 	// Notify sends Drive's sharing notification email to new viewers.
 	Notify bool `json:"notify,omitempty" yaml:"notify,omitempty"`
 	// RevokeUnlisted removes reader grants held by principals that are no
@@ -114,10 +119,10 @@ func (p *GDriveSyncProvider) RefreshAuditorFolder(ctx context.Context, cfg Audit
 		FolderCreated: created,
 	}
 
-	if err := p.reconcileAuditorSharing(ctx, cfg, folderID, result); err != nil {
+	if err := p.refreshAuditorContent(ctx, cfg, folderID, content, result); err != nil {
 		return result, err
 	}
-	if err := p.refreshAuditorContent(ctx, cfg, folderID, content, result); err != nil {
+	if err := p.reconcileAuditorSharing(ctx, cfg, folderID, result); err != nil {
 		return result, err
 	}
 
@@ -236,9 +241,13 @@ type auditorDoc struct {
 	title      string
 	label      string
 	content    string
+	policy     *domain.Policy
 	entityType string
 	entityID   string
 }
+
+const auditorOwnerProperty = "grctool_auditor_folder"
+const auditorKindProperty = "grctool_auditor_kind"
 
 // refreshAuditorContent republishes the in-scope auditor documents and trashes
 // documents the folder should no longer be serving.
@@ -248,7 +257,15 @@ func (p *GDriveSyncProvider) refreshAuditorContent(ctx context.Context, cfg Audi
 		return fmt.Errorf("list auditor folder %s: %w", folderID, err)
 	}
 	byTitle := make(map[string]string, len(existing))
+	unmanagedTitles := make(map[string]bool)
 	for _, f := range existing {
+		if f.Properties[auditorOwnerProperty] != folderID {
+			unmanagedTitles[f.Name] = true
+			continue
+		}
+		if byTitle[f.Name] != "" {
+			return fmt.Errorf("multiple auditor documents are named %q; resolve the duplicate before refreshing", f.Name)
+		}
 		byTitle[f.Name] = f.ID
 	}
 
@@ -256,10 +273,30 @@ func (p *GDriveSyncProvider) refreshAuditorContent(ctx context.Context, cfg Audi
 
 	wanted := make(map[string]bool, len(docs))
 	for _, doc := range docs {
+		if doc.policy != nil {
+			title, err := p.renderPolicyText(doc.policy, doc.title)
+			if err != nil {
+				wanted[doc.title] = true
+				result.Errors = append(result.Errors, err.Error())
+				continue
+			}
+			doc.title = title
+			content, err := p.renderPolicy(doc.policy)
+			if err != nil {
+				wanted[doc.title] = true
+				result.Errors = append(result.Errors, err.Error())
+				continue
+			}
+			doc.content = content
+		}
 		wanted[doc.title] = true
 
 		if fileID, ok := byTitle[doc.title]; ok {
-			if err := p.driveClient.UpdateDoc(ctx, fileID, doc.content); err != nil {
+			current, err := p.driveClient.GetFileContent(ctx, fileID)
+			if err == nil && !equivalentMarkdown(current, doc.content) {
+				err = p.updateAuditorDoc(ctx, fileID, current, doc.content)
+			}
+			if err != nil {
 				wrapped := fmt.Errorf("refresh auditor copy of %s: %w", doc.label, err)
 				result.Errors = append(result.Errors, wrapped.Error())
 				p.recordAudit(doc.entityType, doc.entityID, fileID, "exported", "", "", err.Error())
@@ -270,7 +307,21 @@ func (p *GDriveSyncProvider) refreshAuditorContent(ctx context.Context, cfg Audi
 			continue
 		}
 
-		newID, err := p.driveClient.CreateDoc(ctx, folderID, doc.title, doc.content)
+		if unmanagedTitles[doc.title] {
+			result.Errors = append(result.Errors, fmt.Sprintf("cannot publish %s: an unmanaged document already has this title", doc.label))
+			continue
+		}
+		var newID string
+		var err error
+		if client, ok := p.driveClient.(interface {
+			createDoc(context.Context, string, string, string, map[string]string) (string, error)
+		}); ok {
+			newID, err = client.createDoc(ctx, folderID, doc.title, doc.content, map[string]string{
+				auditorOwnerProperty: folderID, auditorKindProperty: doc.entityType,
+			})
+		} else {
+			newID, err = p.driveClient.CreateDoc(ctx, folderID, doc.title, doc.content)
+		}
 		if err != nil {
 			wrapped := fmt.Errorf("publish %s to auditor folder: %w", doc.label, err)
 			result.Errors = append(result.Errors, wrapped.Error())
@@ -284,21 +335,49 @@ func (p *GDriveSyncProvider) refreshAuditorContent(ctx context.Context, cfg Audi
 	// Withdraw anything the auditor folder should no longer be serving. One
 	// rule covers policies and evidence summaries alike: a document whose
 	// source entity is no longer published is trashed.
+	var withdrawalFailures []error
 	for _, f := range existing {
-		if wanted[f.Name] {
+		kind := f.Properties[auditorKindProperty]
+		if kind == "" {
+			kind = auditorEntityTypeForTitle(f.Name)
+		}
+		if f.Properties[auditorOwnerProperty] != folderID || wanted[f.Name] || p.scope.preservesAuditorCopy(kind) {
 			continue
 		}
 		if err := p.driveClient.DeleteFile(ctx, f.ID); err != nil {
 			wrapped := fmt.Errorf("withdraw %q from auditor folder: %w", f.Name, err)
+			withdrawalFailures = append(withdrawalFailures, wrapped)
 			result.Errors = append(result.Errors, wrapped.Error())
-			p.recordAudit(auditorEntityTypeForTitle(f.Name), f.Name, f.ID, "error", "", "", err.Error())
+			p.recordAudit(kind, f.Name, f.ID, "error", "", "", err.Error())
 			continue
 		}
 		result.Removed = append(result.Removed, f.Name)
-		p.recordAudit(auditorEntityTypeForTitle(f.Name), f.Name, f.ID, "exported", "withdrawn", "", "")
+		p.recordAudit(kind, f.Name, f.ID, "exported", "withdrawn", "", "")
 	}
 
-	return nil
+	// Do not grant anyone access while the folder contains withdrawn content.
+	return errors.Join(withdrawalFailures...)
+}
+
+func (p *GDriveSyncProvider) updateAuditorDoc(ctx context.Context, id, before, content string) error {
+	applied := errors.New("the auditor document already holds the change")
+	writeCtx := httpretry.WithRetryCheck(ctx, func() error {
+		current, err := p.driveClient.GetFileContent(ctx, id)
+		switch {
+		case err != nil:
+			return err
+		case equivalentMarkdown(current, content):
+			return applied
+		case current != before:
+			return fmt.Errorf("auditor document %s changed before it could be sent again", id)
+		}
+		return nil
+	})
+	err := p.driveClient.UpdateDoc(writeCtx, id, content)
+	if errors.Is(err, applied) {
+		return nil
+	}
+	return err
 }
 
 // auditorDocuments selects the documents the folder should hold, recording
@@ -311,14 +390,16 @@ func (p *GDriveSyncProvider) auditorDocuments(cfg AuditorConfig, content Auditor
 	for i := range content.Policies {
 		policy := &content.Policies[i]
 		label := auditorPolicyLabel(policy)
-		if !p.scope.PolicyInScope(policy) || matchesAnyPattern(policy.ReferenceID, cfg.Exclude) {
+		if !p.scope.PolicyInScope(policy) || matchesAnyPattern(policy.ReferenceID, cfg.Exclude) ||
+			hasAnyTag([]string{policy.Status, policy.LifecycleState}, cfg.ExcludeStatuses) ||
+			hasAnyTag(tagNames(policy.Tags), cfg.ExcludeTags) {
 			result.Excluded = append(result.Excluded, label)
 			continue
 		}
 		docs = append(docs, auditorDoc{
 			title:      auditorDocTitle(policy),
 			label:      label,
-			content:    policy.Content,
+			policy:     policy,
 			entityType: "auditor_policy",
 			entityID:   policy.ID,
 		})

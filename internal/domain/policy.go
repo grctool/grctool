@@ -67,6 +67,10 @@ type Policy struct {
 	ReviewInterval string `json:"review_interval,omitempty"`
 	// LastApprovedAt is the last approval. Nil means the policy has never been approved.
 	LastApprovedAt *time.Time `json:"last_approved_date,omitempty"`
+	// Owner and ApprovalStatus are as reported by the provider that owns the
+	// document; empty when no provider reports them.
+	Owner          string `json:"owner,omitempty"`
+	ApprovalStatus string `json:"approval_status,omitempty"`
 	// Multi-provider fields
 	// ExternalIDs maps provider names to their external ID for this entity.
 	// e.g., {"tugboat": "12345", "accountablehq": "pol-abc-123"}

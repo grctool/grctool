@@ -275,11 +275,22 @@ func TestEvidenceSubmit_RefusesRedirectsAndApplicationRejections(t *testing.T) {
 			f.mu.Unlock()
 			out, err := submitFixtureCommand(t, dir).CombinedOutput()
 			require.Error(t, err, "%s", out)
-			assert.Contains(t, string(out), "report.csv: failed")
 			if status == http.StatusOK {
+				assert.Contains(t, string(out), "report.csv: failed")
 				assert.Contains(t, string(out), "application rejected")
 			} else {
+				// The collector may have kept the file before redirecting.
+				assert.Contains(t, string(out), "report.csv: unknown")
 				assert.Contains(t, string(out), "collector redirect")
+				out, err = submitFixtureCommand(t, dir).CombinedOutput()
+				require.Error(t, err, "%s", out)
+				assert.Contains(t, string(out), "--force")
+				assert.Equal(t, 1, f.requests(reviewCollector), "sent again without --force")
+				forced := submitFixtureCommand(t, dir)
+				forced.Args = append(forced.Args, "--force")
+				out, err = forced.CombinedOutput()
+				require.Error(t, err, "%s", out)
+				assert.Equal(t, 2, f.requests(reviewCollector))
 			}
 			assert.Zero(t, redirected.Load(), "redirect destination received a request")
 			assert.FileExists(t, filepath.Join(window, "report.csv"))

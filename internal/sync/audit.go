@@ -20,9 +20,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
+	"github.com/grctool/grctool/internal/naming"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,6 +43,11 @@ type AuditEntry struct {
 	Resolution string    `json:"resolution,omitempty" yaml:"resolution,omitempty"` // "local_wins", "remote_wins", etc.
 	Actor      string    `json:"actor" yaml:"actor"`
 	Details    string    `json:"details,omitempty" yaml:"details,omitempty"`
+	// Operator is the person whose environment ran the sync; Actor names the
+	// command or schedule.
+	Operator string `json:"operator,omitempty" yaml:"operator,omitempty"`
+	// Changes lists the fields this operation changed or found in conflict.
+	Changes []FieldChange `json:"changes,omitempty" yaml:"changes,omitempty"`
 }
 
 // Sync directions recorded on an audit entry. DirectionInbound and
@@ -75,6 +83,9 @@ type AuditLog struct {
 	Providers []string     `json:"providers" yaml:"providers"`
 	Entries   []AuditEntry `json:"entries" yaml:"entries"`
 	Summary   AuditSummary `json:"summary" yaml:"summary"`
+	Operator  string       `json:"operator,omitempty" yaml:"operator,omitempty"`
+
+	reserved bool // this run owns its file name
 }
 
 // AuditSummary provides counts for the sync run.
@@ -90,6 +101,7 @@ type AuditSummary struct {
 // AuditTrail manages append-only audit logs for sync operations.
 type AuditTrail struct {
 	baseDir string
+	dataDir string
 	logger  logger.Logger
 }
 
@@ -97,8 +109,14 @@ type AuditTrail struct {
 func NewAuditTrail(baseDir string, log logger.Logger) *AuditTrail {
 	return &AuditTrail{
 		baseDir: baseDir,
+		dataDir: baseDir,
 		logger:  log,
 	}
+}
+
+// NewDataAuditTrail keeps logs below the workspace's selected audit folder.
+func NewDataAuditTrail(dataDir, baseDir string, log logger.Logger) *AuditTrail {
+	return &AuditTrail{baseDir: baseDir, dataDir: dataDir, logger: log}
 }
 
 func (a *AuditTrail) warn(msg string, fields ...logger.Field) {
@@ -116,6 +134,7 @@ func (a *AuditTrail) NewAuditLog(actor string, providers []string) *AuditLog {
 		RunID:     runID,
 		StartTime: now,
 		Actor:     actor,
+		Operator:  DefaultActor(),
 		Providers: providers,
 		Entries:   []AuditEntry{},
 	}
@@ -210,6 +229,14 @@ func (l *AuditLog) RecordError(provider, entityType, entityID, errorMsg string) 
 func (l *AuditLog) Finalize() {
 	l.EndTime = time.Now()
 	l.Summary = AuditSummary{}
+	for i := range l.Entries {
+		if l.Entries[i].Operator == "" {
+			l.Entries[i].Operator = l.Operator
+		}
+		if d := DirectionForOperation(l.Entries[i].Operation); l.Entries[i].Direction == "" && d != DirectionNone {
+			l.Entries[i].Direction = d
+		}
+	}
 	for _, e := range l.Entries {
 		l.Summary.TotalOperations++
 		switch e.Operation {
@@ -235,8 +262,15 @@ func logFilename(runID string) string {
 // Save writes the audit log to disk as YAML.
 // File: {baseDir}/sync-{run_id}.yaml
 func (a *AuditTrail) Save(log *AuditLog) error {
-	if err := os.MkdirAll(a.baseDir, 0o755); err != nil {
+	if err := naming.CheckDataPath(a.dataDir, a.baseDir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(a.baseDir, 0o700); err != nil {
 		return fmt.Errorf("create audit dir: %w", err)
+	}
+
+	if err := a.reserve(log); err != nil {
+		return err
 	}
 
 	data, err := yaml.Marshal(log)
@@ -244,8 +278,11 @@ func (a *AuditTrail) Save(log *AuditLog) error {
 		return fmt.Errorf("marshal audit log: %w", err)
 	}
 
-	path := filepath.Join(a.baseDir, logFilename(log.RunID))
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	path, err := a.checkedPath(log.RunID)
+	if err != nil {
+		return err
+	}
+	if err := config.WriteNewFile(path, data, 0o600); err != nil {
 		return fmt.Errorf("write audit log: %w", err)
 	}
 
@@ -259,8 +296,56 @@ func (a *AuditTrail) Save(log *AuditLog) error {
 	return nil
 }
 
+// reserve gives a new run a file of its own. Run IDs have one-second
+// resolution, so a second run in the same second, of this or another provider,
+// takes a numbered ID instead of replacing the first run's record.
+func (a *AuditTrail) reserve(log *AuditLog) error {
+	if log.reserved {
+		return nil
+	}
+	base := log.RunID
+	for n := 2; ; n++ {
+		path, err := a.checkedPath(log.RunID)
+		if err != nil {
+			return err
+		}
+		f, openErr := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- checkedPath confines the run filename to the selected audit folder and creation is exclusive.
+		if openErr == nil {
+			log.reserved = true
+			return f.Close()
+		}
+		if !os.IsExist(openErr) || n > 1000 {
+			return fmt.Errorf("create audit log: %w", openErr)
+		}
+		log.RunID = fmt.Sprintf("%s-%d", base, n)
+	}
+}
+
+func (a *AuditTrail) checkedPath(runID string) (string, error) {
+	if !filepath.IsLocal(runID) || filepath.Base(runID) != runID || runID == "." || strings.ContainsRune(runID, '\\') {
+		return "", fmt.Errorf("invalid audit run ID %q", runID)
+	}
+	path := filepath.Join(a.baseDir, logFilename(runID))
+	return path, naming.CheckDataPath(a.dataDir, path)
+}
+
+// annotate adds field changes and details to the entry just recorded.
+func (l *AuditLog) annotate(changes []FieldChange, details string) {
+	if l == nil || len(l.Entries) == 0 {
+		return
+	}
+	entry := &l.Entries[len(l.Entries)-1]
+	entry.Changes = changes
+	if details != "" {
+		entry.Details = details
+	}
+}
+
 // List returns all audit log files, newest first.
 func (a *AuditTrail) List() ([]string, error) {
+	if err := naming.CheckDataPath(a.dataDir, a.baseDir); err != nil {
+		return nil, err
+	}
 	entries, err := os.ReadDir(a.baseDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -289,9 +374,11 @@ func (a *AuditTrail) List() ([]string, error) {
 
 // Load reads a specific audit log from disk.
 func (a *AuditTrail) Load(runID string) (*AuditLog, error) {
-	path := filepath.Join(a.baseDir, logFilename(runID))
-
-	data, err := os.ReadFile(path)
+	path, err := a.checkedPath(runID)
+	if err != nil {
+		return nil, err
+	}
+	data, err := naming.ReadRegularFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("audit log not found: %s", runID)

@@ -85,7 +85,7 @@ func TestBuildControlMatrix_Basic(t *testing.T) {
 	sheet := b.BuildControlMatrix(controls)
 
 	assert.Equal(t, "Control Matrix", sheet.Title)
-	assert.Equal(t, controlMatrixHeaders, sheet.Headers)
+	assert.Equal(t, append(append([]string{}, controlMatrixHeaders...), controlDetailHeaders...), sheet.Headers)
 	require.Len(t, sheet.Rows, 3)
 
 	// Verify first row field mapping.
@@ -105,7 +105,7 @@ func TestBuildControlMatrix_Empty(t *testing.T) {
 	b := &ControlMatrixBuilder{}
 	sheet := b.BuildControlMatrix(nil)
 
-	assert.Equal(t, controlMatrixHeaders, sheet.Headers)
+	assert.Equal(t, append(append([]string{}, controlMatrixHeaders...), controlDetailHeaders...), sheet.Headers)
 	assert.Empty(t, sheet.Rows)
 }
 

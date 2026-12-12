@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/grctool/grctool/internal/httpretry"
 )
 
 // ScraperClient implements AccountableHQClient by scraping the web UI.
@@ -57,8 +59,9 @@ func NewScraperClient(cfg ScraperConfig) (*ScraperClient, error) {
 	return &ScraperClient{
 		baseURL: strings.TrimRight(cfg.BaseURL, "/"),
 		httpClient: &http.Client{
-			Timeout: timeout,
-			Jar:     jar,
+			Timeout:       timeout,
+			Jar:           jar,
+			CheckRedirect: httpretry.RefuseWriteRedirects,
 		},
 		session: &ScraperSession{},
 	}, nil

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/transport"
@@ -105,8 +106,9 @@ func NewClient(cfg *config.TugboatConfig, vcrConfig *vcr.Config) *Client {
 		orgID:        strings.TrimSpace(cfg.OrgID),
 		cookieHeader: cfg.CookieHeader,
 		httpClient: &http.Client{
-			Timeout:   cfg.Timeout,
-			Transport: httpTransport,
+			Timeout:       cfg.Timeout,
+			Transport:     httpTransport,
+			CheckRedirect: httpretry.RefuseWriteRedirects,
 		},
 		logger:    log,
 		vcrConfig: vcrConfig,
@@ -256,8 +258,8 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 			logger.String("body_preview", string(body[:previewLen])))
 	}
 
-	// Check for HTTP errors
-	if resp.StatusCode >= 400 {
+	// Check for HTTP errors. A redirect left here answered a write.
+	if resp.StatusCode >= 300 {
 		var apiResp APIResponse
 		if err := json.Unmarshal(body, &apiResp); err != nil {
 			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))

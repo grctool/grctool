@@ -7,7 +7,7 @@ related: ["adr-010", "data-design", "contracts", "SD-001"]
 status: "In Progress"
 priority: "P1"
 created: 2026-03-17
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 
 # FEAT-001: AccountableHQ Bidirectional Policy Sync
@@ -52,7 +52,7 @@ gap.
 - Import retrieves all policies from the AccountableHQ policy repository via API
 - Each imported policy is assigned a GRCTool canonical ID (POL-NNNN) and mapped to its AccountableHQ external ID in the master index
 - Import is idempotent: re-running import updates existing entries rather than creating duplicates
-- Policy metadata (title, version, owner, approval status, last modified) is preserved during import
+- [x] Policy metadata (title, version, owner, approval status, last modified) is preserved during import
 - Import produces a summary report: new policies added, existing policies updated, policies unchanged
 - Imported policies are stored in the local filesystem in human-readable format (JSON/Markdown) consistent with existing policy storage conventions
 
@@ -65,10 +65,10 @@ gap.
 **Acceptance Criteria**:
 
 - Policies edited locally in GRCTool are pushed to AccountableHQ via the export adapter
-- Export updates only the fields that changed, not the entire policy document
-- Export respects AccountableHQ's API rate limits and handles throttling gracefully
-- Export records the resulting AccountableHQ version/timestamp in the master index sync state
-- A dry-run mode shows what would be pushed without making changes
+- [x] Export updates only the fields that changed, not the entire policy document
+- [x] Export respects AccountableHQ's API rate limits and handles throttling gracefully
+- [x] Export records the resulting AccountableHQ version/timestamp in the master index sync state
+- [x] A dry-run mode shows what would be pushed without making changes
 - Export failures for individual policies do not block the remaining policies in the batch
 
 ### US-003: Conflict Detection on Simultaneous Edits
@@ -81,8 +81,8 @@ gap.
 
 - Sync compares content hashes and timestamps between GRCTool and AccountableHQ for each policy
 - When both sides have changed since the last sync, the policy is flagged as a conflict
-- Conflict resolution policy is configurable per-policy or globally: `local_wins`, `remote_wins`, `manual`, `newest_wins` (consistent with ADR-010 conflict policies)
-- `manual` conflicts are surfaced in CLI output with a diff showing both versions
+- [x] Conflict resolution policy is configurable per-policy or globally: `local_wins`, `remote_wins`, `manual`, `newest_wins` (consistent with ADR-010 conflict policies)
+- [x] `manual` conflicts are surfaced in CLI output with a diff showing both versions
 - Conflict resolution decisions are recorded in the audit trail
 - No data is overwritten without explicit policy configuration or user confirmation
 
@@ -95,11 +95,11 @@ gap.
 **Acceptance Criteria**:
 
 - Every sync operation (import, export, bidirectional) produces a structured log entry
-- Log entries include: timestamp, direction (inbound/outbound/bidirectional), policies affected, fields changed, conflict resolution decisions, operator identity
+- [x] Log entries include: timestamp, direction (inbound/outbound/bidirectional), policies affected, fields changed, conflict resolution decisions, operator identity
 - Audit trail is stored locally in a git-friendly format (YAML or JSON) under the data directory
 - Audit trail entries are append-only; previous entries are never modified
 - `grctool sync audit-log` (or equivalent) can query and display sync history with filtering by date range, direction, and policy ID
-- Audit trail is sufficient for SOC2 evidence of change management controls
+- [x] Audit trail is sufficient for SOC2 evidence of change management controls
 
 ### US-005: Scheduled Automatic Sync
 
@@ -112,9 +112,121 @@ gap.
 - Sync cadence is configurable in `.grctool.yaml` (e.g., every 6 hours, daily, weekly)
 - Scheduled sync integrates with the GRCTool task scheduler (FEAT-003)
 - Scheduled sync uses the configured conflict resolution policy (no interactive prompts)
-- Sync failures produce alerts via configured notification channels (log, webhook)
-- A lock mechanism prevents concurrent sync operations from overlapping
-- `grctool sync status` shows the last sync time, next scheduled sync, and any pending conflicts
+- [x] Sync failures produce alerts via configured notification channels (log, webhook)
+- [x] A lock mechanism prevents concurrent sync operations from overlapping
+- [x] `grctool sync status` shows the last sync time, next scheduled sync, and any pending conflicts
+
+---
+
+## How Sync Decides and Writes
+
+These are the sync engine's rules. They hold for every provider that carries
+single fields, Google Drive included. Where the engine cannot tell, it asks.
+
+**R1. A lost create is never linked automatically.** When a create was sent and
+no record ID was stored from an answer, sync reports the local record, the time
+of the attempt and any candidates, including one already imported as a second
+local record. Nothing is created again until the operator says so.
+
+- `--link REF=ID` links a local record to a remote one. It is refused when
+  another local record has that ID, unless that one is the copy an import made
+  of the record: the copy is then unlinked and kept, and is not published or
+  offered for publishing.
+- `--unlink REF` removes a link. The record is not published again by itself.
+- `--retry-create REF` allows one new create. It is used up only when a create
+  is really sent, and is refused with `--direction inbound`.
+- `--unlink REF --retry-create REF` publishes a deleted record again.
+
+Repeating one of these after it succeeded says it is already done; an unlink and
+create of a record the provider still has does nothing. Two names for one local
+record are refused. If saving a later change fails, the error names the changes
+already saved.
+
+Only a create that was sent and got no clear answer is lost. A provider says
+when nothing was sent, and the create is simply tried again next time, or when
+the record was made and a later step failed, and the record is linked and the
+failure reported. A create that sends nothing leaves an earlier lost one, and
+the permission to retry it, as they were.
+
+**R2. The last common copy changes only to what both sides were seen to hold in
+one step, or to what a write was proven to store.** When local and remote agree
+by content, the common copy is set to it, which repairs a failed save.
+
+The common copy holds the local text of each field and, where the provider keeps
+another form, the remote text too. Local edits are judged against the first and
+remote changes against the second. The two are not compared with each other
+unless they were proven equal.
+
+An owner that only the remote record has is written into the local file when
+that file has never held it (never synced, or synced by a release that did not
+keep owners). Otherwise the empty local owner is a difference like any other. A
+value is never counted as common to both sides while the local file lacks it.
+
+**R3. Without a common copy, one detail read decides.** The listing is not used.
+If the read does not prove that the remote is unchanged, and local and remote
+differ, it is a conflict. An upgraded workspace takes a remote change only when
+stored data proves the local record unedited; an edit time proves nothing.
+
+**R4. A write counts as stored only when the answer or a later read contains
+the field with the sent value.** A field missing from the answer is not
+confirmed: the run fails, the common copy is unchanged and the provider's
+refusal is reported. A create leaves empty values out, so none goes
+unconfirmed. A redirect answer to a write is never followed: the outcome is
+unclear, so a POST is a lost create and another write is not stored. A detail
+answer, or the body of a write answer, that does not carry the requested ID is
+an error and nothing is taken from it. A provider that converts text, as a document editor may,
+says which fields it converts. For those, the text it returns after an accepted
+write becomes the remote copy. Others, AccountableHQ included, stay strict.
+
+**R5. What is checked is what is sent.** A server without PATCH is sent its own
+copy of the record with only the changed fields replaced. Every attempt follows
+a read of the whole record, unknown fields included, and any difference from
+what the payload was built from stops the write as a conflict.
+
+**R6. Doubtful identity is reported and left alone.** Two local files with one
+native ID, or a remote ID linked twice, are not imported, exported or created.
+A new import takes a native ID no local record has. A create answered with a
+known ID is an error that links nothing.
+
+**R7. What grctool only reads, such as approval status, is taken over on every
+read where it differs**, also in a conflict, after a push, after a refused
+write and in an outbound run. An explicit null clears the approval date.
+
+**R8. A damaged state file stops the sync.** Removing it also removes the record
+of lost creates, which could then be sent twice. Restore it from a backup, or:
+move the file aside, find in the provider the records made from unlinked local
+records, link each with `--direction inbound --link REF=ID`, and only then run a
+normal sync.
+
+**Missing records fail the run.** A linked record that the provider no longer
+lists, an entirely empty listing included, is an error on every run until it is
+restored or unlinked, so a scheduled run raises the failure alert.
+
+**Detection.** Every page of every listing is read, and a record counts as
+changed when its content differs from the last common copy. `--since` has no
+effect. A total the pages do not add up to fails the run. A server that ignores
+paging and gives no total leaves the listing possibly incomplete: sync says so
+and reports nothing as deleted from it. No record of that type is created
+either, since the provider may already hold it; sync names the ones waiting.
+The way out is one record at a time: after looking in the provider for a record
+with its title, `--retry-create REF` sends one create for it, and `--link REF=ID`
+links one that is there. An answer with an ID already linked is still refused.
+
+**The gap that stays open.** The AccountableHQ API has no conditional writes
+that grctool can rely on. An edit made there between the read and the write
+that follows it cannot be detected and is overwritten in the fields sent. The
+gap is short, not zero.
+
+**Local files.** A run loads each collection once and reads a record again from
+its file before applying a remote change to it or sending it, so an edit made
+during the run is not written over.
+
+**Deletion** is not propagated. A record deleted locally is imported again only
+when it changes remotely.
+
+**Schedules.** A schedule with any task mapping, or with `scope: evidence`,
+collects evidence, as does one that names Tugboat. Another schedule that names a
+provider syncs it.
 
 ---
 

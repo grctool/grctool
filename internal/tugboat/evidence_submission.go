@@ -113,7 +113,8 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return nil, fmt.Errorf("collector redirect (HTTP %d) refused", resp.StatusCode)
+		// Whether the collector kept the file before redirecting is not known.
+		return nil, fmt.Errorf("%w: collector redirect (HTTP %d) refused", interfaces.ErrUploadOutcomeUnknown, resp.StatusCode)
 	}
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

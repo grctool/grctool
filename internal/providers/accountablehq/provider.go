@@ -7,7 +7,11 @@ package accountablehq
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -53,43 +57,105 @@ type AccountableHQClient interface {
 	UpdateEvidenceTask(ctx context.Context, id string, task *AHQEvidenceTask) error
 	// DeleteEvidenceTask deletes an evidence task.
 	DeleteEvidenceTask(ctx context.Context, id string) error
+	// Patch changes only the given fields of a record in a collection
+	// ("policies", "controls" or "evidence_tasks").
+	Patch(ctx context.Context, collection, id string, fields map[string]any) error
+	// Record returns a record as the server holds it, including fields this
+	// package does not model.
+	Record(ctx context.Context, collection, id string) (map[string]any, error)
+	// Replace sends a whole record, for servers without partial updates.
+	Replace(ctx context.Context, collection, id string, record map[string]any) error
 }
 
 // AHQPolicy represents a policy in AccountableHQ's data model.
 type AHQPolicy struct {
-	ID         string    `json:"id"`
-	Title      string    `json:"title"`
-	Content    string    `json:"content"`
-	Status     string    `json:"status"`
-	Version    int       `json:"version"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	CreatedAt  time.Time `json:"created_at"`
+	// An empty value is left out of what is sent: there is nothing to confirm.
+	ID         string    `json:"id,omitempty"`
+	Title      string    `json:"title,omitempty"`
+	Content    string    `json:"content,omitempty"`
+	Status     string    `json:"status,omitempty"`
+	Version    int       `json:"version,omitempty"`
+	UpdatedAt  time.Time `json:"updated_at,omitzero"`
+	CreatedAt  time.Time `json:"created_at,omitzero"`
 	Category   string    `json:"category,omitempty"`
 	Owner      string    `json:"owner,omitempty"`
 	ReviewDate string    `json:"review_date,omitempty"`
+	// Approval fields are read when the API returns them and never sent:
+	// approval is AccountableHQ's workflow.
+	ApprovalStatus string     `json:"approval_status,omitempty"`
+	ApprovedAt     *time.Time `json:"approved_at,omitempty"`
+
+	// absent names the fields the server's answer left out, as opposed to
+	// sending them empty.
+	absent []string
+}
+
+// UnmarshalJSON records which fields the answer carried, so that a cleared
+// value can be told from one the server does not report.
+func (p *AHQPolicy) UnmarshalJSON(data []byte) error {
+	type plain AHQPolicy
+	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
+		return err
+	}
+	return absentKeys(data, &p.absent, "title", "content", "status", "category", "owner", "approval_status", "approved_at")
+}
+
+// absentKeys sets absent to the names the object in data does not have.
+func absentKeys(data []byte, absent *[]string, names ...string) error {
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	*absent = nil
+	for _, name := range names {
+		if _, ok := present[name]; !ok {
+			*absent = append(*absent, name)
+		}
+	}
+	return nil
 }
 
 // AHQControl represents a control in AccountableHQ's data model.
 type AHQControl struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
+	ID          string    `json:"id,omitempty"`
+	Name        string    `json:"name,omitempty"`
 	Description string    `json:"description,omitempty"`
 	Status      string    `json:"status,omitempty"`
 	Category    string    `json:"category,omitempty"`
 	Framework   string    `json:"framework,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at,omitzero"`
+	CreatedAt   time.Time `json:"created_at,omitzero"`
+	absent      []string
+}
+
+// UnmarshalJSON records which fields the answer carried.
+func (c *AHQControl) UnmarshalJSON(data []byte) error {
+	type plain AHQControl
+	if err := json.Unmarshal(data, (*plain)(c)); err != nil {
+		return err
+	}
+	return absentKeys(data, &c.absent, "name", "description", "status", "category", "framework")
 }
 
 // AHQEvidenceTask represents an evidence task in AccountableHQ's data model.
 type AHQEvidenceTask struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
+	ID          string    `json:"id,omitempty"`
+	Title       string    `json:"title,omitempty"`
 	Description string    `json:"description,omitempty"`
 	Status      string    `json:"status,omitempty"`
 	Category    string    `json:"category,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at,omitzero"`
+	CreatedAt   time.Time `json:"created_at,omitzero"`
+	absent      []string
+}
+
+// UnmarshalJSON records which fields the answer carried.
+func (t *AHQEvidenceTask) UnmarshalJSON(data []byte) error {
+	type plain AHQEvidenceTask
+	if err := json.Unmarshal(data, (*plain)(t)); err != nil {
+		return err
+	}
+	return absentKeys(data, &t.absent, "title", "description", "status", "category")
 }
 
 // SyncAuditEntry records a single sync operation for audit trail purposes.
@@ -389,73 +455,64 @@ func (p *AccountableHQSyncProvider) ResolveConflict(ctx context.Context, conflic
 	}
 }
 
+// DetectChanges returns every record updated after since, or, when since is
+// zero, every record. Every page of each listing is read.
 func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since time.Time) (*interfaces.ChangeSet, error) {
-	// Fetch all policies and filter by UpdatedAt > since
-	ahqPolicies, _, err := p.client.ListPolicies(ctx, 0, 1000)
+	wanted := func(updated time.Time) bool { return since.IsZero() || updated.After(since) }
+	var changes []interfaces.ChangeEntry
+	var partial []string
+	add := func(entityType, id string, meta *domain.SyncMetadata, updated time.Time) {
+		hash := ""
+		if meta != nil {
+			hash = meta.ContentHash["accountablehq"]
+		}
+		changes = append(changes, interfaces.ChangeEntry{
+			EntityType: entityType, EntityID: id, ChangeType: "updated", Hash: hash, ModifiedAt: updated,
+		})
+	}
+
+	policies, complete, err := listAll(ctx, "policies", p.client.ListPolicies, func(a AHQPolicy) string { return a.ID })
 	if err != nil {
 		return nil, fmt.Errorf("detect changes: %w", err)
 	}
-
-	var changes []interfaces.ChangeEntry
-	for _, ap := range ahqPolicies {
-		if ap.UpdatedAt.After(since) {
+	if !complete {
+		partial = append(partial, "policy")
+	}
+	for _, ap := range policies {
+		if wanted(ap.UpdatedAt) {
 			pol := convertToDomain(ap)
 			setContentHash(&pol, p.logger)
-			hash := ""
-			if pol.SyncMetadata != nil {
-				hash = pol.SyncMetadata.ContentHash["accountablehq"]
-			}
-			changes = append(changes, interfaces.ChangeEntry{
-				EntityType: "policy",
-				EntityID:   ap.ID,
-				ChangeType: "updated",
-				Hash:       hash,
-				ModifiedAt: ap.UpdatedAt,
-			})
+			add("policy", ap.ID, pol.SyncMetadata, ap.UpdatedAt)
 		}
 	}
 
-	ahqControls, _, err := p.client.ListControls(ctx, 0, 1000)
+	controls, complete, err := listAll(ctx, "controls", p.client.ListControls, func(a AHQControl) string { return a.ID })
 	if err != nil {
 		return nil, fmt.Errorf("detect changes: %w", err)
 	}
-	for _, ac := range ahqControls {
-		if ac.UpdatedAt.After(since) {
+	if !complete {
+		partial = append(partial, "control")
+	}
+	for _, ac := range controls {
+		if wanted(ac.UpdatedAt) {
 			ctrl := convertControlToDomain(ac)
 			setControlContentHash(&ctrl, p.logger)
-			hash := ""
-			if ctrl.SyncMetadata != nil {
-				hash = ctrl.SyncMetadata.ContentHash["accountablehq"]
-			}
-			changes = append(changes, interfaces.ChangeEntry{
-				EntityType: "control",
-				EntityID:   ac.ID,
-				ChangeType: "updated",
-				Hash:       hash,
-				ModifiedAt: ac.UpdatedAt,
-			})
+			add("control", ac.ID, ctrl.SyncMetadata, ac.UpdatedAt)
 		}
 	}
 
-	ahqTasks, _, err := p.client.ListEvidenceTasks(ctx, 0, 1000)
+	tasks, complete, err := listAll(ctx, "evidence tasks", p.client.ListEvidenceTasks, func(a AHQEvidenceTask) string { return a.ID })
 	if err != nil {
 		return nil, fmt.Errorf("detect changes: %w", err)
 	}
-	for _, at := range ahqTasks {
-		if at.UpdatedAt.After(since) {
+	if !complete {
+		partial = append(partial, "evidence_task")
+	}
+	for _, at := range tasks {
+		if wanted(at.UpdatedAt) {
 			task := convertTaskToDomain(at)
 			setTaskContentHash(&task, p.logger)
-			hash := ""
-			if task.SyncMetadata != nil {
-				hash = task.SyncMetadata.ContentHash["accountablehq"]
-			}
-			changes = append(changes, interfaces.ChangeEntry{
-				EntityType: "evidence_task",
-				EntityID:   at.ID,
-				ChangeType: "updated",
-				Hash:       hash,
-				ModifiedAt: at.UpdatedAt,
-			})
+			add("evidence_task", at.ID, task.SyncMetadata, at.UpdatedAt)
 		}
 	}
 
@@ -464,7 +521,56 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 		Since:      since,
 		DetectedAt: time.Now(),
 		Changes:    changes,
+		Partial:    partial,
 	}, nil
+}
+
+// listPageSize is the page size asked for; a server may send less.
+const listPageSize = 1000
+
+// listAll reads every page of a listing, until one brings nothing new: a
+// server may send shorter pages than asked for, with or without saying how many
+// records there are. A total the pages do not add up to is an error, because a
+// short result would hide records from change detection. A server that answers
+// a later page with records already read, and gives no total, ignores paging:
+// the listing is then returned as possibly incomplete.
+func listAll[T any](ctx context.Context, what string,
+	fetch func(context.Context, int, int) ([]T, int, error), id func(T) string) ([]T, bool, error) {
+	var all []T
+	seen := map[string]bool{}
+	total := 0
+	for page := 0; ; page++ {
+		items, reported, err := fetch(ctx, page, listPageSize)
+		if err != nil {
+			// A server may refuse the page past the last one.
+			var status interface{ HTTPStatus() int }
+			if page > 0 && len(all) >= total && errors.As(err, &status) &&
+				(status.HTTPStatus() == http.StatusNotFound || status.HTTPStatus() == http.StatusBadRequest) {
+				return all, true, nil
+			}
+			return nil, false, fmt.Errorf("list %s, page %d: %w", what, page+1, err)
+		}
+		total = max(total, reported)
+		added := 0
+		for _, item := range items {
+			key := id(item)
+			if key == "" {
+				return nil, false, fmt.Errorf("list %s: the server listed a record without an ID", what)
+			}
+			if !seen[key] {
+				seen[key] = true
+				all = append(all, item)
+				added++
+			}
+		}
+		if added > 0 {
+			continue
+		}
+		if len(all) < total {
+			return nil, false, fmt.Errorf("list %s: the server reports %d records but only %d could be read", what, total, len(all))
+		}
+		return all, total > 0 || len(items) == 0, nil
+	}
 }
 
 // AuditLog returns the accumulated audit entries for the current sync cycle.
@@ -531,14 +637,25 @@ func setContentHash(policy *domain.Policy, log logger.Logger) {
 
 // convertToDomain converts an AccountableHQ policy to a domain policy.
 func convertToDomain(ap AHQPolicy) domain.Policy {
+	version := ""
+	if ap.Version > 0 {
+		version = strconv.Itoa(ap.Version)
+	}
 	return domain.Policy{
-		ID:          ap.ID,
-		Name:        ap.Title,
-		Content:     ap.Content,
-		Status:      ap.Status,
-		Category:    ap.Category,
-		CreatedAt:   ap.CreatedAt,
-		UpdatedAt:   ap.UpdatedAt,
+		ID:         ap.ID,
+		Name:       ap.Title,
+		Content:    ap.Content,
+		Status:     ap.Status,
+		Category:   ap.Category,
+		VersionNum: ap.Version,
+		Version:    version,
+		Owner:      ap.Owner,
+		CreatedAt:  ap.CreatedAt,
+		UpdatedAt:  ap.UpdatedAt,
+
+		ApprovalStatus: ap.ApprovalStatus,
+		LastApprovedAt: ap.ApprovedAt,
+
 		ExternalIDs: map[string]string{"accountablehq": ap.ID},
 		SyncMetadata: &domain.SyncMetadata{
 			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
@@ -553,6 +670,7 @@ func convertFromDomain(p *domain.Policy) *AHQPolicy {
 		Content:  p.Content,
 		Status:   p.Status,
 		Category: p.Category,
+		Owner:    p.Owner,
 	}
 }
 
