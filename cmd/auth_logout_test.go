@@ -51,6 +51,26 @@ providers:
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
+func TestWriteSecureConfigReplacesPermissionsThroughExistingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.yaml")
+	path := filepath.Join(dir, ".grctool.yaml")
+	require.NoError(t, os.WriteFile(target, []byte("old"), 0644))
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.NoError(t, writeSecureConfig(path, []byte("new")))
+	link, err := os.Readlink(path)
+	require.NoError(t, err)
+	require.Equal(t, target, link)
+	info, err := os.Stat(target)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
+	body, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "new", string(body))
+}
+
 func TestLogout_DoesNotClaimRemovalWhenCredentialsRemain(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cfg.yaml")

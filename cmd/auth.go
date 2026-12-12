@@ -171,7 +171,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	configPath := getConfigPath()
 
 	// Load current configuration
-	data, err := os.ReadFile(configPath)
+	data, err := os.ReadFile(configPath) // #nosec G304 -- The operator selects the config file or uses the fixed .grctool.yaml filename.
 	if err != nil {
 		if os.IsNotExist(err) {
 			cmd.Println("No configuration file found. Nothing to logout from.")
@@ -183,7 +183,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	// Parse YAML
 	var configData map[string]interface{}
 	if err := yaml.Unmarshal(data, &configData); err != nil {
-		return fmt.Errorf("failed to parse config file: %w", err)
+		return fmt.Errorf("failed to parse config file: %w", config.SafeReadError(configPath))
 	}
 
 	removed, leftover := stripStoredCredentials(configData)
@@ -288,16 +288,17 @@ func countCredentialFields(configData map[string]interface{}) int {
 }
 
 func writeSecureConfig(path string, data []byte) error {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("failed to locate config file: %w", err)
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := config.WriteNewFile(path, data, 0600); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
-	}
-	// WriteFile's mode applies only when the file is created.
-	if err := os.Chmod(path, 0600); err != nil {
-		return fmt.Errorf("failed to tighten config file mode: %w", err)
 	}
 	return nil
 }
@@ -477,11 +478,14 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 	// Load existing config file to preserve other settings
 	var configData map[string]interface{}
 
-	if data, err := os.ReadFile(configPath); err == nil {
+	if data, err := os.ReadFile(configPath); err == nil { // #nosec G304 -- This is the user's requested configuration or credentials output file.
 		if err := yaml.Unmarshal(data, &configData); err != nil {
-			return fmt.Errorf("failed to parse existing config: %w", err)
+			return fmt.Errorf("failed to parse existing config: %w", config.SafeReadError(configPath))
 		}
-	} else {
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("failed to read config file: %w", err)
+	}
+	if configData == nil {
 		configData = make(map[string]interface{})
 	}
 
@@ -490,7 +494,10 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 		configData["tugboat"] = make(map[string]interface{})
 	}
 
-	tugboat := configData["tugboat"].(map[string]interface{})
+	tugboat, ok := configData["tugboat"].(map[string]interface{})
+	if !ok {
+		return config.ValueError("tugboat", "a mapping")
+	}
 	tugboat["auth_mode"] = "browser"
 	tugboat["cookie_header"] = creds.CookieHeader
 	if creds.BearerToken != "" {
