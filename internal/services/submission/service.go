@@ -123,8 +123,8 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	}
 	req = &input
 	// Nothing is locked, written or sent for a task whose folders are unclear.
-	if err := s.storage.CheckTaskFolders(req.TaskRef, req.Window); err != nil {
-		return nil, err
+	if checkErr := s.storage.CheckTaskFolders(req.TaskRef, req.Window); checkErr != nil {
+		return nil, checkErr
 	}
 	lease, err := s.storage.LockSubmissionRun(req.TaskRef, req.Window)
 	if errors.Is(err, filelock.ErrTimeout) {
@@ -135,8 +135,8 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	}
 	defer lease.Release()
 	defer func() {
-		if err := s.storage.CleanUploadCache(req.TaskRef, req.Window); err != nil {
-			runErr = errors.Join(runErr, fmt.Errorf("clean upload cache: %w", err))
+		if cleanupErr := s.storage.CleanUploadCache(req.TaskRef, req.Window); cleanupErr != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("clean upload cache: %w", cleanupErr))
 		}
 	}()
 
@@ -148,8 +148,8 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	if s.submitter == nil && s.tugboatClient == nil {
 		return s.saveDraft(req, task, resp)
 	}
-	if err := checkUploadBasenames(files); err != nil {
-		return resp, err
+	if collisionErr := checkUploadBasenames(files); collisionErr != nil {
+		return resp, collisionErr
 	}
 
 	previous, err := s.previousUploads(req)
@@ -164,8 +164,8 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		submission.SubmittedAt = previous.submittedAt
 		for i, accepted := range submission.EvidenceFiles {
 			if accepted.ArchivePending {
-				if err := s.archiveAccepted(req, submission, i, resp); err != nil {
-					archiveErrors = append(archiveErrors, err)
+				if archiveErr := s.archiveAccepted(req, submission, i, resp); archiveErr != nil {
+					archiveErrors = append(archiveErrors, archiveErr)
 				}
 			}
 		}
@@ -173,8 +173,8 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		if err != nil {
 			return resp, err
 		}
-		if err := checkUploadBasenames(files); err != nil {
-			return resp, err
+		if collisionErr := checkUploadBasenames(files); collisionErr != nil {
+			return resp, collisionErr
 		}
 	}
 	if len(files) == 0 && len(submission.EvidenceFiles) == 0 {
@@ -186,9 +186,9 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		var snapshots []models.EvidenceFileRef
 		for _, file := range sources {
 			source := file.RelativePath
-			snapshot, err := s.storage.SnapshotUpload(req.TaskRef, req.Window, file)
-			if err != nil {
-				return nil, fmt.Errorf("snapshot %s: %w", file.Filename, err)
+			snapshot, snapshotErr := s.storage.SnapshotUpload(req.TaskRef, req.Window, file)
+			if snapshotErr != nil {
+				return nil, fmt.Errorf("snapshot %s: %w", file.Filename, snapshotErr)
 			}
 			// The same name and bytes in two folders of the window is one file.
 			if findAccepted(snapshots, snapshot) >= 0 {
@@ -214,12 +214,12 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	}
 	if resendAccepted {
 		toResend := archivedUploadsToResend(files, previous.files)
-		if err := checkUploadBasenames(slices.Concat(working, toResend)); err != nil {
-			return resp, err
+		if collisionErr := checkUploadBasenames(slices.Concat(working, toResend)); collisionErr != nil {
+			return resp, collisionErr
 		}
-		archived, err := snapshotFiles(toResend)
-		if err != nil {
-			return resp, err
+		archived, resendErr := snapshotFiles(toResend)
+		if resendErr != nil {
+			return resp, resendErr
 		}
 		files = append(files, archived...)
 		candidates = filterPreferPDF(append(candidates, archived...))
@@ -311,12 +311,12 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 				accepted = len(submission.EvidenceFiles) - 1
 			}
 			recountAccepted(submission)
-			if err := s.storage.SaveSubmission(submission); err != nil {
-				return resp, fmt.Errorf("record collector acceptance for %s: %w", file.Filename, err)
+			if saveErr := s.storage.SaveSubmission(submission); saveErr != nil {
+				return resp, fmt.Errorf("record collector acceptance for %s: %w", file.Filename, saveErr)
 			}
 			if req.ArchiveAccepted {
-				if err := s.archiveAccepted(req, submission, accepted, resp); err != nil {
-					archiveErrors = append(archiveErrors, err)
+				if archiveErr := s.archiveAccepted(req, submission, accepted, resp); archiveErr != nil {
+					archiveErrors = append(archiveErrors, archiveErr)
 				}
 			}
 		case errors.Is(err, interfaces.ErrUploadOutcomeUnknown) || prior.Status == "unknown":
@@ -477,8 +477,8 @@ func (s *SubmissionService) previousUploads(req *SubmitRequest) (previousSubmiss
 			if previous.TotalFileCount > 0 {
 				previous.Status = "partial"
 			}
-			if err := s.recordSubmission(previous, countAcceptedUploads(previous.Uploads)); err != nil {
-				return result, fmt.Errorf("recover interrupted submission: %w", err)
+			if recordErr := s.recordSubmission(previous, countAcceptedUploads(previous.Uploads)); recordErr != nil {
+				return result, fmt.Errorf("recover interrupted submission: %w", recordErr)
 			}
 		}
 		result.submittedAt = previous.SubmittedAt
