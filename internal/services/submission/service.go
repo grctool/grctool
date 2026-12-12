@@ -711,14 +711,14 @@ func (s *SubmissionService) uploadFile(ctx context.Context, submission *models.E
 	contentType := s.getContentType(file.Filename)
 	collected := time.Now()
 	if s.submitter != nil {
-		root, err := os.OpenRoot(s.storage.GetBaseDir())
+		root, relative, _, err := naming.OpenDataPath(s.storage.GetBaseDir(), file.RelativePath)
 		if err != nil {
 			return err
 		}
 		defer func() {
 			_ = root.Close() // #nosec G104 -- Closing the read root cannot change the collector outcome.
 		}()
-		reader, err := root.Open(file.RelativePath)
+		reader, err := root.Open(relative)
 		if err != nil {
 			return err
 		}

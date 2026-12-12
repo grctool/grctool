@@ -28,6 +28,7 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"gopkg.in/yaml.v3"
 )
 
@@ -380,8 +381,8 @@ func openStorageRoot(dataDir, absolutePath string) (*os.Root, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	root, err := os.OpenRoot(dir)
-	return root, relative, err
+	root, name, _, err := naming.OpenDataPath(dir, relative)
+	return root, name, err
 }
 
 func isLocalEvidencePath(path, dataDir string) bool {

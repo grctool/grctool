@@ -35,19 +35,20 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	if !filepath.IsLocal(file.RelativePath) {
 		return file, fmt.Errorf("invalid evidence source %q", file.RelativePath)
 	}
-	root, err := os.OpenRoot(us.dataDir)
+	root, _, prefix, err := naming.OpenDataPath(us.dataDir, filepath.Join("evidence", taskRef, window))
 	if err != nil {
 		return file, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	evidencePath := filepath.Join(us.dataDir, file.RelativePath)
+	rootDir := filepath.Join(us.dataDir, prefix)
 	var source *os.File
 	for _, dir := range us.windowDirs(taskRef, window) {
 		withinWindow, relErr := filepath.Rel(dir, evidencePath)
 		if relErr != nil || !filepath.IsLocal(withinWindow) {
 			continue
 		}
-		relativeDir, relErr := filepath.Rel(us.dataDir, dir)
+		relativeDir, relErr := filepath.Rel(rootDir, dir)
 		if relErr != nil {
 			return file, relErr
 		}
@@ -65,7 +66,7 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	if err != nil || !info.Mode().IsRegular() {
 		return file, fmt.Errorf("%s is not a readable regular file", file.Filename)
 	}
-	cache, err := filepath.Rel(us.dataDir, us.uploadCache(taskRef, window))
+	cache, err := filepath.Rel(rootDir, us.uploadCache(taskRef, window))
 	if err != nil {
 		return file, err
 	}
@@ -99,7 +100,7 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	if renameErr := root.Rename(tmpName, dest); renameErr != nil {
 		return file, renameErr
 	}
-	file.RelativePath = dest
+	file.RelativePath = filepath.Join(prefix, dest)
 	return file, nil
 }
 
@@ -116,14 +117,14 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 	if err != nil || len(digest) != sha256.Size {
 		return file, false, fmt.Errorf("invalid accepted evidence checksum for %q", file.Filename)
 	}
-	root, err := os.OpenRoot(us.dataDir)
+	root, _, prefix, err := naming.OpenDataPath(us.dataDir, filepath.Join("evidence", taskRef, window))
 	if err != nil {
 		return file, false, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	dirs := us.windowDirs(taskRef, window)
 	for i, dir := range dirs {
-		dirs[i], err = filepath.Rel(us.dataDir, dir)
+		dirs[i], err = filepath.Rel(filepath.Join(us.dataDir, prefix), dir)
 		if err != nil {
 			return file, false, err
 		}
@@ -182,7 +183,7 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 			different = true
 		}
 	}
-	file.RelativePath, file.ArchivePending = dest, false
+	file.RelativePath, file.ArchivePending = filepath.Join(prefix, dest), false
 	// Another folder's file of the same name is its own file, not a new version.
 	return file, different && !sent, nil
 }

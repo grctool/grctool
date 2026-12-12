@@ -56,17 +56,9 @@ type MigrateChange struct {
 func MigrateJSONFiles(dataDir string, dryRun bool) (*MigrateResult, error) {
 	result := &MigrateResult{}
 
-	// Collect all JSON files under dataDir.
-	var jsonFiles []string
-	err := filepath.Walk(dataDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil // skip inaccessible entries
-		}
-		if !info.IsDir() && strings.HasSuffix(strings.ToLower(info.Name()), ".json") {
-			jsonFiles = append(jsonFiles, path)
-		}
-		return nil
-	})
+	// Follow the selected data directory and its directly linked folders.
+	// A walk below each selected folder treats further links as entries.
+	jsonFiles, err := migrationFiles(dataDir)
 	if err != nil {
 		return result, fmt.Errorf("walking data directory: %w", err)
 	}
@@ -87,6 +79,46 @@ func MigrateJSONFiles(dataDir string, dryRun bool) (*MigrateResult, error) {
 	}
 
 	return result, nil
+}
+
+func migrationFiles(dataDir string) ([]string, error) {
+	entries, err := os.ReadDir(dataDir)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range entries {
+		path := filepath.Join(dataDir, entry.Name())
+		selected := path
+		if entry.Type()&os.ModeSymlink != 0 {
+			if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+				selected, err = filepath.EvalSymlinks(path)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+		err := filepath.Walk(selected, func(name string, info os.FileInfo, err error) error {
+			if err != nil {
+				return nil // Skip inaccessible entries as before.
+			}
+			if !info.IsDir() && strings.HasSuffix(strings.ToLower(info.Name()), ".json") {
+				relative, err := filepath.Rel(selected, name)
+				if err != nil {
+					return err
+				}
+				files = append(files, filepath.Join(path, relative))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
 }
 
 // migrateFile processes a single JSON file.  It returns the changes found (and

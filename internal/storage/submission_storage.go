@@ -415,7 +415,7 @@ func (us *Storage) SaveBatch(batch *models.SubmissionBatch) (err error) {
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(us.dataDir)
+	root, manifestPath, _, err := naming.OpenDataPath(us.dataDir, manifestPath)
 	if err != nil {
 		return err
 	}
@@ -445,7 +445,7 @@ func (us *Storage) LoadBatch(batchID string) (_ *models.SubmissionBatch, err err
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(us.dataDir)
+	root, manifestPath, _, err := naming.OpenDataPath(us.dataDir, manifestPath)
 	if err != nil {
 		return nil, err
 	}

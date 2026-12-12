@@ -652,19 +652,19 @@ func (lds *LocalDataStore) Clear() error {
 
 // copyFile confines an import or export entry to the selected directories.
 func copyFile(sourceDir, targetDir, name string) (err error) {
-	source, err := os.OpenRoot(sourceDir)
+	source, sourceName, _, err := naming.OpenDataPath(sourceDir, name)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, source.Close()) }()
-	data, err := source.ReadFile(name)
+	data, err := source.ReadFile(sourceName)
 	if err != nil {
 		return err
 	}
-	target, err := os.OpenRoot(targetDir)
+	target, targetName, _, err := naming.OpenDataPath(targetDir, name)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, target.Close()) }()
-	return target.WriteFile(name, data, 0600)
+	return target.WriteFile(targetName, data, 0600)
 }
