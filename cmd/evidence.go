@@ -272,7 +272,7 @@ func runEvidenceView(cmd *cobra.Command, args []string) error {
 		}
 
 		// Write to file
-		if err := os.WriteFile(outputFile, []byte(markdown), 0600); err != nil {
+		if err := config.WriteOutputFile(outputFile, []byte(markdown), 0o666); err != nil {
 			return fmt.Errorf("failed to write output file: %w", err)
 		}
 

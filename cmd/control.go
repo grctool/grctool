@@ -17,8 +17,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
-
 	"strings"
 	"time"
 
@@ -129,7 +127,7 @@ Examples:
 
 		// Output to file or stdout
 		if outputFile != "" {
-			if err := os.WriteFile(outputFile, []byte(content), 0600); err != nil {
+			if err := config.WriteOutputFile(outputFile, []byte(content), 0o666); err != nil {
 				return fmt.Errorf("failed to write to file %s: %w", outputFile, err)
 			}
 			cmd.Printf("Control %s saved to %s\n", controlID, outputFile)
@@ -222,7 +220,7 @@ Examples:
 
 		// Output to file or stdout
 		if outputFile != "" {
-			if err := os.WriteFile(outputFile, []byte(content), 0600); err != nil {
+			if err := config.WriteOutputFile(outputFile, []byte(content), 0o666); err != nil {
 				return fmt.Errorf("failed to write to file %s: %w", outputFile, err)
 			}
 			cmd.Printf("Controls list saved to %s\n", outputFile)

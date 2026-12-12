@@ -541,7 +541,7 @@ func saveEvaluationResultToFile(result *models.EvaluationResult, filename string
 	if _, err := os.Stat(filepath.Dir(filename)); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
-	if err := config.WriteNewFile(filename, data, 0600); err != nil {
+	if err := config.WriteOutputFile(filename, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 
@@ -557,7 +557,7 @@ func saveAllEvaluationResults(results []*models.EvaluationResult, filename strin
 	if _, err := os.Stat(filepath.Dir(filename)); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
-	if err := config.WriteNewFile(filename, data, 0600); err != nil {
+	if err := config.WriteOutputFile(filename, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 

@@ -181,7 +181,7 @@ func (lds *LocalDataStore) ImportData(sourcePath string) error {
 				continue
 			}
 
-			if err := copyFile(sourcePath, lds.baseDir, filepath.Join(category, entry.Name())); err != nil {
+			if err := copyFile(sourcePath, lds.baseDir, filepath.Join(category, entry.Name()), 0o600); err != nil {
 				return fmt.Errorf("failed to copy file %s: %w", entry.Name(), err)
 			}
 		}
@@ -213,7 +213,7 @@ func (lds *LocalDataStore) ExportData(targetPath string) error {
 		}
 
 		for _, file := range files {
-			if err := copyFile(lds.baseDir, targetPath, filepath.Join(category, file+".json")); err != nil {
+			if err := copyFile(lds.baseDir, targetPath, filepath.Join(category, file+".json"), 0o666); err != nil {
 				return fmt.Errorf("failed to copy file %s: %w", file, err)
 			}
 		}
@@ -651,7 +651,7 @@ func (lds *LocalDataStore) Clear() error {
 }
 
 // copyFile confines an import or export entry to the selected directories.
-func copyFile(sourceDir, targetDir, name string) (err error) {
+func copyFile(sourceDir, targetDir, name string, mode os.FileMode) (err error) {
 	source, sourceName, _, err := naming.OpenDataPath(sourceDir, name)
 	if err != nil {
 		return err
@@ -666,5 +666,5 @@ func copyFile(sourceDir, targetDir, name string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, target.Close()) }()
-	return target.WriteFile(targetName, data, 0600)
+	return target.WriteFile(targetName, data, mode)
 }

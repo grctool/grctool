@@ -162,6 +162,35 @@ func WritePrivateFile(path string, data []byte) error {
 	return writeFile(path, data, 0o600, true)
 }
 
+// WriteOutputFile publishes a user-selected output. Existing permissions are
+// kept, and the operating system applies the umask when creating a new file.
+func WriteOutputFile(path string, data []byte, createMode os.FileMode) (err error) {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file; grctool will not replace it", path)
+		}
+		return writeFile(path, data, info.Mode().Perm(), true)
+	}
+	if !os.IsNotExist(err) {
+		return fmt.Errorf("stat %s: %w", path, err)
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(path), ".grctool-output-*")
+	if err != nil {
+		return fmt.Errorf("stage %s: %w", path, err)
+	}
+	defer func() {
+		if removeErr := os.RemoveAll(stage); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove staging directory for %s: %w", path, removeErr))
+		}
+	}()
+	tmp, err := os.OpenFile(filepath.Join(stage, "output"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, createMode) // #nosec G304 G302 -- The exclusive staging file is inside a private directory. Its final mode is selected by the caller and umask for an explicit output.
+	if err != nil {
+		return fmt.Errorf("stage %s: %w", path, err)
+	}
+	return publishFile(tmp, path, data, nil, true)
+}
+
 func writeFile(path string, data []byte, mode os.FileMode, flush bool) (err error) {
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
@@ -180,8 +209,15 @@ func writeFile(path string, data []byte, mode os.FileMode, flush bool) (err erro
 			err = errors.Join(err, fmt.Errorf("remove temporary file for %s: %w", path, removeErr))
 		}
 	}()
+	return publishFile(tmp, path, data, &mode, flush)
+}
+
+func publishFile(tmp *os.File, path string, data []byte, mode *os.FileMode, flush bool) error {
 	_, writeErr := tmp.Write(data)
-	modeErr := tmp.Chmod(mode)
+	var modeErr error
+	if mode != nil {
+		modeErr = tmp.Chmod(*mode)
+	}
 	var syncErr error
 	if flush && writeErr == nil && modeErr == nil {
 		syncErr = tmp.Sync()
@@ -189,7 +225,7 @@ func writeFile(path string, data []byte, mode os.FileMode, flush bool) (err erro
 	if err := errors.Join(writeErr, modeErr, syncErr, tmp.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

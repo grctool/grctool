@@ -467,7 +467,7 @@ func (s *ServiceImpl) SaveAnalysisToFile(filename, content string) error {
 	formattedContent := mdFormatter.FormatDocument(content)
 
 	// Write content to file
-	if err := config.WriteNewFile(filename, []byte(formattedContent), 0600); err != nil {
+	if err := config.WriteOutputFile(filename, []byte(formattedContent), 0o666); err != nil {
 		return fmt.Errorf("failed to write content: %w", err)
 	}
 

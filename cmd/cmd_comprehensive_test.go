@@ -529,7 +529,11 @@ func TestSaveEvaluationResultToFile(t *testing.T) {
 		require.NoError(t, err)
 		info, err := os.Stat(path)
 		require.NoError(t, err)
-		require.Zero(t, info.Mode().Perm()&0077)
+		probe := filepath.Join(tmpDir, "mode-probe")
+		require.NoError(t, os.WriteFile(probe, nil, 0o644)) // #nosec G306 -- Compare with the effective umask for named evaluation reports.
+		probeInfo, err := os.Stat(probe)
+		require.NoError(t, err)
+		require.Equal(t, probeInfo.Mode().Perm(), info.Mode().Perm())
 
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -587,7 +591,11 @@ func TestSaveAllEvaluationResults(t *testing.T) {
 	require.NoError(t, err)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
-	require.Zero(t, info.Mode().Perm()&0077)
+	probe := filepath.Join(tmpDir, "mode-probe")
+	require.NoError(t, os.WriteFile(probe, nil, 0o644)) // #nosec G306 -- Compare with the effective umask for named evaluation reports.
+	probeInfo, err := os.Stat(probe)
+	require.NoError(t, err)
+	require.Equal(t, probeInfo.Mode().Perm(), info.Mode().Perm())
 
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)

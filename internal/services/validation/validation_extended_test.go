@@ -382,7 +382,11 @@ func TestServiceImpl_SaveReport(t *testing.T) {
 	require.NoError(t, err)
 	info, err := os.Stat(outPath)
 	require.NoError(t, err)
-	require.Zero(t, info.Mode().Perm()&0077)
+	probe := filepath.Join(tmpDir, "mode-probe")
+	require.NoError(t, os.WriteFile(probe, nil, 0o666)) // #nosec G306 -- Compare with the test process's effective umask.
+	probeInfo, err := os.Stat(probe)
+	require.NoError(t, err)
+	require.Equal(t, probeInfo.Mode().Perm(), info.Mode().Perm())
 
 	data, err := os.ReadFile(outPath)
 	require.NoError(t, err)

@@ -535,7 +535,7 @@ func TestCopyFile_WritesCorrectContent(t *testing.T) {
 	require.NoError(t, os.WriteFile(srcPath, jsonBytes, 0644))
 
 	dstPath := filepath.Join(targetDir, "source.json")
-	err = copyFile(dir, targetDir, "source.json")
+	err = copyFile(dir, targetDir, "source.json", 0o600)
 	require.NoError(t, err)
 
 	read, err := os.ReadFile(dstPath)
@@ -551,12 +551,12 @@ func TestCopyFile_RefusesSymlinksOutsideSelectedRoots(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(sourceDir, "record.json")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	require.Error(t, copyFile(sourceDir, targetDir, "record.json"))
+	require.Error(t, copyFile(sourceDir, targetDir, "record.json", 0o600))
 	require.NoFileExists(t, filepath.Join(targetDir, "record.json"))
 	require.NoError(t, os.Remove(filepath.Join(sourceDir, "record.json")))
 	require.NoError(t, os.WriteFile(filepath.Join(sourceDir, "record.json"), []byte("source"), 0600))
 	require.NoError(t, os.Symlink(outside, filepath.Join(targetDir, "record.json")))
-	require.Error(t, copyFile(sourceDir, targetDir, "record.json"))
+	require.Error(t, copyFile(sourceDir, targetDir, "record.json", 0o600))
 	content, err := os.ReadFile(outside)
 	require.NoError(t, err)
 	require.Equal(t, "outside", string(content))

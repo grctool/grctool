@@ -139,7 +139,7 @@ func (s *ServiceImpl) SaveReport(report *ValidationReport, outputPath string, fo
 	if _, err := os.Stat(filepath.Dir(outputPath)); err != nil {
 		return fmt.Errorf("failed to create report file: %w", err)
 	}
-	if err := config.WriteNewFile(outputPath, []byte(content), 0600); err != nil {
+	if err := config.WriteOutputFile(outputPath, []byte(content), 0o666); err != nil {
 		return fmt.Errorf("failed to write report content: %w", err)
 	}
 

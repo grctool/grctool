@@ -70,3 +70,25 @@ func TestStorageFollowup_ReplacementKeepsPermissions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o660), info.Mode().Perm())
 }
+
+func TestStorageFollowup_ExplicitReportUsesUmask(t *testing.T) {
+	dir, _ := layoutWorkspace(t)
+	mustRun(t, dir, "policy", "add", "--name", "Access policy")
+	mustRun(t, dir, "policy", "view", "POL-0001", "--output", "policy.md")
+	mustRun(t, dir, "validate-data", "--output", "report.txt")
+	mustRun(t, dir, "evidence", "package", "--period", "now", "--output", "evidence.zip")
+	report, err := os.Stat(filepath.Join(dir, "report.txt"))
+	require.NoError(t, err)
+	// The runner inherits the caller's umask. Create a probe under the same umask.
+	probe := filepath.Join(dir, "mode-probe")
+	require.NoError(t, os.WriteFile(probe, nil, 0o666)) // #nosec G306 -- Compare the report with the test process's effective umask.
+	probeInfo, err := os.Stat(probe)
+	require.NoError(t, err)
+	assert.Equal(t, probeInfo.Mode().Perm(), report.Mode().Perm())
+	export, err := os.Stat(filepath.Join(dir, "policy.md"))
+	require.NoError(t, err)
+	assert.Equal(t, probeInfo.Mode().Perm(), export.Mode().Perm())
+	bundle, err := os.Stat(filepath.Join(dir, "evidence.zip"))
+	require.NoError(t, err)
+	assert.Zero(t, bundle.Mode().Perm()&0o077)
+}

@@ -487,11 +487,13 @@ func TestSaveAnalysisToFile_CreatesDirectory(t *testing.T) {
 	err := svc.SaveAnalysisToFile(filename, content)
 	require.NoError(t, err)
 
-	for _, path := range []string{filepath.Dir(filename), filename} {
-		info, err := os.Stat(path)
-		require.NoError(t, err)
-		require.Zero(t, info.Mode().Perm()&0077)
-	}
+	probe := filepath.Join(tmpDir, "mode-probe")
+	require.NoError(t, os.WriteFile(probe, nil, 0o666)) // #nosec G306 -- Compare with the test process's effective umask.
+	probeInfo, err := os.Stat(probe)
+	require.NoError(t, err)
+	info, err := os.Stat(filename)
+	require.NoError(t, err)
+	require.Equal(t, probeInfo.Mode().Perm(), info.Mode().Perm())
 }
 
 // ---------------------------------------------------------------------------
