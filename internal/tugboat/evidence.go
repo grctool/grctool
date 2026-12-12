@@ -51,6 +51,12 @@ type EvidenceTaskListResponse struct {
 
 // GetEvidenceTasks retrieves evidence tasks from Tugboat Logic with options
 func (c *Client) GetEvidenceTasks(ctx context.Context, opts *EvidenceTaskListOptions) ([]models.EvidenceTask, error) {
+	_, evidenceTasks, err := c.evidenceTasksPage(ctx, opts)
+	return evidenceTasks, err
+}
+
+// evidenceTasksPage requests one page, and returns what the answer says about paging.
+func (c *Client) evidenceTasksPage(ctx context.Context, opts *EvidenceTaskListOptions) (*listPage, []models.EvidenceTask, error) {
 	endpoint := "/api/org_evidence/"
 
 	// Build query parameters
@@ -94,55 +100,37 @@ func (c *Client) GetEvidenceTasks(ctx context.Context, opts *EvidenceTaskListOpt
 		}
 	}
 
-	var response EvidenceTaskListResponse
-	if err := c.get(ctx, endpoint, &response); err != nil {
-		return nil, fmt.Errorf("failed to get evidence tasks: %w", err)
+	answer, results, err := getPage[rawList[models.EvidenceTask, *models.EvidenceTask]](ctx, c, endpoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get evidence tasks: %w", err)
 	}
 
 	// Log evidence response for debugging
 	c.logger.Debug("Parsed evidence response",
-		logger.Int("count", response.Count),
-		logger.Int("results_length", len(response.Results)))
+		logger.Int("results_length", len(results)))
 
-	return response.Results, nil
+	return answer, results, nil
 }
 
-// GetAllEvidenceTasks retrieves all evidence tasks by handling pagination automatically
+// GetAllEvidenceTasks retrieves all evidence tasks, however many pages they take.
 func (c *Client) GetAllEvidenceTasks(ctx context.Context, org string, framework string) ([]models.EvidenceTask, error) {
-	var allTasks []models.EvidenceTask
-	page := 1
-	pageSize := 25 // Use the same page size as the original URL
+	return c.ListAllEvidenceTasks(ctx, EvidenceTaskListOptions{
+		Org:       org,
+		Framework: framework,
+		PageSize:  25,
+		// Include embeds to get assignee details and other important fields
+		Embeds: []string{"assignees", "tags", "aec_status"},
+	})
+}
 
-	for {
-		opts := &EvidenceTaskListOptions{
-			Org:       org,
-			Framework: framework,
-			Page:      page,
-			PageSize:  pageSize,
-			// Include embeds to get assignee details and other important fields
-			Embeds: []string{
-				"assignees",
-				"tags",
-				"aec_status",
-			},
-		}
-
-		tasks, err := c.GetEvidenceTasks(ctx, opts)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get evidence tasks page %d: %w", page, err)
-		}
-
-		allTasks = append(allTasks, tasks...)
-
-		// If we got fewer tasks than requested, we've reached the end
-		if len(tasks) < pageSize {
-			break
-		}
-
-		page++
-	}
-
-	return allTasks, nil
+// ListAllEvidenceTasks reads every page of the list that the options describe. See
+// allPages for a list that contradicts itself.
+func (c *Client) ListAllEvidenceTasks(ctx context.Context, opts EvidenceTaskListOptions) ([]models.EvidenceTask, error) {
+	return allPages(ctx, "evidence tasks", opts.PageSize, func(p models.EvidenceTask) string { return recordKey(strconv.Itoa(p.ID), p.Raw) },
+		func(ctx context.Context, page int) (*listPage, []models.EvidenceTask, error) {
+			opts.Page = page
+			return c.evidenceTasksPage(ctx, &opts)
+		})
 }
 
 // GetEvidenceTaskDetails retrieves a specific evidence task by ID with full details including embeds
@@ -161,10 +149,17 @@ func (c *Client) GetEvidenceTaskDetails(ctx context.Context, taskID string) (*mo
 func (c *Client) GetEvidenceTasksByControl(ctx context.Context, controlID string, org string) ([]models.EvidenceTask, error) {
 	endpoint := fmt.Sprintf("/api/org_evidence/?control_id=%s&org=%s&embeds=org_controls", controlID, org)
 
-	var response EvidenceTaskListResponse
-	if err := c.get(ctx, endpoint, &response); err != nil {
-		return nil, fmt.Errorf("failed to get evidence tasks for control %s: %w", controlID, err)
+	tasks, err := allPages(ctx, "evidence tasks", 25, func(t models.EvidenceTask) string { return recordKey(strconv.Itoa(t.ID), t.Raw) },
+		func(ctx context.Context, page int) (*listPage, []models.EvidenceTask, error) {
+			address := endpoint
+			if page > 1 {
+				address += "&page=" + strconv.Itoa(page)
+			}
+			answer, results, err := getPage[rawList[models.EvidenceTask, *models.EvidenceTask]](ctx, c, address)
+			return answer, results, err
+		})
+	if err != nil {
+		return tasks, fmt.Errorf("failed to get evidence tasks for control %s: %w", controlID, err)
 	}
-
-	return response.Results, nil
+	return tasks, nil
 }

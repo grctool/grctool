@@ -5,14 +5,14 @@ package cmd
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	"github.com/grctool/grctool/internal/adapters"
 	"github.com/grctool/grctool/internal/config"
-	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	tugboatProvider "github.com/grctool/grctool/internal/providers/tugboat"
+	"github.com/grctool/grctool/internal/services"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/tugboat"
 	"github.com/spf13/cobra"
@@ -39,10 +39,12 @@ func syncSubmittedFiles(ctx context.Context, cmd *cobra.Command, cfg *config.Con
 	provider := tugboatProvider.NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), cfg.Tugboat.OrgID, log)
 	name := provider.Name()
 
-	remote, err := listProviderTasks(ctx, provider)
+	remote, err := services.FetchAllEvidenceTasks(ctx, provider, "")
 	if err != nil {
 		fail("Submitted files: cannot list evidence tasks: %v", err)
-		return total
+		if !errors.Is(err, interfaces.ErrListIncomplete) {
+			return total
+		}
 	}
 	local, err := store.GetAllEvidenceTasks()
 	if err != nil {
@@ -63,7 +65,9 @@ func syncSubmittedFiles(ctx context.Context, cmd *cobra.Command, cfg *config.Con
 		attachments, _, err := provider.ListAttachments(ctx, id, interfaces.ListOptions{})
 		if err != nil {
 			fail("%s: cannot list submissions: %v", ref, err)
-			continue
+			if !errors.Is(err, interfaces.ErrListIncomplete) {
+				continue
+			}
 		}
 		if len(attachments) == 0 {
 			continue
@@ -85,19 +89,4 @@ func syncSubmittedFiles(ctx context.Context, cmd *cobra.Command, cfg *config.Con
 		total.Errors += stats.Errors
 	}
 	return total
-}
-
-func listProviderTasks(ctx context.Context, provider interfaces.DataProvider) ([]domain.EvidenceTask, error) {
-	const pageSize = 100
-	var all []domain.EvidenceTask
-	for page := 1; ; page++ {
-		tasks, _, err := provider.ListEvidenceTasks(ctx, interfaces.ListOptions{Page: page, PageSize: pageSize})
-		if err != nil {
-			return nil, fmt.Errorf("page %d: %w", page, err)
-		}
-		all = append(all, tasks...)
-		if len(tasks) < pageSize {
-			return all, nil
-		}
-	}
 }

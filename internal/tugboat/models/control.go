@@ -69,11 +69,11 @@ type ControlDetails struct {
 	OrgEvidenceMetrics       *ControlEvidenceMetrics `json:"org_evidence_metrics,omitempty"`
 	OpenIncidentCount        *int                    `json:"open_incident_count,omitempty"`
 	// Evidence relationship fields discovered in API response
-	OrgEvidenceCount          *int        `json:"org_evidence_count,omitempty"`
-	OrgEvidenceCollectedCount *int        `json:"org_evidence_collected_count,omitempty"`
-	OrgEvidenceLastCollected  *string     `json:"org_evidence_last_collected,omitempty"`
-	EvidenceTasks             interface{} `json:"evidence_tasks,omitempty"` // Embedded evidence tasks when available
-	OrgEvidence               interface{} `json:"org_evidence,omitempty"`   // Alternative field for evidence tasks
+	OrgEvidenceCount          *int            `json:"org_evidence_count,omitempty"`
+	OrgEvidenceCollectedCount *int            `json:"org_evidence_collected_count,omitempty"`
+	OrgEvidenceLastCollected  *string         `json:"org_evidence_last_collected,omitempty"`
+	EvidenceTasks             json.RawMessage `json:"evidence_tasks,omitempty"` // Embedded evidence tasks when available
+	OrgEvidence               json.RawMessage `json:"org_evidence,omitempty"`   // Alternative field for evidence tasks
 }
 
 // FrameworkCode represents a framework code associated with a control

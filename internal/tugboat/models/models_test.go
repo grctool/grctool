@@ -604,8 +604,7 @@ func TestEvidenceTask_JSONRoundTrip(t *testing.T) {
 	assert.Equal(t, "2025-01-15", *et.LastCollected)
 	assert.Equal(t, "high", et.Priority)
 	assert.Equal(t, "SOC2", et.Framework)
-	require.Len(t, et.Controls, 2)
-	assert.Equal(t, "CC6.1", et.Controls[0])
+	assert.Contains(t, string(et.Controls), `"CC6.1"`)
 	assert.Equal(t, "pending", et.Status)
 
 	// Marshal back
@@ -682,7 +681,7 @@ func TestEvidenceTask_NullableFields(t *testing.T) {
 
 	assert.Nil(t, et.LastCollected)
 	assert.Nil(t, et.NextDue)
-	assert.Nil(t, et.Controls)
+	assert.Equal(t, "null", string(et.Controls))
 	assert.Nil(t, et.Assignees)
 	assert.Nil(t, et.Tags)
 	assert.Nil(t, et.AecStatus)
@@ -736,8 +735,7 @@ func TestEvidenceTaskDetails_JSONRoundTrip(t *testing.T) {
 	assert.Equal(t, "Jane", etd.Assignees[0].Name)
 	require.NotNil(t, etd.SubtaskMetadata)
 	assert.Equal(t, 3, etd.SubtaskMetadata.TotalSubtasks)
-	require.Len(t, etd.ParentOrgControls, 1)
-	assert.Equal(t, 778805, etd.ParentOrgControls[0].ID)
+	assert.Contains(t, string(etd.ParentOrgControls), `"id": 778805`)
 	assert.Equal(t, "org_evidence", etd.EntityType)
 }
 

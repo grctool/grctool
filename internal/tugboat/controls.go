@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
@@ -49,6 +50,12 @@ type ControlListResponse struct {
 
 // GetControls retrieves controls from Tugboat Logic with options
 func (c *Client) GetControls(ctx context.Context, opts *ControlListOptions) ([]models.Control, error) {
+	_, controls, err := c.controlsPage(ctx, opts)
+	return controls, err
+}
+
+// controlsPage requests one page, and returns what the answer says about paging.
+func (c *Client) controlsPage(ctx context.Context, opts *ControlListOptions) (*listPage, []models.Control, error) {
 	endpoint := "/api/org_control/"
 
 	// Build query parameters - matching the exact working endpoint
@@ -103,49 +110,35 @@ func (c *Client) GetControls(ctx context.Context, opts *ControlListOptions) ([]m
 		}
 	}
 
-	var response ControlListResponse
-	if err := c.get(ctx, endpoint, &response); err != nil {
-		return nil, fmt.Errorf("failed to get controls: %w", err)
+	answer, results, err := getPage[rawList[models.Control, *models.Control]](ctx, c, endpoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get controls: %w", err)
 	}
 
 	// Log control response for debugging
 	c.logger.Debug("Parsed control response",
-		logger.Int("count", response.Count),
-		logger.Int("results_length", len(response.Results)))
+		logger.Int("results_length", len(results)))
 
-	return response.Results, nil
+	return answer, results, nil
 }
 
-// GetAllControls retrieves all controls by handling pagination automatically
+// GetAllControls retrieves all controls, however many pages they take.
 func (c *Client) GetAllControls(ctx context.Context, org string, framework string) ([]models.Control, error) {
-	var allControls []models.Control
-	page := 1
-	pageSize := 25 // Use consistent page size
+	return c.ListAllControls(ctx, ControlListOptions{
+		Org:       org,
+		Framework: framework,
+		PageSize:  25,
+	})
+}
 
-	for {
-		opts := &ControlListOptions{
-			Org:       org,
-			Framework: framework,
-			Page:      page,
-			PageSize:  pageSize,
-		}
-
-		controls, err := c.GetControls(ctx, opts)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get controls page %d: %w", page, err)
-		}
-
-		allControls = append(allControls, controls...)
-
-		// If we got fewer controls than requested, we've reached the end
-		if len(controls) < pageSize {
-			break
-		}
-
-		page++
-	}
-
-	return allControls, nil
+// ListAllControls reads every page of the list that the options describe. See
+// allPages for a list that contradicts itself.
+func (c *Client) ListAllControls(ctx context.Context, opts ControlListOptions) ([]models.Control, error) {
+	return allPages(ctx, "controls", opts.PageSize, func(p models.Control) string { return recordKey(strconv.Itoa(p.ID), p.Raw) },
+		func(ctx context.Context, page int) (*listPage, []models.Control, error) {
+			opts.Page = page
+			return c.controlsPage(ctx, &opts)
+		})
 }
 
 // GetControlDetails retrieves a specific control by ID with full details including embeds

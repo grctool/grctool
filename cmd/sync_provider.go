@@ -125,7 +125,7 @@ func init() {
 
 	syncProviderCmd.Flags().Bool("all", false, "Sync every registered sync provider")
 	syncProviderCmd.Flags().String("since", "", "Time (duration like 24h, or RFC3339) for providers that list by time; AccountableHQ and Google Drive compare every record")
-	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual). Where no last synced copy exists, only local_wins or remote_wins given here decides")
+	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual). Where no last synced copy exists, only local_wins or remote_wins given here decides; it applies to every conflict in this run")
 	syncProviderCmd.Flags().String("direction", "", "Sync one way only: inbound (import), outbound (publish), or bidirectional (default)")
 	syncProviderCmd.Flags().Bool("dry-run", false, "Report what would be synced without writing anything")
 	syncProviderCmd.Flags().StringSlice("retry-create", nil, "Allow one new create of these unlinked entities (reference or ID), after a lost answer or an unlink")
@@ -491,7 +491,7 @@ func configureDriveSync(gp *gdrive.GDriveSyncProvider, cfg *config.Config, pc co
 		}
 		for i := range policies {
 			policy := &policies[i]
-			if id := policy.ExternalIDs[name]; id != "" {
+			if id := domain.ExternalID(policy.ExternalIDs, name); id != "" {
 				local[id] = policy
 			}
 		}

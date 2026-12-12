@@ -4,6 +4,7 @@
 package adapters
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -921,37 +922,30 @@ func TestConvertEmbeddedControl_WithDates(t *testing.T) {
 func TestConvertEmbeddedEvidenceTasks_Nil(t *testing.T) {
 	t.Parallel()
 	adapter := NewTugboatToDomain()
-	result := adapter.convertEmbeddedEvidenceTasks(nil)
+	result, err := adapter.controlTasks(nil, json.RawMessage("null"))
+	require.NoError(t, err)
 	assert.Empty(t, result)
 }
 
 func TestConvertEmbeddedEvidenceTasks_ValidArray(t *testing.T) {
 	t.Parallel()
 	adapter := NewTugboatToDomain()
-	tasks := []interface{}{
-		map[string]interface{}{
-			"id":          float64(100),
-			"name":        "Firewall Config",
-			"description": "Show config",
-			"status":      "pending",
-		},
-	}
-	result := adapter.convertEmbeddedEvidenceTasks(tasks)
+	tasks := json.RawMessage(`[{"id":100,"name":"Firewall Config","description":"Show config","status":"pending"}]`)
+	result, err := adapter.controlTasks(tasks, nil)
+	require.NoError(t, err)
 	require.Len(t, result, 1)
 	assert.Equal(t, "100", result[0].ID)
 	assert.Equal(t, "Firewall Config", result[0].Name)
 }
 
-func TestConvertEmbeddedEvidenceTasks_SkipsZeroID(t *testing.T) {
+func TestConvertEmbeddedEvidenceTasks_WithoutID(t *testing.T) {
 	t.Parallel()
 	adapter := NewTugboatToDomain()
-	tasks := []interface{}{
-		map[string]interface{}{
-			"name": "No ID task",
-		},
+	for _, tasks := range []string{`[{"name":"No ID task"}]`, `[{"id":0}]`, `[{"id":" "}]`, `[null]`, `[{"id":1.5}]`, `{}`, `[{"id":1,"controls":[true]}]`} {
+		result, err := adapter.controlTasks(json.RawMessage(tasks), nil)
+		assert.Empty(t, result, tasks)
+		assert.Error(t, err, tasks)
 	}
-	result := adapter.convertEmbeddedEvidenceTasks(tasks)
-	assert.Empty(t, result, "tasks with zero ID should be skipped")
 }
 
 // --- convertEmbeddedEvidenceTask tests ---

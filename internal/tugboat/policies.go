@@ -46,6 +46,12 @@ type PolicyListResponse struct {
 
 // GetPolicies retrieves all policies from Tugboat Logic
 func (c *Client) GetPolicies(ctx context.Context, opts *PolicyListOptions) ([]models.Policy, error) {
+	_, policies, err := c.policiesPage(ctx, opts)
+	return policies, err
+}
+
+// policiesPage requests one page, and returns what the answer says about paging.
+func (c *Client) policiesPage(ctx context.Context, opts *PolicyListOptions) (*listPage, []models.Policy, error) {
 	endpoint := "/api/policy/"
 
 	// Build query parameters - matching the exact working endpoint
@@ -99,54 +105,40 @@ func (c *Client) GetPolicies(ctx context.Context, opts *PolicyListOptions) ([]mo
 		}
 	}
 
-	var response PolicyListResponse
-	if err := c.get(ctx, endpoint, &response); err != nil {
-		return nil, fmt.Errorf("failed to get policies: %w", err)
+	answer, results, err := getPage[rawList[models.Policy, *models.Policy]](ctx, c, endpoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get policies: %w", err)
 	}
 
 	// Log policy response for debugging
 	c.logger.Debug("Parsed policy response",
-		logger.Int("count", response.Count),
-		logger.Int("results_length", len(response.Results)))
-	if len(response.Results) > 0 {
+		logger.Int("results_length", len(results)))
+	if len(results) > 0 {
 		c.logger.Debug("First policy details",
-			logger.String("id", response.Results[0].ID.String()),
-			logger.String("name", response.Results[0].Name))
+			logger.String("id", results[0].ID.String()),
+			logger.String("name", results[0].Name))
 	}
 
-	return response.Results, nil
+	return answer, results, nil
 }
 
-// GetAllPolicies retrieves all policies by handling pagination automatically
+// GetAllPolicies retrieves all policies, however many pages they take.
 func (c *Client) GetAllPolicies(ctx context.Context, org string, framework string) ([]models.Policy, error) {
-	var allPolicies []models.Policy
-	page := 1
-	pageSize := 25 // Use consistent page size
+	return c.ListAllPolicies(ctx, PolicyListOptions{
+		Org:       org,
+		Framework: framework,
+		PageSize:  25,
+	})
+}
 
-	for {
-		opts := &PolicyListOptions{
-			Org:       org,
-			Framework: framework,
-			Page:      page,
-			PageSize:  pageSize,
-		}
-
-		policies, err := c.GetPolicies(ctx, opts)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get policies page %d: %w", page, err)
-		}
-
-		allPolicies = append(allPolicies, policies...)
-
-		// If we got fewer policies than requested, we've reached the end
-		if len(policies) < pageSize {
-			break
-		}
-
-		page++
-	}
-
-	return allPolicies, nil
+// ListAllPolicies reads every page of the list that the options describe. See
+// allPages for a list that contradicts itself.
+func (c *Client) ListAllPolicies(ctx context.Context, opts PolicyListOptions) ([]models.Policy, error) {
+	return allPages(ctx, "policies", opts.PageSize, func(p models.Policy) string { return recordKey(p.ID.String(), p.Raw) },
+		func(ctx context.Context, page int) (*listPage, []models.Policy, error) {
+			opts.Page = page
+			return c.policiesPage(ctx, &opts)
+		})
 }
 
 // GetPolicyDetails retrieves a specific policy by ID with full details including embeds

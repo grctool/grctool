@@ -17,6 +17,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -222,9 +223,9 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all policies from the provider using pagination
-	allPolicies, err := s.fetchAllPolicies(ctx, provider, opts.Framework)
-	if err != nil {
-		return stats, fmt.Errorf("failed to get policies from provider %s: %w", provider.Name(), err)
+	allPolicies, listErr := fetchAllPolicies(ctx, provider, opts.Framework)
+	if listErr != nil && !errors.Is(listErr, interfaces.ErrListIncomplete) {
+		return stats, fmt.Errorf("failed to get policies from provider %s: %w", provider.Name(), listErr)
 	}
 
 	stats.Total = len(allPolicies)
@@ -237,19 +238,23 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 	processedPolicies := refProcessor.ProcessPolicyReferences(allPolicies)
 
 	stored := map[string]bool{} // by local ID
-	unstored := newUnstored("policy", &stats.Errors)
-	err = s.withAllocator(func(a *registry.Allocator) error {
+	unstored, kept := newUnstored("policy", &stats.Errors), keptLinks("policy")
+	err := s.withAllocator(func(a *registry.Allocator) error {
 		for i := range processedPolicies {
 			policy := &processedPolicies[i]
-			externalID := providerID(&policy.ExternalIDs, provider.Name(), policy.ID)
+			externalID, idErr := providerID(&policy.ExternalIDs, provider.Name(), policy.ID)
+			if idErr != nil {
+				unstored.add(policy.Name, idErr)
+				continue
+			}
 			existing, localID, findErr := s.storage.ProviderPolicy(provider.Name(), externalID)
 			if findErr != nil {
 				unstored.add(externalID, findErr)
 				continue
 			}
 			policy.ID = localID
-			for j := range policy.Controls {
-				policy.Controls[j].ID = s.localControlID(provider, policy.Controls[j].ID)
+			if linkErr := s.localizePolicy(provider, policy); linkErr != nil {
+				kept.add(externalID, linkErr)
 			}
 
 			if policy.MasterPolicyID == "" {
@@ -293,7 +298,7 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 		return stats, fmt.Errorf("allocate policy references: %w", err)
 	}
 
-	return stats, unstored.err()
+	return stats, errors.Join(listErr, unstored.err(), kept.err())
 }
 
 // syncControlsFromProvider fetches all controls from a single DataProvider,
@@ -302,9 +307,9 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all controls from the provider using pagination
-	allControls, err := s.fetchAllControls(ctx, provider, opts.Framework)
-	if err != nil {
-		return stats, fmt.Errorf("failed to get controls from provider %s: %w", provider.Name(), err)
+	allControls, listErr := fetchAllControls(ctx, provider, opts.Framework)
+	if listErr != nil && !errors.Is(listErr, interfaces.ErrListIncomplete) {
+		return stats, fmt.Errorf("failed to get controls from provider %s: %w", provider.Name(), listErr)
 	}
 
 	stats.Total = len(allControls)
@@ -316,19 +321,23 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 	processedControls := refProcessor.ProcessControlReferences(allControls)
 
 	stored := map[string]bool{} // by local ID
-	unstored := newUnstored("control", &stats.Errors)
-	err = s.withAllocator(func(a *registry.Allocator) error {
+	unstored, kept := newUnstored("control", &stats.Errors), keptLinks("control")
+	err := s.withAllocator(func(a *registry.Allocator) error {
 		for i := range processedControls {
 			control := &processedControls[i]
-			externalID := providerID(&control.ExternalIDs, provider.Name(), control.ID)
+			externalID, idErr := providerID(&control.ExternalIDs, provider.Name(), control.ID)
+			if idErr != nil {
+				unstored.add(control.Name, idErr)
+				continue
+			}
 			existing, localID, findErr := s.storage.ProviderControl(provider.Name(), externalID)
 			if findErr != nil {
 				unstored.add(externalID, findErr)
 				continue
 			}
 			control.ID = localID
-			for j := range control.RelatedEvidenceTasks {
-				s.localTaskIDs(provider, &control.RelatedEvidenceTasks[j])
+			if linkErr := s.localizeControl(provider, control); linkErr != nil {
+				kept.add(externalID, linkErr)
 			}
 
 			if _, _, hasPrefix := refProcessor.ExtractReferenceID(allControls[i].Name); !hasPrefix {
@@ -372,7 +381,7 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 		return stats, fmt.Errorf("allocate control references: %w", err)
 	}
 
-	return stats, unstored.err()
+	return stats, errors.Join(listErr, unstored.err(), kept.err())
 }
 
 // syncEvidenceTasksFromProvider fetches all evidence tasks from a single DataProvider,
@@ -382,9 +391,9 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all evidence tasks from the provider using pagination
-	allTasks, err := s.fetchAllEvidenceTasks(ctx, provider, opts.Framework)
-	if err != nil {
-		return stats, fmt.Errorf("failed to get evidence tasks from provider %s: %w", provider.Name(), err)
+	allTasks, listErr := FetchAllEvidenceTasks(ctx, provider, opts.Framework)
+	if listErr != nil && !errors.Is(listErr, interfaces.ErrListIncomplete) {
+		return stats, fmt.Errorf("failed to get evidence tasks from provider %s: %w", provider.Name(), listErr)
 	}
 
 	stats.Total = len(allTasks)
@@ -404,20 +413,27 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 	// Register all tasks in the ledger and update their information. The
 	// allocator holds the lock and every held reference for the whole step.
 	stored := map[string]bool{} // by local ID
-	unstored := newUnstored("evidence task", &stats.Errors)
-	err = s.withAllocator(func(a *registry.Allocator) error {
+	unstored, kept := newUnstored("evidence task", &stats.Errors), keptLinks("evidence task")
+	err := s.withAllocator(func(a *registry.Allocator) error {
 		s.evidenceTaskRegistry = a.Tasks
 		s.evidenceTaskFormatter.SetRegistry(a.Tasks)
 
 		for i := range domainTasks {
 			task := &domainTasks[i]
-			externalID := providerID(&task.ExternalIDs, provider.Name(), task.ID)
-			existing, _, findErr := s.storage.ProviderEvidenceTask(provider.Name(), externalID)
+			externalID, idErr := providerID(&task.ExternalIDs, provider.Name(), task.ID)
+			if idErr != nil {
+				unstored.add(task.Name, idErr)
+				continue
+			}
+			existing, localID, findErr := s.storage.ProviderEvidenceTask(provider.Name(), externalID)
 			if findErr != nil {
 				unstored.add(externalID, findErr)
 				continue
 			}
-			s.localTaskIDs(provider, task)
+			task.ID = localID
+			if linkErr := s.localizeTask(provider, task); linkErr != nil {
+				kept.add(externalID, linkErr)
+			}
 			if existing != nil && existing.ReferenceID != "" {
 				task.ReferenceID = existing.ReferenceID // a stored task keeps its reference
 			}
@@ -452,7 +468,7 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 		return stats, fmt.Errorf("allocate evidence task references: %w", err)
 	}
 
-	return stats, unstored.err()
+	return stats, errors.Join(listErr, unstored.err(), kept.err())
 }
 
 // noteSeen records which linked records the provider listed. A sync of one
@@ -511,85 +527,63 @@ func (s *SyncService) withAllocator(fn func(a *registry.Allocator) error) error 
 	return fnErr
 }
 
-// fetchAllPolicies retrieves all policies from a DataProvider, handling pagination.
-func (s *SyncService) fetchAllPolicies(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.Policy, error) {
-	var allPolicies []domain.Policy
-	page := 1
-	pageSize := 100
-
-	for {
-		policies, _, err := provider.ListPolicies(ctx, interfaces.ListOptions{
-			Page:      page,
-			PageSize:  pageSize,
-			Framework: framework,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list policies page %d: %w", page, err)
-		}
-
-		allPolicies = append(allPolicies, policies...)
-
-		if len(policies) < pageSize {
-			break
-		}
-		page++
+// fetchAll reads a whole list from a provider: with all, if the provider can
+// follow its own page information, and else page by page, until a page is not
+// full. Records that came before a list turned out to be incomplete are
+// returned with that error, which is interfaces.ErrListIncomplete.
+func fetchAll[T any](ctx context.Context, opts interfaces.ListOptions, id func(T) string,
+	all func(context.Context, interfaces.ListOptions) ([]T, error),
+	list func(context.Context, interfaces.ListOptions) ([]T, int, error)) ([]T, error) {
+	opts.PageSize = 100
+	if all != nil {
+		return all(ctx, opts)
 	}
-
-	return allPolicies, nil
+	var fetched []T
+	seen := map[string]bool{}
+	for opts.Page = 1; ; opts.Page++ {
+		items, _, err := list(ctx, opts)
+		if err != nil {
+			return nil, fmt.Errorf("page %d: %w", opts.Page, err)
+		}
+		before := len(fetched)
+		for _, item := range items {
+			if key := id(item); key == "" || !seen[key] {
+				seen[key] = true
+				fetched = append(fetched, item)
+			}
+		}
+		if len(items) < opts.PageSize {
+			return fetched, nil
+		}
+		if len(fetched) == before {
+			return fetched, fmt.Errorf("%w: page %d brought no new records", interfaces.ErrListIncomplete, opts.Page)
+		}
+	}
 }
 
-// fetchAllControls retrieves all controls from a DataProvider, handling pagination.
-func (s *SyncService) fetchAllControls(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.Control, error) {
-	var allControls []domain.Control
-	page := 1
-	pageSize := 100
-
-	for {
-		controls, _, err := provider.ListControls(ctx, interfaces.ListOptions{
-			Page:      page,
-			PageSize:  pageSize,
-			Framework: framework,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list controls page %d: %w", page, err)
-		}
-
-		allControls = append(allControls, controls...)
-
-		if len(controls) < pageSize {
-			break
-		}
-		page++
+func fetchAllPolicies(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.Policy, error) {
+	var all func(context.Context, interfaces.ListOptions) ([]domain.Policy, error)
+	if full, ok := provider.(interfaces.FullLister); ok {
+		all = full.ListAllPolicies
 	}
-
-	return allControls, nil
+	return fetchAll(ctx, interfaces.ListOptions{Framework: framework}, func(p domain.Policy) string { return p.ID }, all, provider.ListPolicies)
 }
 
-// fetchAllEvidenceTasks retrieves all evidence tasks from a DataProvider, handling pagination.
-func (s *SyncService) fetchAllEvidenceTasks(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.EvidenceTask, error) {
-	var allTasks []domain.EvidenceTask
-	page := 1
-	pageSize := 100
-
-	for {
-		tasks, _, err := provider.ListEvidenceTasks(ctx, interfaces.ListOptions{
-			Page:      page,
-			PageSize:  pageSize,
-			Framework: framework,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to list evidence tasks page %d: %w", page, err)
-		}
-
-		allTasks = append(allTasks, tasks...)
-
-		if len(tasks) < pageSize {
-			break
-		}
-		page++
+func fetchAllControls(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.Control, error) {
+	var all func(context.Context, interfaces.ListOptions) ([]domain.Control, error)
+	if full, ok := provider.(interfaces.FullLister); ok {
+		all = full.ListAllControls
 	}
+	return fetchAll(ctx, interfaces.ListOptions{Framework: framework}, func(c domain.Control) string { return c.ID }, all, provider.ListControls)
+}
 
-	return allTasks, nil
+// FetchAllEvidenceTasks reads the provider's whole task list. See fetchAll.
+func FetchAllEvidenceTasks(ctx context.Context, provider interfaces.DataProvider, framework string) ([]domain.EvidenceTask, error) {
+	var all func(context.Context, interfaces.ListOptions) ([]domain.EvidenceTask, error)
+	if full, ok := provider.(interfaces.FullLister); ok {
+		all = full.ListAllEvidenceTasks
+	}
+	return fetchAll(ctx, interfaces.ListOptions{Framework: framework}, func(t domain.EvidenceTask) string { return t.ID }, all, provider.ListEvidenceTasks)
 }
 
 // Domain storage integration methods
@@ -936,6 +930,9 @@ func remoteSkipReason(err error) string {
 	if err == nil {
 		return "remote provider unreachable"
 	}
+	if errors.Is(err, interfaces.ErrListIncomplete) {
+		return err.Error()
+	}
 	msg := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(msg, "connection refused"),
@@ -946,6 +943,17 @@ func remoteSkipReason(err error) string {
 	default:
 		return "remote comparison could not run"
 	}
+}
+
+// linkedCount counts the records that the provider knows.
+func linkedCount[T any](records []T, provider string) int {
+	count := 0
+	for i := range records {
+		if storage.ProviderID(&records[i], provider) != "" {
+			count++
+		}
+	}
+	return count
 }
 
 // validatePolicyData validates policy data consistency
@@ -983,6 +991,10 @@ func (s *SyncService) validatePolicyData(ctx context.Context, opts SyncOptions) 
 
 	remoteCount := len(remotePolicies)
 	check["remote_count"] = remoteCount
+
+	// Records of another provider, and local ones, are not expected there.
+	localCount = linkedCount(localPolicies, "tugboat")
+	check["linked_count"] = localCount
 
 	if localCount != remoteCount {
 		check["status"] = "warning"
@@ -1033,6 +1045,10 @@ func (s *SyncService) validateControlData(ctx context.Context, opts SyncOptions)
 	remoteCount := len(remoteControls)
 	check["remote_count"] = remoteCount
 
+	// Records of another provider, and local ones, are not expected there.
+	localCount = linkedCount(localControls, "tugboat")
+	check["linked_count"] = localCount
+
 	if localCount != remoteCount {
 		check["status"] = "warning"
 		check["message"] = fmt.Sprintf("Control count mismatch: local=%d, remote=%d", localCount, remoteCount)
@@ -1081,6 +1097,10 @@ func (s *SyncService) validateEvidenceTaskData(ctx context.Context, opts SyncOpt
 
 	remoteCount := len(remoteTasks)
 	check["remote_count"] = remoteCount
+
+	// Records of another provider, and local ones, are not expected there.
+	localCount = linkedCount(localTasks, "tugboat")
+	check["linked_count"] = localCount
 
 	if localCount != remoteCount {
 		check["status"] = "warning"

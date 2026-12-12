@@ -19,22 +19,22 @@ import "encoding/json"
 
 // EvidenceTask represents an evidence collection task from Tugboat Logic API
 type EvidenceTask struct {
-	ID                 int         `json:"id"`
-	Name               string      `json:"name"`
-	Description        string      `json:"description"`
-	CollectionInterval string      `json:"collection_interval"` // year, quarter, month, etc.
-	Completed          bool        `json:"completed"`
-	LastCollected      *string     `json:"last_collected,omitempty"` // Can be null or ISO date string
-	NextDue            *string     `json:"next_due,omitempty"`       // Can be null or ISO date string
-	Priority           string      `json:"priority"`
-	Framework          string      `json:"framework"`
-	Controls           []string    `json:"controls"`  // List of control IDs
-	Assignees          interface{} `json:"assignees"` // Can be []string (IDs) or []EvidenceAssignee (with embeds)
-	Tags               interface{} `json:"tags"`      // Can be []string (names) or []EvidenceTag (with embeds)
-	Status             string      `json:"status"`    // pending, in_progress, completed, etc.
-	CreatedAt          string      `json:"created_at"`
-	UpdatedAt          string      `json:"updated_at"`
-	AecStatus          interface{} `json:"aec_status,omitempty"` // Can be null, string, or AecStatus object (with embeds)
+	ID                 int             `json:"id"`
+	Name               string          `json:"name"`
+	Description        string          `json:"description"`
+	CollectionInterval string          `json:"collection_interval"` // year, quarter, month, etc.
+	Completed          bool            `json:"completed"`
+	LastCollected      *string         `json:"last_collected,omitempty"` // Can be null or ISO date string
+	NextDue            *string         `json:"next_due,omitempty"`       // Can be null or ISO date string
+	Priority           string          `json:"priority"`
+	Framework          string          `json:"framework"`
+	Controls           json.RawMessage `json:"controls"`  // IDs, objects or both; read by the adapter
+	Assignees          interface{}     `json:"assignees"` // Can be []string (IDs) or []EvidenceAssignee (with embeds)
+	Tags               interface{}     `json:"tags"`      // Can be []string (names) or []EvidenceTag (with embeds)
+	Status             string          `json:"status"`    // pending, in_progress, completed, etc.
+	CreatedAt          string          `json:"created_at"`
+	UpdatedAt          string          `json:"updated_at"`
+	AecStatus          interface{}     `json:"aec_status,omitempty"` // Can be null, string, or AecStatus object (with embeds)
 
 	// Raw is the list item as the server sent it.
 	Raw json.RawMessage `json:"-"`
@@ -54,12 +54,11 @@ type EvidenceTaskDetails struct {
 	SubtaskMetadata       *SubtaskMetadata       `json:"subtask_metadata,omitempty"`
 	LastRemindedAt        *FlexibleTime          `json:"last_reminded_at,omitempty"`
 	SupportedInternalAec  []InternalAec          `json:"supported_internal_aec,omitempty"`
-	Controls              interface{}            `json:"controls,omitempty"`            // Can be null, array of objects
 	AuditProjects         interface{}            `json:"audit_projects,omitempty"`      // Can be null, array of objects
 	Usage                 interface{}            `json:"usage,omitempty"`               // Can be null or object
 	FrameworkCodes        interface{}            `json:"framework_codes,omitempty"`     // Can be null, array of objects
 	Associations          interface{}            `json:"associations,omitempty"`        // Can be null, array, or object
-	ParentOrgControls     []Control              `json:"parent_org_controls,omitempty"` // Related controls from embeds=org_controls
+	ParentOrgControls     json.RawMessage        `json:"parent_org_controls,omitempty"` // Related controls from embeds=org_controls
 	// API metadata fields
 	EntityRole  interface{} `json:"__entity_role__"`
 	EntityType  string      `json:"__entity_type__"`

@@ -19,14 +19,14 @@ import "encoding/json"
 
 // Policy represents a security policy from Tugboat Logic API
 type Policy struct {
-	ID          IntOrString  `json:"id"`
-	Name        string       `json:"name"`
-	Description string       `json:"description"`
-	Framework   string       `json:"framework"` // SOC2, ISO27001, etc.
-	Controls    []Control    `json:"controls"`
-	Status      string       `json:"status"`
-	CreatedAt   FlexibleTime `json:"created_at"`
-	UpdatedAt   FlexibleTime `json:"updated_at"`
+	ID          IntOrString     `json:"id"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Framework   string          `json:"framework"` // SOC2, ISO27001, etc.
+	Controls    json.RawMessage `json:"controls"`  // IDs, objects or both; read by the adapter
+	Status      string          `json:"status"`
+	CreatedAt   FlexibleTime    `json:"created_at"`
+	UpdatedAt   FlexibleTime    `json:"updated_at"`
 
 	// Raw is the list item as the server sent it.
 	Raw json.RawMessage `json:"-"`

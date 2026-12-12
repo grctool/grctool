@@ -18,8 +18,6 @@ package adapters
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -202,20 +200,7 @@ func (t *TugboatToDomain) ConvertControl(apiControl interface{}) domain.Control 
 			control.LastReferencedAt = &c.Usage.LastReferenced.Time
 		}
 
-		// Handle embedded evidence tasks (try both possible fields)
-		var relatedEvidenceTasks []domain.EvidenceTask
-
-		// Try evidence_tasks field first
-		if c.EvidenceTasks != nil {
-			relatedEvidenceTasks = t.convertEmbeddedEvidenceTasks(c.EvidenceTasks)
-		}
-
-		// Try org_evidence field as fallback
-		if len(relatedEvidenceTasks) == 0 && c.OrgEvidence != nil {
-			relatedEvidenceTasks = t.convertEmbeddedEvidenceTasks(c.OrgEvidence)
-		}
-
-		control.RelatedEvidenceTasks = relatedEvidenceTasks
+		control.RelatedEvidenceTasks, control.Unread = t.controlTasks(c.EvidenceTasks, c.OrgEvidence)
 
 		return control
 	default:
@@ -260,16 +245,7 @@ func (t *TugboatToDomain) ConvertEvidenceTask(apiTask interface{}) domain.Eviden
 		// Derive priority from collection_interval (API doesn't return priority directly)
 		priority := task.Priority // Use if provided
 		if priority == "" {
-			switch task.CollectionInterval {
-			case "year":
-				priority = "low"
-			case "quarter":
-				priority = "medium"
-			case "month", "week":
-				priority = "high"
-			default:
-				priority = "medium"
-			}
+			priority = (&domain.EvidenceTask{CollectionInterval: task.CollectionInterval}).AssignPriority()
 		}
 
 		// Compute next_due from last_collected + collection_interval if not provided
@@ -328,68 +304,15 @@ func (t *TugboatToDomain) ConvertEvidenceTask(apiTask interface{}) domain.Eviden
 			baseTask.Guidance = task.MasterContent.Guidance
 		}
 
-		// Convert ParentOrgControls to []string and []Control
-		var controlIDs []string
-		var relatedControls []domain.Control
-
-		// Use ParentOrgControls from embeds=org_controls (preferred)
-		if len(task.ParentOrgControls) > 0 {
-			for _, tugboatControl := range task.ParentOrgControls {
-				// Convert tugboat Control to domain Control
-				domainControl := t.ConvertControl(tugboatControl)
-				relatedControls = append(relatedControls, domainControl)
-				controlIDs = append(controlIDs, domainControl.ID)
-			}
-		} else if task.Controls != nil {
-			// Fallback to legacy Controls interface{} field for backward compatibility
-			if controlList, ok := task.Controls.([]interface{}); ok {
-				for _, ctrl := range controlList {
-					// Handle control ID strings
-					if ctrlStr, ok := ctrl.(string); ok {
-						controlIDs = append(controlIDs, ctrlStr)
-					}
-					// Handle embedded control objects
-					if ctrlMap, ok := ctrl.(map[string]interface{}); ok {
-						// Convert embedded control object to domain.Control
-						control := t.convertEmbeddedControl(ctrlMap)
-						if control.ID != "" {
-							relatedControls = append(relatedControls, control)
-							// Also add the ID to controlIDs for backward compatibility
-							controlIDs = append(controlIDs, control.ID)
-						}
-					}
-				}
-			}
+		// The links are kept in two forms, which always name the same controls.
+		baseTask.RelatedControls, baseTask.Unread = t.taskControls(task.ParentOrgControls, task.Controls)
+		baseTask.Controls = nil
+		for _, control := range baseTask.RelatedControls {
+			baseTask.Controls = append(baseTask.Controls, control.ID)
 		}
-
-		// Derive framework from related controls if not already set
-		if baseTask.Framework == "" && len(relatedControls) > 0 {
-			frameworks := make(map[string]int)
-			for _, ctrl := range relatedControls {
-				// Check framework field on control
-				if ctrl.Framework != "" {
-					frameworks[ctrl.Framework]++
-				}
-				// Also check framework_codes for more accurate framework detection
-				for _, fc := range ctrl.FrameworkCodes {
-					if fc.Framework != "" {
-						frameworks[fc.Framework]++
-					}
-				}
-			}
-			// Use the most common framework; of several, always the same one.
-			maxCount := 0
-			for _, fw := range slices.Sorted(maps.Keys(frameworks)) {
-				if count := frameworks[fw]; count > maxCount {
-					baseTask.Framework = fw // ← DERIVED from related controls (e.g., "SOC2")
-					maxCount = count
-				}
-			}
+		if baseTask.Framework == "" {
+			baseTask.AssignFramework()
 		}
-
-		// Add detailed fields
-		baseTask.Controls = controlIDs
-		baseTask.RelatedControls = relatedControls
 		baseTask.Assignees = t.convertEvidenceAssignees(task.Assignees)
 		baseTask.Tags = t.convertEvidenceTags(task.Tags)
 		baseTask.AuditProjects = t.convertAuditProjectsInterface(task.AuditProjects)
@@ -1101,29 +1024,6 @@ func (t *TugboatToDomain) convertEmbeddedControl(ctrlMap map[string]interface{})
 	}
 
 	return control
-}
-
-// convertEmbeddedEvidenceTasks converts embedded evidence task objects from interface{} to []domain.EvidenceTask
-func (t *TugboatToDomain) convertEmbeddedEvidenceTasks(evidenceData interface{}) []domain.EvidenceTask {
-	if evidenceData == nil {
-		return []domain.EvidenceTask{}
-	}
-
-	// Handle interface{} type - could be array or null
-	if evidenceArray, ok := evidenceData.([]interface{}); ok {
-		tasks := make([]domain.EvidenceTask, 0, len(evidenceArray))
-		for _, item := range evidenceArray {
-			if taskMap, ok := item.(map[string]interface{}); ok {
-				task := t.convertEmbeddedEvidenceTask(taskMap)
-				if task.ID != "" {
-					tasks = append(tasks, task)
-				}
-			}
-		}
-		return tasks
-	}
-
-	return []domain.EvidenceTask{}
 }
 
 // convertEmbeddedEvidenceTask converts an embedded evidence task object from interface{} to domain.EvidenceTask

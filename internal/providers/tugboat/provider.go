@@ -25,10 +25,12 @@ import (
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	tugboatclient "github.com/grctool/grctool/internal/tugboat"
+	tugboatmodels "github.com/grctool/grctool/internal/tugboat/models"
 )
 
 // Compile-time assertion that TugboatDataProvider implements interfaces.DataProvider.
 var _ interfaces.DataProvider = (*TugboatDataProvider)(nil)
+var _ interfaces.FullLister = (*TugboatDataProvider)(nil)
 
 // TugboatDataProvider implements interfaces.DataProvider by wrapping
 // the existing tugboat.Client and adapters.TugboatToDomain.
@@ -136,36 +138,53 @@ func (p *TugboatDataProvider) setTaskContentHash(task *domain.EvidenceTask) {
 	task.SyncMetadata.LastSyncTime["tugboat"] = time.Now()
 }
 
+func converted[S, T any](results []S, convert func(S) T) []T {
+	all := make([]T, 0, len(results))
+	for _, r := range results {
+		all = append(all, convert(r))
+	}
+	return all
+}
+
 // ListPolicies wraps client.GetPolicies with ListOptions to PolicyListOptions translation.
 func (p *TugboatDataProvider) ListPolicies(ctx context.Context, opts interfaces.ListOptions) ([]domain.Policy, int, error) {
-	clientOpts := &tugboatclient.PolicyListOptions{
+	p.logger.Debug("ListPolicies called",
+		logger.Int("page", opts.Page),
+		logger.Int("page_size", opts.PageSize),
+		logger.String("framework", opts.Framework))
+
+	results, err := p.client.GetPolicies(ctx, p.policyOptions(opts))
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list policies: %w", err)
+	}
+
+	policies := converted(results, p.convertedPolicy)
+
+	// The underlying client does not expose the total count from pagination
+	// metadata, so we return len(results) as the count for this page.
+	return policies, len(policies), nil
+}
+
+func (p *TugboatDataProvider) policyOptions(opts interfaces.ListOptions) *tugboatclient.PolicyListOptions {
+	return &tugboatclient.PolicyListOptions{
 		Org:       p.orgID,
 		Page:      opts.Page,
 		PageSize:  opts.PageSize,
 		Framework: opts.Framework,
 		Status:    opts.Status,
 	}
+}
 
-	p.logger.Debug("ListPolicies called",
-		logger.Int("page", opts.Page),
-		logger.Int("page_size", opts.PageSize),
-		logger.String("framework", opts.Framework))
+func (p *TugboatDataProvider) convertedPolicy(item tugboatmodels.Policy) domain.Policy {
+	policy := p.listedPolicy(item)
+	p.setPolicyContentHash(&policy)
+	return policy
+}
 
-	results, err := p.client.GetPolicies(ctx, clientOpts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list policies: %w", err)
-	}
-
-	policies := make([]domain.Policy, 0, len(results))
-	for _, r := range results {
-		pol := p.listedPolicy(r)
-		p.setPolicyContentHash(&pol)
-		policies = append(policies, pol)
-	}
-
-	// The underlying client does not expose the total count from pagination
-	// metadata, so we return len(results) as the count for this page.
-	return policies, len(policies), nil
+// ListAllPolicies reads the whole list, over as many pages as the answers announce.
+func (p *TugboatDataProvider) ListAllPolicies(ctx context.Context, opts interfaces.ListOptions) ([]domain.Policy, error) {
+	results, err := p.client.ListAllPolicies(ctx, *p.policyOptions(opts))
+	return converted(results, p.convertedPolicy), err
 }
 
 // GetPolicy retrieves a single policy by its provider-native ID.
@@ -184,32 +203,41 @@ func (p *TugboatDataProvider) GetPolicy(ctx context.Context, id string) (*domain
 
 // ListControls wraps client.GetControls with ListOptions to ControlListOptions translation.
 func (p *TugboatDataProvider) ListControls(ctx context.Context, opts interfaces.ListOptions) ([]domain.Control, int, error) {
-	clientOpts := &tugboatclient.ControlListOptions{
+	p.logger.Debug("ListControls called",
+		logger.Int("page", opts.Page),
+		logger.Int("page_size", opts.PageSize),
+		logger.String("framework", opts.Framework))
+
+	results, err := p.client.GetControls(ctx, p.controlOptions(opts))
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list controls: %w", err)
+	}
+
+	controls := converted(results, p.convertedControl)
+
+	return controls, len(controls), nil
+}
+
+func (p *TugboatDataProvider) controlOptions(opts interfaces.ListOptions) *tugboatclient.ControlListOptions {
+	return &tugboatclient.ControlListOptions{
 		Org:       p.orgID,
 		Page:      opts.Page,
 		PageSize:  opts.PageSize,
 		Framework: opts.Framework,
 		Status:    opts.Status,
 	}
+}
 
-	p.logger.Debug("ListControls called",
-		logger.Int("page", opts.Page),
-		logger.Int("page_size", opts.PageSize),
-		logger.String("framework", opts.Framework))
+func (p *TugboatDataProvider) convertedControl(item tugboatmodels.Control) domain.Control {
+	control := p.listedControl(item)
+	p.setControlContentHash(&control)
+	return control
+}
 
-	results, err := p.client.GetControls(ctx, clientOpts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list controls: %w", err)
-	}
-
-	controls := make([]domain.Control, 0, len(results))
-	for _, r := range results {
-		ctrl := p.listedControl(r)
-		p.setControlContentHash(&ctrl)
-		controls = append(controls, ctrl)
-	}
-
-	return controls, len(controls), nil
+// ListAllControls reads the whole list, over as many pages as the answers announce.
+func (p *TugboatDataProvider) ListAllControls(ctx context.Context, opts interfaces.ListOptions) ([]domain.Control, error) {
+	results, err := p.client.ListAllControls(ctx, *p.controlOptions(opts))
+	return converted(results, p.convertedControl), err
 }
 
 // GetControl retrieves a single control by its provider-native ID.
@@ -228,31 +256,40 @@ func (p *TugboatDataProvider) GetControl(ctx context.Context, id string) (*domai
 
 // ListEvidenceTasks wraps client.GetEvidenceTasks with ListOptions translation.
 func (p *TugboatDataProvider) ListEvidenceTasks(ctx context.Context, opts interfaces.ListOptions) ([]domain.EvidenceTask, int, error) {
-	clientOpts := &tugboatclient.EvidenceTaskListOptions{
+	p.logger.Debug("ListEvidenceTasks called",
+		logger.Int("page", opts.Page),
+		logger.Int("page_size", opts.PageSize))
+
+	results, err := p.client.GetEvidenceTasks(ctx, p.evidenceTaskOptions(opts))
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to list evidence tasks: %w", err)
+	}
+
+	tasks := converted(results, p.convertedEvidenceTask)
+
+	return tasks, len(tasks), nil
+}
+
+func (p *TugboatDataProvider) evidenceTaskOptions(opts interfaces.ListOptions) *tugboatclient.EvidenceTaskListOptions {
+	return &tugboatclient.EvidenceTaskListOptions{
 		Org:      p.orgID,
 		Page:     opts.Page,
 		PageSize: opts.PageSize,
 		// The links to controls come with the list only when asked for.
 		Embeds: []string{"org_controls"},
 	}
+}
 
-	p.logger.Debug("ListEvidenceTasks called",
-		logger.Int("page", opts.Page),
-		logger.Int("page_size", opts.PageSize))
+func (p *TugboatDataProvider) convertedEvidenceTask(item tugboatmodels.EvidenceTask) domain.EvidenceTask {
+	task := p.listedTask(item)
+	p.setTaskContentHash(&task)
+	return task
+}
 
-	results, err := p.client.GetEvidenceTasks(ctx, clientOpts)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list evidence tasks: %w", err)
-	}
-
-	tasks := make([]domain.EvidenceTask, 0, len(results))
-	for _, r := range results {
-		task := p.listedTask(r)
-		p.setTaskContentHash(&task)
-		tasks = append(tasks, task)
-	}
-
-	return tasks, len(tasks), nil
+// ListAllEvidenceTasks reads the whole list, over as many pages as the answers announce.
+func (p *TugboatDataProvider) ListAllEvidenceTasks(ctx context.Context, opts interfaces.ListOptions) ([]domain.EvidenceTask, error) {
+	results, err := p.client.ListAllEvidenceTasks(ctx, *p.evidenceTaskOptions(opts))
+	return converted(results, p.convertedEvidenceTask), err
 }
 
 // GetEvidenceTask retrieves a single evidence task by its provider-native ID.

@@ -260,14 +260,12 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 
 	// Check for HTTP errors. A redirect left here answered a write.
 	if resp.StatusCode >= 300 {
+		text := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))
 		var apiResp APIResponse
-		if err := json.Unmarshal(body, &apiResp); err != nil {
-			return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.Error != nil {
+			text = fmt.Sprintf("API error %s: %s", apiResp.Error.Code, apiResp.Error.Message)
 		}
-		if apiResp.Error != nil {
-			return fmt.Errorf("API error %s: %s", apiResp.Error.Code, apiResp.Error.Message)
-		}
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return &statusError{code: resp.StatusCode, text: text}
 	}
 
 	// Parse successful response

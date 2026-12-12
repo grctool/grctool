@@ -37,6 +37,19 @@ type ListOptions struct {
 	CollectedThrough string `json:"collected_through,omitempty"`
 }
 
+// ErrListIncomplete means that the answers to a list request contradict each
+// other, so that more records may exist than were returned with it.
+var ErrListIncomplete = errors.New("the list is not complete")
+
+// FullLister is a DataProvider that can read whole lists, following what the
+// answers say about their pages. A list that ends as ErrListIncomplete is
+// returned with that error. The page of the options is ignored.
+type FullLister interface {
+	ListAllPolicies(ctx context.Context, opts ListOptions) ([]domain.Policy, error)
+	ListAllControls(ctx context.Context, opts ListOptions) ([]domain.Control, error)
+	ListAllEvidenceTasks(ctx context.Context, opts ListOptions) ([]domain.EvidenceTask, error)
+}
+
 // ChangeEntry represents a single change detected by a SyncProvider.
 type ChangeEntry struct {
 	EntityType string    `json:"entity_type"` // "policy", "control", "evidence_task"
@@ -244,7 +257,8 @@ type EvidenceSubmitter interface {
 	// SubmitEvidence uploads evidence for a task.
 	SubmitEvidence(ctx context.Context, taskID string, file io.Reader, meta SubmissionMetadata) error
 
-	// ListAttachments returns evidence attachments for a task.
+	// ListAttachments returns evidence attachments for a task. With
+	// ErrListIncomplete it returns those that did arrive.
 	ListAttachments(ctx context.Context, taskID string, opts ListOptions) ([]Attachment, int, error)
 
 	// DownloadAttachment returns a reader for an attachment's content.

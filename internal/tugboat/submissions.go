@@ -37,6 +37,13 @@ import (
 
 // GetEvidenceAttachments retrieves evidence attachments (submissions) from Tugboat Logic with options
 func (c *Client) GetEvidenceAttachments(ctx context.Context, opts *models.EvidenceAttachmentListOptions) ([]models.EvidenceAttachment, error) {
+	_, attachments, err := c.attachmentsPage(ctx, opts)
+	return attachments, err
+}
+
+// attachmentsPage requests one page, and returns what the answer says about
+// paging.
+func (c *Client) attachmentsPage(ctx context.Context, opts *models.EvidenceAttachmentListOptions) (*listPage, []models.EvidenceAttachment, error) {
 	endpoint := "/api/org_evidence_attachment/"
 
 	// Build query parameters
@@ -103,57 +110,35 @@ func (c *Client) GetEvidenceAttachments(ctx context.Context, opts *models.Eviden
 		}
 	}
 
-	var response models.EvidenceAttachmentListResponse
-	if err := c.get(ctx, endpoint, &response); err != nil {
-		return nil, fmt.Errorf("failed to get evidence attachments: %w", err)
+	answer, results, err := getPage[[]models.EvidenceAttachment](ctx, c, endpoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get evidence attachments: %w", err)
 	}
-
-	// Log response for debugging
-	c.logger.Debug("Parsed evidence attachments response",
-		logger.Int("count", response.Count),
-		logger.Int("results_length", len(response.Results)))
-
-	return response.Results, nil
+	c.logger.Debug("Parsed evidence attachments response", logger.Int("results_length", len(results)))
+	return answer, results, nil
 }
 
-// GetAllEvidenceAttachments retrieves all evidence attachments for a task by handling pagination automatically
+// GetAllEvidenceAttachments retrieves all evidence attachments for a task,
+// however many pages they take. See allPages for a list that contradicts itself.
 func (c *Client) GetAllEvidenceAttachments(ctx context.Context, taskID int, observationPeriod string) ([]models.EvidenceAttachment, error) {
-	var allAttachments []models.EvidenceAttachment
-	page := 1
-	pageSize := 100 // Use larger page size for efficiency (max is 200)
-
-	for {
-		opts := &models.EvidenceAttachmentListOptions{
-			OrgEvidence:       taskID,
-			ObservationPeriod: observationPeriod,
-			Ordering:          "-collected,-created", // Newest first
-			Page:              page,
-			PageSize:          pageSize,
-			// Include all relevant embeds
-			Embeds: []string{
-				"attachment",
-				"org_members",
-				"collected_in_window",
-				"org_evidence_subtask",
-			},
-		}
-
-		attachments, err := c.GetEvidenceAttachments(ctx, opts)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get evidence attachments page %d: %w", page, err)
-		}
-
-		allAttachments = append(allAttachments, attachments...)
-
-		// If we got fewer attachments than requested, we've reached the end
-		if len(attachments) < pageSize {
-			break
-		}
-
-		page++
-	}
-
-	return allAttachments, nil
+	const pageSize = 100 // the maximum is 200
+	return allPages(ctx, "evidence attachments", pageSize, func(a models.EvidenceAttachment) string { return strconv.Itoa(a.ID) },
+		func(ctx context.Context, page int) (*listPage, []models.EvidenceAttachment, error) {
+			return c.attachmentsPage(ctx, &models.EvidenceAttachmentListOptions{
+				OrgEvidence:       taskID,
+				ObservationPeriod: observationPeriod,
+				Ordering:          "-collected,-created", // Newest first
+				Page:              page,
+				PageSize:          pageSize,
+				// Include all relevant embeds
+				Embeds: []string{
+					"attachment",
+					"org_members",
+					"collected_in_window",
+					"org_evidence_subtask",
+				},
+			})
+		})
 }
 
 // GetEvidenceAttachmentsByTask retrieves all evidence attachments for a specific evidence task

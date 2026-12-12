@@ -22,19 +22,24 @@ import (
 // stored record if there is one. The time of the sync alone is no change: a
 // record that is otherwise as stored keeps the time it has, and so its file.
 // Hand-made link changes are applied first: they are in the stored one too.
+// What grctool works out itself comes last, from the record as it then is.
 func layOver[T any](store *storage.Storage, existing, fetched *T, answered map[string]bool, provider string) error {
+	domain.DropDerived(fetched)
+	if existing != nil {
+		merged, err := mergeFetched(existing, fetched, answered)
+		if err != nil {
+			return err
+		}
+		domain.ForgetDerived(merged, fetched)
+		*fetched = *merged
+	}
+	merged := fetched
+	if err := store.ApplyLinkEdits(merged); err != nil {
+		return err
+	}
+	domain.Derive(merged, answered)
 	if existing == nil {
 		return nil
-	}
-	merged, err := mergeFetched(existing, fetched, answered)
-	if err != nil {
-		return err
-	}
-	rederive(existing, merged, answered)
-	*fetched = *merged
-	merged = fetched
-	if err = store.ApplyLinkEdits(merged); err != nil {
-		return err
 	}
 	stored, now := syncTimes(existing), syncTimes(merged)
 	before, known := stored[provider]
@@ -71,39 +76,153 @@ func syncTimes(record any) map[string]time.Time {
 
 // providerID is the ID the provider gave a fetched record. The record names it,
 // so that the next sync finds the stored one by it.
-func providerID(external *map[string]string, provider, id string) string {
-	if given := strings.TrimSpace((*external)[provider]); given != "" {
-		return given
+func providerID(external *map[string]string, provider, id string) (string, error) {
+	if given := domain.ExternalID(*external, provider); given != "" {
+		id = given
+	}
+	if id = strings.TrimSpace(id); id == "" || id == "0" {
+		return id, errors.New("the answer has no ID for it")
 	}
 	if *external == nil {
 		*external = map[string]string{}
 	}
 	(*external)[provider] = id
-	return id
+	return id, nil
 }
 
-// localControlID is the local ID of the provider's control, which is the one it
-// gets later when it is not stored yet.
-func (s *SyncService) localControlID(provider interfaces.DataProvider, externalID string) string {
-	if strings.TrimSpace(externalID) == "" {
-		return externalID
+// The links of a fetched record name the provider's records. Each gets its
+// local ID, which is the one it gets later when it is not stored yet, and a
+// copy for which only the ID was sent becomes a copy of the stored record.
+//
+// The links are stored all together or not at all. When the answer cannot be
+// read, or when a file that may hold a linked record cannot be, the record is
+// stored with the links it has, and the sync is not complete.
+
+func (s *SyncService) localizePolicy(provider interfaces.DataProvider, policy *domain.Policy) error {
+	err := errors.Join(policy.Unread, s.editsReadable(policy))
+	if err == nil {
+		err = s.localizeControls(provider, policy.Controls)
 	}
-	_, id, _ := s.storage.ProviderControl(provider.Name(), externalID) // a file that cannot be read stops only the save of the control itself
-	return id
+	if err != nil {
+		policy.Controls = nil
+		policy.Answered = without(policy.Answered, "controls")
+	}
+	return err
 }
 
-// localTaskIDs gives a fetched task, and the controls it is linked to, their
-// local IDs.
-func (s *SyncService) localTaskIDs(provider interfaces.DataProvider, task *domain.EvidenceTask) {
-	if strings.TrimSpace(task.ID) != "" {
-		_, task.ID, _ = s.storage.ProviderEvidenceTask(provider.Name(), task.ID) // as above
+func (s *SyncService) localizeControl(provider interfaces.DataProvider, control *domain.Control) error {
+	err := control.Unread
+	for i := range control.RelatedEvidenceTasks {
+		if err == nil {
+			err = s.localizeListedTask(provider, &control.RelatedEvidenceTasks[i])
+		}
 	}
-	for i := range task.Controls {
-		task.Controls[i] = s.localControlID(provider, task.Controls[i])
+	if err != nil {
+		control.RelatedEvidenceTasks = nil
+		control.Answered = without(control.Answered, "related_evidence_tasks")
 	}
-	for i := range task.RelatedControls {
-		task.RelatedControls[i].ID = s.localControlID(provider, task.RelatedControls[i].ID)
+	return err
+}
+
+func (s *SyncService) localizeTask(provider interfaces.DataProvider, task *domain.EvidenceTask) error {
+	err := errors.Join(task.Unread, s.editsReadable(task))
+	if err == nil {
+		err = s.localizeTaskControls(provider, task)
 	}
+	if err != nil {
+		task.Controls, task.RelatedControls = nil, nil
+		task.Answered = without(task.Answered, "controls", "related_controls")
+	}
+	return err
+}
+
+func (s *SyncService) localizeTaskControls(provider interfaces.DataProvider, task *domain.EvidenceTask) error {
+	for i, id := range task.Controls {
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		_, local, err := s.storage.ProviderControl(provider.Name(), id)
+		if err != nil {
+			return fmt.Errorf("control %s: %w", id, err)
+		}
+		task.Controls[i] = local
+	}
+	return s.localizeControls(provider, task.RelatedControls)
+}
+
+func (s *SyncService) localizeControls(provider interfaces.DataProvider, controls []domain.Control) error {
+	for i := range controls {
+		id := controls[i].ID
+		if strings.TrimSpace(id) == "" {
+			continue
+		}
+		stored, local, err := s.storage.ProviderControl(provider.Name(), id)
+		if err != nil {
+			return fmt.Errorf("control %s: %w", id, err)
+		}
+		if strings.TrimSpace(controls[i].Name) == "" {
+			controls[i].ReferenceID = "" // it was not sent, and is not to be made up
+			if stored != nil {
+				controls[i] = storage.EmbeddedControl(*stored)
+			}
+		}
+		controls[i].ID = local
+	}
+	return nil
+}
+
+// localizeListedTask gives a task that a control lists its local ID, and its
+// links theirs.
+func (s *SyncService) localizeListedTask(provider interfaces.DataProvider, task *domain.EvidenceTask) error {
+	if strings.TrimSpace(task.ID) == "" {
+		return nil
+	}
+	stored, local, err := s.storage.ProviderEvidenceTask(provider.Name(), task.ID)
+	if err != nil {
+		return fmt.Errorf("evidence task %s: %w", task.ID, err)
+	}
+	if stored != nil && strings.TrimSpace(task.Name) == "" {
+		task.Name, task.ReferenceID, task.Description = stored.Name, stored.ReferenceID, stored.Description
+	}
+	task.ID = local
+	return s.localizeTaskControls(provider, task)
+}
+
+// editsReadable returns an error if a control that was linked or unlinked by
+// hand is in a file that cannot be read: what the edit does to the links that
+// were sent is then not known.
+func (s *SyncService) editsReadable(record any) error {
+	edits, err := s.storage.LoadLinkEdits()
+	if err != nil {
+		return nil // the save that follows fails with this error
+	}
+	var edit *storage.LinkEdit
+	switch r := record.(type) {
+	case *domain.Policy:
+		edit = edits.Policies[r.ID]
+	case *domain.EvidenceTask:
+		edit = edits.Tasks[r.ID]
+	}
+	if edit == nil {
+		return nil
+	}
+	for _, id := range slices.Concat(edit.Added, edit.Removed) {
+		if _, err := s.storage.FindControl(id); err != nil {
+			return fmt.Errorf("control %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+func without(answered map[string]bool, names ...string) map[string]bool {
+	if answered == nil {
+		return nil
+	}
+	answered = maps.Clone(answered)
+	for _, name := range names {
+		delete(answered, name)
+	}
+	return answered
 }
 
 // storedReference is the reference of a stored record, if there is one.
@@ -125,17 +244,22 @@ func storedReference(existing any) string {
 	return ""
 }
 
-// unstored collects the records of one kind that were not stored, and why.
-// Records with the same reason are reported together.
+// unstored collects the records of one kind that were not stored, or not all of
+// them, and why. Records with the same reason are reported together.
 type unstored struct {
-	kind    string
+	what    string
 	count   *int
 	reasons []string
 	ids     map[string][]string
 }
 
 func newUnstored(kind string, count *int) *unstored {
-	return &unstored{kind: kind, count: count, ids: map[string][]string{}}
+	return &unstored{what: kind + " record(s) not stored", count: count, ids: map[string][]string{}}
+}
+
+// keptLinks collects the records that were stored with the links they had.
+func keptLinks(kind string) *unstored {
+	return &unstored{what: kind + " record(s) stored without the links that were sent", count: new(int), ids: map[string][]string{}}
 }
 
 func (u *unstored) add(id string, err error) {
@@ -155,7 +279,7 @@ func (u *unstored) err() error {
 		if len(ids) > 10 {
 			named += ", ..."
 		}
-		errs = append(errs, fmt.Errorf("%d %s record(s) not stored (%s): %s", len(ids), u.kind, named, reason))
+		errs = append(errs, fmt.Errorf("%d %s (%s): %s", len(ids), u.what, named, reason))
 	}
 	return errors.Join(errs...)
 }
@@ -222,29 +346,6 @@ func mergeSaid(stored, incoming json.RawMessage, object string, answered map[str
 		return stored
 	}
 	return mergeObjects(stored, body)
-}
-
-// rederive lets a value that grctool itself worked out follow the fields it
-// comes from. A stored value that is not the one those fields give was set by
-// somebody, and stays.
-func rederive(existing, merged any, answered map[string]bool) {
-	switch was := existing.(type) {
-	case *domain.Policy:
-		now, _ := merged.(*domain.Policy)
-		if answered["summary"] && !answered["description"] && was.Summary != "" && was.Description == was.Summary {
-			now.Description = now.Summary
-		}
-	case *domain.EvidenceTask:
-		now, _ := merged.(*domain.EvidenceTask)
-		derived := *was
-		if answered["completed"] && !answered["status"] && was.Status == derived.AssignStatus() {
-			now.AssignStatus()
-		}
-		due := domain.NextDue(was.LastCollected, was.CollectionInterval)
-		if !answered["next_due"] && due != nil && was.NextDue != nil && due.Equal(*was.NextDue) {
-			now.NextDue = domain.NextDue(now.LastCollected, now.CollectionInterval)
-		}
-	}
 }
 
 func jsonFields(record any) (map[string]json.RawMessage, error) {

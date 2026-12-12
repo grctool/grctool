@@ -357,7 +357,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			cmd.PrintErrf("  ⚠️  Failed to query: %v\n", err)
 			stats.Errors++
-			continue
+			if !errors.Is(err, interfaces.ErrListIncomplete) {
+				continue
+			}
 		}
 		attachments = filterAttachmentsByDateRange(attachments, window, startDate, endDate)
 		if placeIn != "" {
@@ -367,7 +369,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				cmd.PrintErrf("  ⚠️  Failed to query: %v\n", err)
 				stats.Errors++
-				continue
+				if !errors.Is(err, interfaces.ErrListIncomplete) {
+					continue
+				}
 			}
 			for _, attachment := range all {
 				listed := slices.ContainsFunc(attachments, func(a interfaces.Attachment) bool { return a.ID == attachment.ID })
@@ -482,10 +486,7 @@ func taskSelectionError(category, search string) error {
 
 func allTasksLackProviderID(tasks []domain.EvidenceTask) bool {
 	for _, task := range tasks {
-		if len(task.ExternalIDs) > 0 {
-			return false
-		}
-		if _, err := strconv.Atoi(task.ID); err == nil {
+		if hasExternalID(task.ExternalIDs) || providerEvidenceTaskID(task, "tugboat") != "" {
 			return false
 		}
 	}
@@ -493,15 +494,7 @@ func allTasksLackProviderID(tasks []domain.EvidenceTask) bool {
 }
 
 func providerEvidenceTaskID(task domain.EvidenceTask, providerName string) string {
-	if externalID := task.ExternalIDs[providerName]; externalID != "" {
-		return externalID
-	}
-	if providerName == "tugboat" {
-		if _, err := strconv.Atoi(task.ID); err == nil {
-			return task.ID
-		}
-	}
-	return ""
+	return storage.ProviderTaskID(task, providerName)
 }
 
 func validateEvidenceWindow(window string) error {

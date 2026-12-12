@@ -44,7 +44,7 @@ var (
 		"recommended_evidence_count": {"recommended_evidence_count"},
 		"open_incident_count":        {"open_incident_count"}, "master_content": {"master_content"},
 		"associations": {"associations"}, "org_evidence_metrics": {"org_evidence_metrics"},
-		"evidence_tasks": {"related_evidence_tasks"},
+		"evidence_tasks": {"related_evidence_tasks"}, "org_evidence": {"related_evidence_tasks"},
 	}
 	taskFields = map[string][]string{
 		"name": {"name"}, "description": {"description"},
@@ -159,9 +159,10 @@ func (p *TugboatDataProvider) listedPolicy(item tugboatmodels.Policy) domain.Pol
 	if _, sent := fields["description"]; sent {
 		policy.Description = full.Description // also when it is empty
 	}
-	for _, control := range full.Controls {
-		policy.Controls = append(policy.Controls, p.adapter.ConvertControl(control))
+	if saysEmpty(fields["details"]) {
+		policy.Content = "" // the current version stands in for it when it is stored
 	}
+	policy.Controls, policy.Unread = p.adapter.ConvertControls("controls", full.Controls)
 	// The master policy takes part in allocating references, which a list
 	// answer has never done.
 	policy.MasterPolicyID = ""

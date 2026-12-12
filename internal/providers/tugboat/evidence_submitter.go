@@ -102,7 +102,7 @@ func (p *TugboatDataProvider) ListAttachments(ctx context.Context, taskID string
 
 	apiAtts, err := p.client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskIDInt, opts.CollectedFrom, opts.CollectedThrough)
 	if err != nil {
-		return nil, 0, fmt.Errorf("list attachments for task %s: %w", taskID, err)
+		err = fmt.Errorf("list attachments for task %s: %w", taskID, err) // what did arrive is returned too
 	}
 
 	atts := make([]interfaces.Attachment, 0, len(apiAtts))
@@ -131,7 +131,7 @@ func (p *TugboatDataProvider) ListAttachments(ctx context.Context, taskID string
 		atts = append(atts, att)
 	}
 
-	return atts, len(atts), nil
+	return atts, len(atts), err
 }
 
 // DownloadAttachment gets a signed URL for an attachment and returns a reader.
