@@ -36,7 +36,9 @@ func BenchmarkGitHubAuth_Validate(b *testing.B) {
 				"login": "testuser",
 				"id":    12345,
 			}
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -67,7 +69,9 @@ func BenchmarkTugboatAuth_GetToken(b *testing.B) {
 					"total": 0,
 				},
 			}
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -187,7 +191,9 @@ func BenchmarkAuth_ConcurrentValidation(b *testing.B) {
 			"login": "testuser",
 			"id":    12345,
 		}
-		json.NewEncoder(w).Encode(response)
+		if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+			b.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer githubServer.Close()
 
@@ -199,7 +205,9 @@ func BenchmarkAuth_ConcurrentValidation(b *testing.B) {
 				"total": 0,
 			},
 		}
-		json.NewEncoder(w).Encode(response)
+		if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+			b.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer tugboatServer.Close()
 
@@ -326,7 +334,9 @@ func BenchmarkAuth_ClearAuth(b *testing.B) {
 		UserLogin:     "testuser",
 		Scopes:        []string{"repo", "user"},
 	}
-	githubProvider.saveToCache(githubCache)
+	if err := githubProvider.saveToCache(githubCache); err != nil {
+		b.Fatal(err)
+	}
 
 	tugboatCache := &TugboatTokenCache{
 		BearerToken:   "test_bearer_token",
@@ -334,7 +344,9 @@ func BenchmarkAuth_ClearAuth(b *testing.B) {
 		LastValidated: time.Now(),
 		BaseURL:       "https://api-my.tugboatlogic.com",
 	}
-	tugboatProvider.saveToCache(tugboatCache)
+	if err := tugboatProvider.saveToCache(tugboatCache); err != nil {
+		b.Fatal(err)
+	}
 
 	b.ResetTimer()
 	b.ReportAllocs()
@@ -353,8 +365,12 @@ func BenchmarkAuth_ClearAuth(b *testing.B) {
 		}
 
 		// Restore cache for next iteration
-		githubProvider.saveToCache(githubCache)
-		tugboatProvider.saveToCache(tugboatCache)
+		if err := githubProvider.saveToCache(githubCache); err != nil {
+			b.Fatal(err)
+		}
+		if err := tugboatProvider.saveToCache(tugboatCache); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

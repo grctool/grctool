@@ -465,7 +465,9 @@ func TestTugboatAuthProvider_ValidateToken_HTTPServer(t *testing.T) {
 		assert.Equal(t, "Bearer my-bearer-token", r.Header.Get("Authorization"))
 		assert.Contains(t, r.URL.Path, "/api/org_policies/")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{"data": []interface{}{}})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{"data": []interface{}{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -536,7 +538,9 @@ func TestTugboatAuthProvider_ValidateToken_URLWithApi(t *testing.T) {
 		// When baseURL already ends with /api, it should not duplicate
 		assert.Contains(t, r.URL.Path, "/api/org_policies/")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -607,7 +611,9 @@ func TestTugboatAuthProvider_Authenticate_FullFlow_WithHTTPTest(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -630,11 +636,13 @@ func TestValidateCredentials_OrgIDExtraction_Float(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
 				{"org_id": 13888.0},
 			},
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -648,11 +656,13 @@ func TestValidateCredentials_OrgIDExtraction_String(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
 				{"org_id": "org-abc"},
 			},
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -666,9 +676,11 @@ func TestValidateCredentials_NoResults(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []interface{}{},
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -684,7 +696,9 @@ func TestValidateCredentials_URLNormalization(t *testing.T) {
 		// URL should include /api/policy/
 		assert.Contains(t, r.URL.Path, "/api/policy/")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -729,7 +743,9 @@ func TestValidateCredentials_CookiesOnly(t *testing.T) {
 		assert.Empty(t, r.Header.Get("Authorization"))
 		assert.NotEmpty(t, r.Header.Get("Cookie"))
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -746,7 +762,9 @@ func TestValidateCredentials_InvalidJSON(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("not json"))
+		if _, responseErr := w.Write([]byte("not json")); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -760,7 +778,9 @@ func TestValidateCredentials_URLWithTrailingSlash(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{"results": []interface{}{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1009,7 +1029,9 @@ func TestTugboatAuthProvider_ValidateAuth_WithServer(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
