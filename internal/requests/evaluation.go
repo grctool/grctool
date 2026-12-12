@@ -4,7 +4,6 @@
 package requests
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/models"
-	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
 )
 
@@ -47,33 +45,22 @@ func applyEvaluation(rec *Collection, result *models.EvaluationResult) {
 	rec.Evaluation = result
 }
 
-// windowContents lists the file formats of a window's evidence, submitted files
-// included, and the newest modification time among them.
+// windowContents lists the file formats of a window's evidence, submitted and
+// archived files included, and the newest modification time among them.
 func windowContents(dataDir, taskRef, window string) ([]string, time.Time) {
 	var newest time.Time
-	dir, err := EvidenceWindowDir(dataDir, taskRef, window)
+	files, err := WindowFiles(dataDir, taskRef, window)
 	if err != nil {
 		return nil, newest
 	}
 	seen := map[string]bool{}
-	for _, sub := range []string{dir, filepath.Join(dir, naming.SubfolderSubmitted)} {
-		entries, err := os.ReadDir(sub)
-		if err != nil {
+	for _, file := range files {
+		if file.Plan {
 			continue
 		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "collection_plan") {
-				continue
-			}
-			format := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), "."))
-			if format == "" {
-				format = "unknown"
-			}
-			seen[format] = true
-			if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
-				newest = info.ModTime().UTC()
-			}
+		seen[FileFormat(file.Name)] = true
+		if file.ModTime.After(newest) {
+			newest = file.ModTime.UTC()
 		}
 	}
 	formats := make([]string, 0, len(seen))
@@ -82,4 +69,12 @@ func windowContents(dataDir, taskRef, window string) ([]string, time.Time) {
 	}
 	sort.Strings(formats)
 	return formats, newest
+}
+
+// FileFormat is a file's format as shown for a window, such as "md".
+func FileFormat(name string) string {
+	if format := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")); format != "" {
+		return format
+	}
+	return "unknown"
 }

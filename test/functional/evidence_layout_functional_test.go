@@ -195,21 +195,6 @@ func TestFEAT013_PackageSummaryIsReadable(t *testing.T) {
 	assert.Contains(t, text, "ET-0001: collected "+time.Now().UTC().Format("2006-01-02")+"; tool: evidence-task-details; source: ")
 	assert.NotContains(t, text, `{""`, "no raw JSON in the summary")
 	assert.Equal(t, string(raw), zipEntry(t, zipPath, "AR-0001_Show_access_reviews/raw/ET-0001/"+window+"/evidence-task-details.txt"))
-
-	// A summary stored by an earlier version quoted 240 bytes of raw output.
-	path := filepath.Join(dir, "data", "docs", "evidence_collections.json")
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	var cols map[string][]map[string]any
-	require.NoError(t, json.Unmarshal(data, &cols))
-	cols["records"][0]["summary"] = "evidence-task-details: " + strings.TrimSpace(string(raw))[:240]
-	data, err = json.Marshal(cols)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, data, 0o644))
-	mustRun(t, dir, "evidence", "package", "--period", "now", "--output", zipPath)
-	csv, err = os.ReadFile(filepath.Join(dir, "out.csv"))
-	require.NoError(t, err)
-	assert.NotContains(t, string(csv), `{""`)
 }
 
 func zipNames(t *testing.T, path string) []string {

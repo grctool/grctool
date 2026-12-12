@@ -25,6 +25,7 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/utils"
 )
 
@@ -70,6 +71,9 @@ func NewLocalDataStore(baseDir string, paths config.StoragePaths) (*LocalDataSto
 	if err != nil {
 		return nil, fmt.Errorf("failed to create file storage: %w", err)
 	}
+
+	// Which task an evidence folder belongs to is checked against these.
+	naming.RegisterTaskRecords(baseDir, filepath.Join(baseDir, evidenceTasksPath))
 
 	return &LocalDataStore{
 		baseDir:           baseDir,

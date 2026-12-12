@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -39,7 +39,9 @@ This command:
    undone by hand
 
 Nothing is overwritten. A window that exists in both directories is left
-untouched and named, and the command exits nonzero.
+untouched and named. Migration never moves through a symbolic link, and a
+folder whose task cannot be told from its name is left alone. In each of these
+cases the command names what it left and exits nonzero.
 
 Examples:
   # Preview changes without making them
@@ -60,8 +62,9 @@ func init() {
 	evidenceMigrateCmd.Flags().BoolVar(&migrateForce, "force", false, "Continue migration even if some tasks cannot be resolved")
 }
 
-// Old format regex: ET-XXXX_TaskName
-var oldFormatRegex = regexp.MustCompile(`^(ET-\d{4})_(.+)$`)
+// oldFormatRegex matches ET-XXXX_TaskName. naming.TaskFolder decides whether a
+// folder of that shape really is in the old format.
+var oldFormatRegex = naming.LegacyDirRegex
 
 type migrationRecord struct {
 	OldPath string
@@ -103,22 +106,23 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 	cmd.Println("Scanning for directories using old naming format...")
 	cmd.Println()
 
+	var refused []string // folders migrate reports and leaves alone
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		dirName := entry.Name()
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-
-		dirName := entry.Name()
-
-		// Check if directory uses old format
-		matches := oldFormatRegex.FindStringSubmatch(dirName)
-		if len(matches) < 3 {
-			// Not old format - skip
+		taskRef, form := naming.TaskFolder(evidenceDir, dirName)
+		if form == naming.UnclearFolder {
+			cmd.Printf("⚠️  Cannot tell which task %s belongs to; left untouched\n", dirName)
+			refused = append(refused, dirName)
+			continue
+		}
+		if form != naming.LegacyFolder {
 			continue
 		}
 
 		oldFormatCount++
-		taskRef := matches[1]
 
 		cmd.Printf("Found: %s (Task: %s)\n", dirName, taskRef)
 
@@ -157,7 +161,7 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if oldFormatCount == 0 {
+	if oldFormatCount == 0 && len(refused) == 0 {
 		cmd.Println("\nNo directories found using old naming format. Migration not needed.")
 		return nil
 	}
@@ -181,7 +185,7 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 			moves = append(moves, r)
 		}
 	}
-	return migrateDirectories(cmd, cfg.Storage.DataDir, moves, migrateDryRun)
+	return migrateDirectories(cmd, cfg.Storage.DataDir, moves, refused, migrateDryRun)
 }
 
 // migrationMove is one rename in the migration log. Paths are relative to the
@@ -231,7 +235,27 @@ func (l *migrationLog) move(evidenceDir, from, to string) error {
 	return err
 }
 
-func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationRecord, dryRun bool) error {
+// linkOnPath returns the first symbolic link among the folders from the
+// evidence directory down to rel, rel included.
+func linkOnPath(evidenceDir, rel string) (string, error) {
+	path := ""
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(filepath.Join(evidenceDir, path))
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
+func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationRecord, refused []string, dryRun bool) error {
 	evidenceDir := filepath.Join(dataDir, "evidence")
 	run := func() error {
 		now := time.Now().UTC()
@@ -253,6 +277,21 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 		}
 		var conflicts []string
 		moved, failed := 0, 0
+		// A move through a link could put evidence outside the evidence tree.
+		linked := func(rels ...string) (bool, error) {
+			for _, rel := range rels {
+				link, err := linkOnPath(evidenceDir, rel)
+				if err != nil {
+					return false, err
+				}
+				if link != "" {
+					cmd.Printf("⚠️  %s is a symbolic link; refusing to move through it\n", link)
+					refused = append(refused, link)
+					return true, nil
+				}
+			}
+			return false, nil
+		}
 		move := func(from, to string) {
 			taken[to] = true
 			if dryRun {
@@ -271,11 +310,30 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 		cmd.Println()
 		for _, record := range records {
 			oldName, newName := filepath.Base(record.OldPath), filepath.Base(record.NewPath)
+			if isLink, err := linked(oldName, newName); err != nil {
+				return err
+			} else if isLink {
+				continue
+			}
+			// The folders inside move with it; a linked one is refused too.
+			inside, err := os.ReadDir(record.OldPath)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", oldName, err)
+			}
 			present, err := exists(newName)
 			if err != nil {
 				return err
 			}
 			if !present {
+				var rels []string
+				for _, entry := range inside {
+					rels = append(rels, filepath.Join(oldName, entry.Name()))
+				}
+				if isLink, err := linked(rels...); err != nil {
+					return err
+				} else if isLink {
+					continue
+				}
 				move(oldName, newName)
 				// The entries now there, so a later directory of the same task
 				// is compared with them.
@@ -292,6 +350,11 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 			}
 			for _, entry := range entries {
 				from, to := filepath.Join(oldName, entry.Name()), filepath.Join(newName, entry.Name())
+				if isLink, err := linked(from, to); err != nil {
+					return err
+				} else if isLink {
+					continue
+				}
 				present, err := exists(to)
 				if err != nil {
 					return err
@@ -327,9 +390,9 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 		if len(log.Moves) > 0 {
 			cmd.Printf("  Log: %s\n", log.path)
 		}
-		if len(conflicts) > 0 || failed > 0 {
-			return fmt.Errorf("migration incomplete: %d left in both places (%s), %d failed",
-				len(conflicts), strings.Join(conflicts, ", "), failed)
+		if len(conflicts) > 0 || failed > 0 || len(refused) > 0 {
+			return fmt.Errorf("migration incomplete: %d left in both places (%s), %d refused (%s), %d failed",
+				len(conflicts), strings.Join(conflicts, ", "), len(refused), strings.Join(refused, ", "), failed)
 		}
 		if moved > 0 {
 			cmd.Println("\n✨ Migration complete! Evidence directories have been updated to the new naming format.")

@@ -95,9 +95,11 @@ func (s *evidenceScannerImpl) ScanAll(ctx context.Context) (map[string]*models.E
 			continue
 		}
 
-		// Extract task reference from directory name (e.g., "ET-0001_TaskName" -> "ET-0001")
-		taskRef := naming.ExtractTaskRef(entry.Name())
-		if taskRef == "" {
+		taskRef, form := naming.TaskFolder(s.evidenceDir, entry.Name())
+		if taskRef == "" || form == naming.UnclearFolder {
+			continue
+		}
+		if _, done := taskStates[taskRef]; done {
 			continue
 		}
 		s.logger.Debug("Found task directory",
@@ -188,11 +190,7 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 			if _, done := windows[windowName]; done {
 				continue
 			}
-			windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, windowName)
-			if err != nil {
-				return nil, err
-			}
-			windowState, err := s.scanWindowDirectory(ctx, taskRef, windowName, windowDir)
+			windowState, err := s.ScanWindow(ctx, taskRef, windowName)
 			if err != nil {
 				s.logger.Warn("Failed to scan window",
 					logger.Field{Key: "task_ref", Value: taskRef},
@@ -241,22 +239,12 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 	return taskState, nil
 }
 
-// ScanWindow scans a specific window within a task.
-// Evidence generation names the task directory {name}_{ref}_{id}, which may
-// differ from a bare reference directory. The window is taken from whichever
-// matching directory actually contains it.
+// ScanWindow builds the state of one window from every folder of the task.
 func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, window string) (*models.WindowState, error) {
 	s.logger.Debug("Scanning window",
 		logger.Field{Key: "task_ref", Value: taskRef},
 		logger.Field{Key: "window", Value: window})
 
-	windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, window)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find task directory: %w", err)
-	}
-	if info, err := os.Stat(windowDir); err == nil && info.IsDir() {
-		return s.scanWindowDirectory(ctx, taskRef, window, windowDir)
-	}
 	dirs, err := naming.EvidenceTaskDirs(s.evidenceDir, taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find task directory: %w", err)
@@ -264,216 +252,75 @@ func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, wi
 	if len(dirs) == 0 {
 		return nil, fmt.Errorf("task directory not found for %s", taskRef)
 	}
-	return nil, fmt.Errorf("window directory not found: %s", window)
-}
-
-// scanWindowDirectory scans a single window directory and builds WindowState
-// Supports both root directory (new hybrid approach) and legacy subfolder structures
-func (s *evidenceScannerImpl) scanWindowDirectory(ctx context.Context, taskRef string, window string, windowDir string) (*models.WindowState, error) {
-	// Check if this uses the hybrid subfolder structure (.submitted/ and archive/)
-	subfolders := []string{naming.SubfolderSubmitted, naming.SubfolderArchive}
-	hasHybridStructure := false
-	for _, subfolder := range subfolders {
-		subfolderPath := filepath.Join(windowDir, subfolder)
-		if _, err := os.Stat(subfolderPath); err == nil {
-			hasHybridStructure = true
-			break
+	var windowDirs []string
+	for _, dir := range dirs {
+		if info, err := os.Stat(filepath.Join(dir, window)); err == nil && info.IsDir() {
+			windowDirs = append(windowDirs, filepath.Join(dir, window))
 		}
 	}
-
-	if hasHybridStructure {
-		// Hybrid structure: scan root + .submitted/ + archive/
-		return s.scanHybridStructure(ctx, taskRef, window, windowDir)
+	files, err := naming.TaskWindowFiles(s.evidenceDir, taskRef, window)
+	if err != nil {
+		return nil, err
+	}
+	if len(windowDirs) == 0 {
+		return nil, fmt.Errorf("window directory not found: %s", window)
 	}
 
-	// Flat structure: scan window directory directly (root only)
-	return s.scanFlatStructure(ctx, taskRef, window, windowDir)
+	state := &models.WindowState{Window: window}
+	for _, file := range files {
+		modTime := file.ModTime
+		state.Files = append(state.Files, models.FileState{
+			Filename:   filepath.Base(file.Path),
+			SizeBytes:  file.Size,
+			ModifiedAt: modTime,
+		})
+		state.TotalBytes += file.Size
+		updateTimestamps(&state.OldestFile, &state.NewestFile, &modTime, &modTime)
+	}
+	state.FileCount = len(state.Files)
+	for _, dir := range windowDirs {
+		s.readWindowMetadata(dir, state)
+	}
+	return state, nil
 }
 
-// scanHybridStructure scans the new hybrid structure (root + .submitted/ + archive/)
-func (s *evidenceScannerImpl) scanHybridStructure(ctx context.Context, taskRef string, window string, windowDir string) (*models.WindowState, error) {
-	windowState := &models.WindowState{
-		Window: window,
-	}
-
-	var allFiles []models.FileState
-	var totalBytes int64
-	var oldestFile, newestFile *time.Time
-
-	// Scan root directory (working files)
-	files, bytes, oldest, newest := s.scanFilesInDir(ctx, windowDir)
-	allFiles = append(allFiles, files...)
-	totalBytes += bytes
-	updateTimestamps(&oldestFile, &newestFile, oldest, newest)
-
-	// Check for validation metadata in root/.validation/
-	if validationMeta := s.readValidationMetadata(windowDir); validationMeta != nil {
-		windowState.SubmissionStatus = "validated"
-	}
-
-	// Check for generation metadata in root/.generation/
-	if genMeta, err := s.readGenerationMetadata(windowDir); err == nil && genMeta != nil {
-		windowState.HasGenerationMeta = true
-		windowState.GenerationMethod = genMeta.GenerationMethod
-		windowState.GeneratedAt = &genMeta.GeneratedAt
-		windowState.GeneratedBy = genMeta.GeneratedBy
-		windowState.ToolsUsed = genMeta.ToolsUsed
-	}
-
-	// Scan .submitted/ subfolder (locally submitted, awaiting sync)
+// readWindowMetadata adds what one window directory records about generation,
+// validation and submission.
+func (s *evidenceScannerImpl) readWindowMetadata(windowDir string, state *models.WindowState) {
 	submittedDir := filepath.Join(windowDir, naming.SubfolderSubmitted)
-	if stat, err := os.Stat(submittedDir); err == nil && stat.IsDir() {
-		files, bytes, oldest, newest := s.scanFilesInDir(ctx, submittedDir)
-		allFiles = append(allFiles, files...)
-		totalBytes += bytes
-		updateTimestamps(&oldestFile, &newestFile, oldest, newest)
-
-		// Check for submission metadata in .submitted/.submission/
-		if subMeta, err := s.readSubmissionMetadata(submittedDir); err == nil && subMeta != nil {
-			windowState.HasSubmissionMeta = true
-			windowState.SubmissionStatus = subMeta.Status
-			windowState.SubmittedAt = subMeta.SubmittedAt
-			windowState.SubmissionID = subMeta.SubmissionID
-		}
-	}
-
-	// Scan archive/ subfolder (downloaded from Tugboat)
 	archiveDir := filepath.Join(windowDir, naming.SubfolderArchive)
-	if stat, err := os.Stat(archiveDir); err == nil && stat.IsDir() {
-		files, bytes, oldest, newest := s.scanFilesInDir(ctx, archiveDir)
-		allFiles = append(allFiles, files...)
-		totalBytes += bytes
-		updateTimestamps(&oldestFile, &newestFile, oldest, newest)
 
-		// Check for submission metadata in archive/.submission/ (synced from Tugboat)
-		if subMeta, err := s.readSubmissionMetadata(archiveDir); err == nil && subMeta != nil {
-			// Only override if we don't already have submission info from .submitted/
-			if !windowState.HasSubmissionMeta {
-				windowState.HasSubmissionMeta = true
-				windowState.SubmissionStatus = subMeta.Status
-				windowState.SubmittedAt = subMeta.SubmittedAt
-				windowState.SubmissionID = subMeta.SubmissionID
-			}
-		}
+	if s.readValidationMetadata(windowDir) != nil && state.SubmissionStatus == "" {
+		state.SubmissionStatus = "validated"
 	}
-
-	windowState.FileCount = len(allFiles)
-	windowState.TotalBytes = totalBytes
-	windowState.OldestFile = oldestFile
-	windowState.NewestFile = newestFile
-	windowState.Files = allFiles
-
-	return windowState, nil
-}
-
-// scanFlatStructure scans the old flat structure (backward compatibility)
-func (s *evidenceScannerImpl) scanFlatStructure(ctx context.Context, taskRef string, window string, windowDir string) (*models.WindowState, error) {
-	windowState := &models.WindowState{
-		Window: window,
-	}
-
-	files, totalBytes, oldestFile, newestFile := s.scanFilesInDir(ctx, windowDir)
-	windowState.FileCount = len(files)
-	windowState.TotalBytes = totalBytes
-	windowState.OldestFile = oldestFile
-	windowState.NewestFile = newestFile
-	windowState.Files = files
-
-	// Read generation metadata if exists
-	genMetadata, err := s.readGenerationMetadata(windowDir)
-	if err == nil && genMetadata != nil {
-		windowState.HasGenerationMeta = true
-		windowState.GenerationMethod = genMetadata.GenerationMethod
-		windowState.GeneratedAt = &genMetadata.GeneratedAt
-		windowState.GeneratedBy = genMetadata.GeneratedBy
-		windowState.ToolsUsed = genMetadata.ToolsUsed
-
-		// Mark files as generated if they appear in generation metadata
-		for i := range files {
-			for _, genFile := range genMetadata.FilesGenerated {
-				if files[i].Filename == filepath.Base(genFile.Path) {
-					files[i].IsGenerated = true
-					files[i].Checksum = genFile.Checksum
+	if meta, err := s.readGenerationMetadata(windowDir); err == nil && meta != nil {
+		state.HasGenerationMeta = true
+		state.GenerationMethod = meta.GenerationMethod
+		state.GeneratedAt = &meta.GeneratedAt
+		state.GeneratedBy = meta.GeneratedBy
+		state.ToolsUsed = meta.ToolsUsed
+		for i := range state.Files {
+			for _, generated := range meta.FilesGenerated {
+				if state.Files[i].Filename == filepath.Base(generated.Path) {
+					state.Files[i].IsGenerated = true
+					state.Files[i].Checksum = generated.Checksum
 					break
 				}
 			}
 		}
-		windowState.Files = files
 	}
-
-	// Read submission metadata if exists
-	subMetadata, err := s.readSubmissionMetadata(windowDir)
-	if err == nil && subMetadata != nil {
-		windowState.HasSubmissionMeta = true
-		windowState.SubmissionStatus = subMetadata.Status
-		windowState.SubmittedAt = subMetadata.SubmittedAt
-		windowState.SubmissionID = subMetadata.SubmissionID
-	}
-
-	return windowState, nil
-}
-
-// scanFilesInDir scans files in a directory and returns file states and statistics
-func (s *evidenceScannerImpl) scanFilesInDir(ctx context.Context, dir string) ([]models.FileState, int64, *time.Time, *time.Time) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, 0, nil, nil
-	}
-
-	var files []models.FileState
-	var totalBytes int64
-	var oldestFile, newestFile *time.Time
-
-	for _, entry := range entries {
-		// Check context cancellation
-		if ctx.Err() != nil {
-			return files, totalBytes, oldestFile, newestFile
+	// Submission records: .submitted/ first, then the window itself, then what
+	// was synced into archive/.
+	for _, dir := range []string{submittedDir, windowDir, archiveDir} {
+		if state.HasSubmissionMeta {
+			break
 		}
-
-		// Skip directories (including .generation, .submission, .context, .validation)
-		if entry.IsDir() {
-			continue
+		if meta, err := s.readSubmissionMetadata(dir); err == nil && meta != nil {
+			state.HasSubmissionMeta = true
+			state.SubmissionStatus = meta.Status
+			state.SubmittedAt = meta.SubmittedAt
+			state.SubmissionID = meta.SubmissionID
 		}
-
-		// Get file info
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		modTime := info.ModTime()
-		fileSize := info.Size()
-
-		// Track oldest and newest files
-		if oldestFile == nil || modTime.Before(*oldestFile) {
-			oldestFile = &modTime
-		}
-		if newestFile == nil || modTime.After(*newestFile) {
-			newestFile = &modTime
-		}
-
-		totalBytes += fileSize
-
-		// Create file state
-		fileState := models.FileState{
-			Filename:   entry.Name(),
-			SizeBytes:  fileSize,
-			ModifiedAt: modTime,
-		}
-
-		files = append(files, fileState)
-	}
-
-	return files, totalBytes, oldestFile, newestFile
-}
-
-// updateTimestamps helper to update oldest and newest timestamps
-func updateTimestamps(oldestFile, newestFile **time.Time, oldest, newest *time.Time) {
-	if oldest != nil && (*oldestFile == nil || oldest.Before(**oldestFile)) {
-		*oldestFile = oldest
-	}
-	if newest != nil && (*newestFile == nil || newest.After(**newestFile)) {
-		*newestFile = newest
 	}
 }
 
@@ -700,4 +547,14 @@ func isWindowDirectory(name string) bool {
 	}
 
 	return false
+}
+
+// updateTimestamps helper to update oldest and newest timestamps
+func updateTimestamps(oldestFile, newestFile **time.Time, oldest, newest *time.Time) {
+	if oldest != nil && (*oldestFile == nil || oldest.Before(**oldestFile)) {
+		*oldestFile = oldest
+	}
+	if newest != nil && (*newestFile == nil || newest.After(**newestFile)) {
+		*newestFile = newest
+	}
 }

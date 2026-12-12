@@ -645,11 +645,15 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	displayReviewHeader(cmd, task, window)
 
 	// 1. Display evidence files summary
-	files, err := storage.GetEvidenceFiles(task.ReferenceID, window)
-	hasFiles := err == nil && len(files) > 0
-	displayEvidenceFiles(cmd, files, err)
+	windowFiles, err := requests.WindowFiles(cfg.Storage.DataDir, task.ReferenceID, window)
+	if err != nil {
+		return err
+	}
+	files := currentFileRefs(windowFiles)
+	hasFiles := len(files) > 0
+	displayEvidenceFiles(cmd, files, nil)
 
-	displayEvidenceContent(cmd, windowDir)
+	displayEvidenceContent(cmd, windowFiles)
 
 	// 2. Display the stored evaluation, or a submission validation result
 	rec, hasRecord := cols.Find(task.ReferenceID, window)

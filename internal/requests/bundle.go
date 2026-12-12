@@ -42,6 +42,7 @@ type PackageRow struct {
 	Summary      string
 	RawFiles     []string
 	Description  string
+	sources      map[string]string // raw file in the zip -> file on disk
 	OriginalCols []string
 	OriginalVals []string
 }
@@ -85,30 +86,39 @@ func packageRows(in PackageInput, cols Collections) ([]PackageRow, []string, err
 		header := []string{"request_id", "statement", "notes", "tasks", "windows", "included_summary"}
 		var rows []PackageRow
 		for _, req := range in.Catalog.InPeriod(in.Period) {
-			rows = append(rows, rowFor(in, cols, req.ID, req.Statement, req.TaskRefs, true, header[:len(header)-1], []string{
+			row, err := rowFor(in, cols, req.ID, req.Statement, req.TaskRefs, true, header[:len(header)-1], []string{
 				req.ID, req.Statement, req.Notes, strings.Join(req.TaskRefs, " "), windowsOf(in, req.TaskRefs),
-			}))
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			rows = append(rows, row)
 		}
 		return rows, header, nil
 	}
 	return rowsFromCSV(in, cols)
 }
 
-func rowFor(in PackageInput, cols Collections, id, statement string, refs []string, matched bool, colsNames, vals []string) PackageRow {
+func rowFor(in PackageInput, cols Collections, id, statement string, refs []string, matched bool, colsNames, vals []string) (PackageRow, error) {
 	slug := naming.SanitizeTaskName(statement)
 	folder := id
 	if slug != "" {
 		folder = id + "_" + slug
 	}
-	summary, files, description := describe(in, cols, id, statement, refs, matched)
+	sources := map[string]string{}
+	summary, files, description, err := describe(in, cols, id, statement, refs, matched, sources)
+	if err != nil {
+		return PackageRow{}, err
+	}
 	return PackageRow{
+		sources:      sources,
 		Folder:       folder,
 		Summary:      summary,
 		RawFiles:     files,
 		Description:  description,
 		OriginalCols: colsNames,
 		OriginalVals: vals,
-	}
+	}, nil
 }
 
 func windowsOf(in PackageInput, refs []string) string {
@@ -134,16 +144,16 @@ func windowForRef(in PackageInput, ref string) (string, error) {
 	return WindowFor(task.Interval, in.Now)
 }
 
-func describe(in PackageInput, cols Collections, id, statement string, refs []string, matched bool) (string, []string, string) {
+func describe(in PackageInput, cols Collections, id, statement string, refs []string, matched bool, sources map[string]string) (string, []string, string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n%s\n\n", id, statement)
 	if !matched {
 		b.WriteString("This row was not matched to a recorded auditor request. No raw data was copied.\n")
-		return "not matched", nil, b.String()
+		return "not matched", nil, b.String(), nil
 	}
 	if len(refs) == 0 {
 		b.WriteString("No task is mapped to this request.\n")
-		return "no task mapped", nil, b.String()
+		return "no task mapped", nil, b.String(), nil
 	}
 	var summaries []string
 	var files []string
@@ -162,11 +172,10 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 		}
 		fmt.Fprintf(&b, "Window: %s\n", window)
 		rec, ok := cols.Find(ref, window)
+		// A package must not leave out a file it could not read.
 		state, err := CheckWindow(in.DataDir, ref, window, rec)
 		if err != nil {
-			fmt.Fprintf(&b, "%s\n\n", err.Error())
-			summaries = append(summaries, ref+": "+err.Error())
-			continue
+			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
 		}
 		warning := ""
 		if ok {
@@ -186,7 +195,10 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 				fmt.Fprintf(&b, "Evaluation: score %.1f pass=%t\n", rec.Score, rec.Pass)
 			}
 		}
-		raw := rawFiles(in.DataDir, ref, window)
+		raw, err := rawFiles(in.DataDir, ref, window, sources)
+		if err != nil {
+			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
+		}
 		if len(raw) == 0 && !state.HasEvidence && !ok {
 			fmt.Fprintf(&b, "No evidence in %s.\n\n", window)
 			summaries = append(summaries, fmt.Sprintf("%s: no evidence in %s", ref, window))
@@ -206,9 +218,12 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			provenance = warning + " " + provenance
 		}
 		if ok && rec.Summary != "" {
-			digest := readableSummary(in.DataDir, rec)
-			fmt.Fprintf(&b, "\n%s\n\n", digest)
-			summaries = append(summaries, ref+": "+provenance+digest)
+			text := rec.Summary
+			if rec.SummaryVersion < digestSummaryVersion {
+				text += "\n" + shortenedNote(len(raw) > 0)
+			}
+			fmt.Fprintf(&b, "\n%s\n\n", text)
+			summaries = append(summaries, ref+": "+provenance+text)
 		} else {
 			fmt.Fprintf(&b, "\nNo summary stored for %s in %s.\n\n", ref, window)
 			summaries = append(summaries, fmt.Sprintf("%s: %sno summary stored for %s", ref, provenance, window))
@@ -225,7 +240,7 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 		}
 		b.WriteString("\n")
 	}
-	return strings.Join(summaries, "\n\n"), files, b.String()
+	return strings.Join(summaries, "\n\n"), files, b.String(), nil
 }
 
 // recordProvenance names the tools of a collection and where they read from.
@@ -250,72 +265,45 @@ func recordProvenance(rec Collection) (string, string) {
 	return strings.Join(toolNames, ", "), strings.Join(sources, ", ")
 }
 
-// readableSummary is the stored summary. Summaries stored by earlier versions
-// quote the first 240 bytes of each tool's raw output; those quotes are replaced
-// by a digest of the captured file. Anything else in the summary is kept.
-func readableSummary(dataDir string, rec Collection) string {
-	summary := rec.Summary
-	dir, err := EvidenceWindowDir(dataDir, rec.TaskRef, rec.Window)
-	if err != nil {
-		return summary
+// shortenedNote follows a summary stored by an earlier version. The stored text
+// is shown as it is: the files may have changed since it was written.
+func shortenedNote(rawInPackage bool) string {
+	if rawInPackage {
+		return "An earlier version of GRCTool shortened this summary. The full output is in the raw files."
 	}
-	toolNames := append([]string(nil), rec.Tools...)
-	for _, run := range rec.ToolRuns {
-		toolNames = append(toolNames, run.Name)
-	}
-	for _, tool := range toolNames {
-		data, err := os.ReadFile(filepath.Join(dir, ToolFileName(tool)))
-		if err != nil {
-			continue
-		}
-		quote := strings.TrimSpace(string(data))
-		if !strings.HasPrefix(quote, "{") && !strings.HasPrefix(quote, "[") {
-			continue
-		}
-		if len(quote) > 240 {
-			quote = quote[:240]
-		}
-		summary = strings.Replace(summary, ": "+quote, ": "+Digest(string(data)), 1)
-	}
-	return summary
+	return "An earlier version of GRCTool shortened this summary. The full output is not in this package."
 }
 
-func rawFiles(dataDir, taskRef, window string) []string {
-	dirs, err := matchingEvidenceDirs(dataDir, taskRef)
+// rawFiles lists the window's current files, those the evaluation check reads,
+// and records where to copy each from. Submitted and archived files are not
+// copied. Two folders with different files of one name keep both.
+func rawFiles(dataDir, taskRef, window string, sources map[string]string) ([]string, error) {
+	found, err := WindowFiles(dataDir, taskRef, window)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	seen := map[string]bool{}
 	var files []string
-	for _, dir := range dirs {
-		root := filepath.Join(dir, window)
-		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
+	content := map[string]string{} // name in the zip -> SHA-256
+	for _, file := range found {
+		if file.State != naming.StateCurrent {
+			continue
+		}
+		sums, err := naming.SumFiles([]naming.WindowFile{file})
+		if err != nil {
+			return nil, err
+		}
+		name := file.Name
+		if sum, taken := content[name]; taken {
+			if sum == sums[0].SHA256 {
+				continue
 			}
-			if d.IsDir() {
-				if path != root && skippedEvidenceDir(d.Name()) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if skippedEvidenceDir(d.Name()) {
-				return nil
-			}
-			rel, err := filepath.Rel(root, path)
-			if err != nil {
-				return nil
-			}
-			rel = filepath.ToSlash(rel)
-			if seen[rel] {
-				return nil
-			}
-			seen[rel] = true
-			files = append(files, rel)
-			return nil
-		})
+			name = file.Folder + "/" + name
+		}
+		content[name] = sums[0].SHA256
+		files = append(files, name)
+		sources[taskRef+"/"+window+"/"+name] = file.Path
 	}
-	return files
+	return files, nil
 }
 
 func rowsFromCSV(in PackageInput, cols Collections) ([]PackageRow, []string, error) {
@@ -364,7 +352,11 @@ func rowsFromCSV(in PackageInput, cols Collections) ([]PackageRow, []string, err
 		} else if len(rec) > 0 {
 			statement = rec[0]
 		}
-		rows = append(rows, rowFor(in, cols, id, statement, refs, ok, header, rec))
+		row, err := rowFor(in, cols, id, statement, refs, ok, header, rec)
+		if err != nil {
+			return nil, nil, err
+		}
+		rows = append(rows, row)
 	}
 	return rows, append(header, "included_summary"), nil
 }
@@ -437,13 +429,7 @@ func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
 			return err
 		}
 		for _, rel := range row.RawFiles {
-			parts := strings.SplitN(rel, "/", 3)
-			if len(parts) != 3 {
-				continue
-			}
-			src := resolveRawSource(in.DataDir, parts[0], parts[1], parts[2])
-			dst := row.Folder + "/raw/" + rel
-			if err := addFile(zw, dst, src); err != nil {
+			if err := addFile(zw, row.Folder+"/raw/"+rel, row.sources[rel]); err != nil {
 				return err
 			}
 		}
@@ -463,9 +449,4 @@ func addFile(zw *zip.Writer, name, src string) error {
 	}
 	_, err = io.Copy(out, in)
 	return err
-}
-
-// skippedEvidenceDir names what is not copied into a package as raw data.
-func skippedEvidenceDir(name string) bool {
-	return name == ".submitted" || name == "archive" || name == ".validation" || strings.HasPrefix(name, ".")
 }

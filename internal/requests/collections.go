@@ -30,15 +30,21 @@ type Collection struct {
 	Tools       []string  `json:"tools,omitempty"`
 	ToolRuns    []ToolRun `json:"tool_runs,omitempty"`
 	Summary     string    `json:"summary,omitempty"`
-	Score       float64   `json:"score,omitempty"`
-	Pass        bool      `json:"pass,omitempty"`
-	Evaluated   bool      `json:"evaluated"`
+	// SummaryVersion says how Summary was made. Records without it were written
+	// by earlier versions, which cut tool output short.
+	SummaryVersion int     `json:"summary_version,omitempty"`
+	Score          float64 `json:"score,omitempty"`
+	Pass           bool    `json:"pass,omitempty"`
+	Evaluated      bool    `json:"evaluated"`
 	// Formats are the file formats of the window's evidence, such as "md".
 	Formats []string `json:"formats,omitempty"`
 	// Evaluation is the full result behind Score and Pass. Records written
 	// before it was stored have only those two.
 	Evaluation *models.EvaluationResult `json:"evaluation,omitempty"`
 }
+
+// digestSummaryVersion marks a summary made of readable digests.
+const digestSummaryVersion = 2
 
 // Collections is the package record of what was gathered, separate from the
 // evidence files themselves.

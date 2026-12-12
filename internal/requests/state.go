@@ -23,19 +23,15 @@ type WindowState struct {
 // CheckWindow reads the window's files and compares them with the record. Pass
 // a zero record for a window that has none.
 func CheckWindow(dataDir string, taskRef, window string, rec Collection) (WindowState, error) {
-	dir, err := EvidenceWindowDir(dataDir, taskRef, window)
+	files, err := WindowFiles(dataDir, taskRef, window)
 	if err != nil {
 		return WindowState{}, err
 	}
-	files, err := naming.WindowFiles(dir)
-	if err != nil {
-		return WindowState{}, err
-	}
-	state := WindowState{HasEvidence: len(files) > 0}
+	state := WindowState{HasEvidence: naming.HasEvidence(files)}
 	if rec.Evaluation == nil || len(rec.Evaluation.Files) == 0 {
 		return state, nil
 	}
-	current, err := naming.SumWindowFiles(dir)
+	current, err := naming.SumFiles(files)
 	if err != nil {
 		return WindowState{}, err
 	}

@@ -174,7 +174,9 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	stored, _ := cols.Find(task.Reference, window)
 	state, err := CheckWindow(req.DataDir, task.Reference, window, stored)
 	if err != nil {
-		return UpdateRow{}, err
+		row.Action = ActionFailed
+		row.Error = err.Error()
+		return row, nil
 	}
 	// A record whose files are gone is a gap, like a window never collected.
 	hasEvidence := state.HasEvidence
@@ -221,6 +223,8 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			ToolRuns:    runs,
 			Summary:     summary,
 			Formats:     formatsOf(req.DataDir, task.Reference, window),
+			// The summary is the digest of what was collected now.
+			SummaryVersion: digestSummaryVersion,
 		})
 		hasEvidence = true
 		row.Action = ActionCaptured

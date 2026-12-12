@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -45,9 +44,6 @@ const (
 )
 
 var (
-	// refDirRegex matches a generation directory whose id is not numeric,
-	// such as a native task's {name}_{ref}_local-99.
-	refDirRegex = regexp.MustCompile(`^.*_(ET-\d{4})_[^_]+$`)
 
 	// taskDirRegex is compiled once for parsing directory names.
 	taskDirRegex = regexp.MustCompile(TaskDirNamePattern)
@@ -114,91 +110,32 @@ func SanitizeTaskName(name string) string {
 	return safe
 }
 
-// MatchesTaskRef checks if a directory name contains the given task reference.
-// This is useful for finding directories when you only have the reference ID.
-// Returns true if:
-//   - The directory name exactly matches the task reference (e.g., "ET-0001")
-//   - The directory name contains the task reference in the generation position
-//     (e.g., "TaskName_ET-0001_328031" or "TaskName_ET-0001_local-99")
+// MatchesTaskRef reports whether a folder name belongs to the task, judged by
+// the name alone. See ClassifyFolder.
 func MatchesTaskRef(dirName, taskRef string) bool {
-	if taskRef == "" {
-		return false
-	}
-	if dirName == taskRef {
-		return true
-	}
-	// Try parsing to see if the reference matches
-	_, ref, _ := ParseEvidenceTaskDirName(dirName)
-	if ref == taskRef {
-		return true
-	}
-	// Generation directories are {name}_{ref}_{id}. The id is not always numeric.
-	return strings.Contains(dirName, "_"+taskRef+"_")
+	ref, form := ClassifyFolder(dirName, noRecords)
+	return taskRef != "" && form != UnclearFolder && (ref == taskRef || otherSchemeMatch(dirName, taskRef))
 }
 
-// ExtractTaskRef extracts the task reference ID from a directory name.
-// Returns empty string if no valid reference is found.
+// ExtractTaskRef returns the task reference a folder name belongs to, judged by
+// the name alone, or "" when it names none. See ClassifyFolder.
 func ExtractTaskRef(dirName string) string {
-	matches := taskDirRegex.FindStringSubmatch(dirName)
-	if len(matches) < 3 {
-		// Try to match just the reference ID if directory is exactly the ref
-		refPattern := regexp.MustCompile(`^(ET-\d{4})$`)
-		refMatches := refPattern.FindStringSubmatch(dirName)
-		if len(refMatches) >= 2 {
-			return refMatches[1]
-		}
-		if native := refDirRegex.FindStringSubmatch(dirName); len(native) >= 2 {
-			return native[1]
-		}
-		return ""
-	}
-	// Reference is now in position 2 (TaskName_ET-XXXX_TugboatID)
-	return matches[2]
+	ref, _ := ClassifyFolder(dirName, noRecords)
+	return ref
 }
 
-// EvidenceTaskDirs returns the existing directories under evidenceRoot that hold
-// a task's evidence: older {name}_{ref}_{id} directories first, then the <ref>
-// directory. A missing evidence root has none.
-func EvidenceTaskDirs(evidenceRoot, taskRef string) ([]string, error) {
-	entries, err := os.ReadDir(evidenceRoot)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var names []string
-	for _, entry := range entries {
-		if entry.IsDir() && MatchesTaskRef(entry.Name(), taskRef) {
-			names = append(names, entry.Name())
-		}
-	}
-	sort.Slice(names, func(i, j int) bool {
-		if (names[i] == taskRef) != (names[j] == taskRef) {
-			return names[j] == taskRef
-		}
-		return names[i] < names[j]
-	})
-	dirs := make([]string, len(names))
-	for i, name := range names {
-		dirs[i] = filepath.Join(evidenceRoot, name)
-	}
-	return dirs, nil
-}
+func noRecords() TaskRecords { return nil }
 
-// EvidenceWindowDir is where one window of a task's evidence lives. Every
-// command that reads or writes a window uses it.
+// EvidenceWindowDir is where one window of a task's evidence is written. Every
+// command that writes a window uses it; TaskWindowFiles reads one.
 //
 // The layout is <evidenceRoot>/<ref>/<window>. A window that already exists in
-// an older {name}_{ref}_{id} directory stays there, so evidence is never split
-// or moved. If the window exists in more than one directory, the first that
-// holds evidence wins, older directories before <ref>; a directory holding only
-// pipeline state does not outrank one holding evidence.
+// an older directory stays there, so evidence is never split or moved. If the
+// window exists in more than one directory, the first that holds evidence wins,
+// older directories before <ref>.
 func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
-	for _, part := range []string{taskRef, window} {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, `/\`) {
-			return "", fmt.Errorf("invalid evidence path component %q", part)
-		}
+	if err := checkComponents(taskRef, window); err != nil {
+		return "", err
 	}
 	dirs, err := EvidenceTaskDirs(evidenceRoot, taskRef)
 	if err != nil {
@@ -210,11 +147,8 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 		if info, err := os.Stat(candidate); err != nil || !info.IsDir() {
 			continue
 		}
-		files, err := WindowFiles(candidate)
-		if err != nil {
-			return "", err
-		}
-		if len(files) > 0 {
+		// A window that cannot be read is not passed over.
+		if files, err := WindowFiles(candidate); err != nil || HasEvidence(files) {
 			return candidate, nil
 		}
 		if first == "" {

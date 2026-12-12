@@ -113,35 +113,42 @@ func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection, outOfD
 	}
 }
 
-// displayEvidenceContent shows the start of every evidence file in the window.
-func displayEvidenceContent(cmd *cobra.Command, windowDir string) {
+// displayEvidenceContent shows the start of every evidence file of the window,
+// with where it is, when it was last changed and its format.
+func displayEvidenceContent(cmd *cobra.Command, files []naming.WindowFile) {
 	cmd.Println("📄 EVIDENCE CONTENT")
 	cmd.Println(strings.Repeat("─", 67))
 	shown := 0
-	for _, dir := range []string{windowDir, filepath.Join(windowDir, naming.SubfolderSubmitted)} {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
+	for _, file := range files {
+		if file.Plan {
 			continue
 		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "collection_plan") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(dir, name))
-			if err != nil {
-				cmd.Printf("--- %s: cannot read: %v\n", name, err)
-				continue
-			}
-			shown++
-			cmd.Printf("--- %s\n", name)
-			cmd.Println(excerpt(data))
+		data, err := os.ReadFile(file.Path)
+		if err != nil {
+			cmd.Printf("--- %s: cannot read: %v\n", file.Name, err)
+			continue
 		}
+		shown++
+		cmd.Printf("--- %s [%s, %s, %s]\n", file.Name, file.State,
+			file.ModTime.UTC().Format("2006-01-02"), requests.FileFormat(file.Name))
+		cmd.Println(excerpt(data))
 	}
 	if shown == 0 {
 		cmd.Println("  No evidence files to show")
 	}
 	cmd.Println()
+}
+
+// currentFileRefs lists the files not yet submitted, as the files summary
+// shows them.
+func currentFileRefs(files []naming.WindowFile) []models.EvidenceFileRef {
+	var refs []models.EvidenceFileRef
+	for _, file := range files {
+		if file.State == naming.StateCurrent && !file.Plan {
+			refs = append(refs, models.EvidenceFileRef{Filename: file.Name, SizeBytes: file.Size})
+		}
+	}
+	return refs
 }
 
 // excerpt is the first lines of a text file, saying when there is more.

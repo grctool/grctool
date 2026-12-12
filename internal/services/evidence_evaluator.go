@@ -19,7 +19,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -64,11 +63,11 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 	}
 
 	// Note the files before scoring them, so a change made meanwhile shows.
-	windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, window)
+	files, err := naming.TaskWindowFiles(s.evidenceDir, taskRef, window)
 	if err != nil {
 		return nil, err
 	}
-	covered, err := naming.SumWindowFiles(windowDir)
+	covered, err := naming.SumFiles(files)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +76,7 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 	// Scan the window
 	windowState, err := s.scanner.ScanWindow(ctx, taskRef, window)
 	if err != nil {
-		if _, statErr := os.Stat(windowDir); os.IsNotExist(statErr) {
+		if len(files) == 0 {
 			return nil, noEvidence
 		}
 		return nil, fmt.Errorf("failed to scan window: %w", err)
@@ -138,10 +137,24 @@ func (s *EvidenceEvaluatorService) EvaluateSubfolder(ctx context.Context, taskRe
 		return nil, fmt.Errorf("failed to get task details: %w", err)
 	}
 
-	// Get files from subfolder
-	files, err := s.storage.GetEvidenceFilesFromSubfolder(taskRef, window, subfolder)
+	// Get the subfolder's files, from every folder of the task
+	all, err := naming.TaskWindowFiles(s.evidenceDir, task.ReferenceID, window)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get evidence files: %w", err)
+	}
+	state := naming.StateSubmitted
+	if subfolder == naming.SubfolderArchive {
+		state = naming.StateArchive
+	}
+	var files []naming.WindowFile
+	for _, file := range all {
+		if file.State == state && !file.Plan {
+			files = append(files, file)
+		}
+	}
+	sums, err := naming.SumFiles(files)
+	if err != nil {
+		return nil, err
 	}
 
 	// Create window state from files
@@ -154,11 +167,17 @@ func (s *EvidenceEvaluatorService) EvaluateSubfolder(ctx context.Context, taskRe
 	var totalBytes int64
 	for i, file := range files {
 		windowState.Files[i] = models.FileState{
-			Filename:  file.Filename,
-			SizeBytes: file.SizeBytes,
-			Checksum:  file.ChecksumSHA256,
+			Filename:  filepath.Base(file.Path),
+			SizeBytes: file.Size,
 		}
-		totalBytes += file.SizeBytes
+		totalBytes += file.Size
+	}
+	for _, sum := range sums {
+		for i := range windowState.Files {
+			if windowState.Files[i].Filename == filepath.Base(sum.Name) {
+				windowState.Files[i].Checksum = sum.SHA256
+			}
+		}
 	}
 	windowState.TotalBytes = totalBytes
 
