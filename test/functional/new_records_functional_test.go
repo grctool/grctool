@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -133,19 +134,34 @@ func importFile(t *testing.T, dir, prefix string, count int) string {
 	return path
 }
 
+// atEachMoment runs a check for every moment a run is ended at, several at a
+// time. check reports whether its run was really ended in the middle.
+func atEachMoment(t *testing.T, check func(t *testing.T, moment int) (ended bool)) {
+	t.Helper()
+	var ended atomic.Int32
+	t.Run("moments", func(t *testing.T) {
+		for i := range killMoments {
+			t.Run(fmt.Sprint(i), func(t *testing.T) {
+				t.Parallel()
+				if check(t, i) {
+					ended.Add(1)
+				}
+			})
+		}
+	})
+	assert.GreaterOrEqual(t, ended.Load(), int32(killMoments-2), "runs that were really ended in the middle")
+}
+
 func signalFor(i int) syscall.Signal {
 	return []syscall.Signal{syscall.SIGKILL, syscall.SIGINT}[i%2]
 }
 
 func TestNewRecords_AnEndedImportIsFinishedByTheNext(t *testing.T) {
 	const count = 100
-	stopped := 0
-	for i := range killMoments {
+	atEachMoment(t, func(t *testing.T, i int) bool {
 		dir := importWorkspace(t)
 		file := importFile(t, dir, "Policy", count)
-		if endAt(t, dir, "policies", i*count/killMoments, signalFor(i), "policy", "import", file) {
-			stopped++
-		}
+		ended := endAt(t, dir, "policies", i*count/killMoments, signalFor(i), "policy", "import", file)
 		before := records(t, dir, "policies", "policy_registry.csv")
 
 		out, code := grc(t, dir, "policy", "import", file)
@@ -161,22 +177,19 @@ func TestNewRecords_AnEndedImportIsFinishedByTheNext(t *testing.T) {
 		require.Equal(t, 0, code, out)
 		require.NotContains(t, out, "created")
 		require.Equal(t, stored, contents(t, recordPaths(t, dir, "policies")))
-	}
-	assert.GreaterOrEqual(t, stopped, killMoments-2, "runs that were really ended in the middle")
+		return ended
+	})
 }
 
 func TestNewRecords_AnEndedSyncIsFinishedByTheNext(t *testing.T) {
 	const count = 240 // three batches
-	stopped := 0
-	for i := range killMoments {
+	atEachMoment(t, func(t *testing.T, i int) bool {
 		f := newFakeAHQ(t)
 		for n := range count {
 			f.putIn(f.controls, fmt.Sprintf("r%04d", n), map[string]any{"name": fmt.Sprintf("Control %d", n), "description": "text", "status": "draft"})
 		}
 		dir := ahqWorkspace(t, f, "", "")
-		if endAt(t, dir, "controls", i*count/killMoments, signalFor(i), "sync", "provider", "accountablehq") {
-			stopped++
-		}
+		ended := endAt(t, dir, "controls", i*count/killMoments, signalFor(i), "sync", "provider", "accountablehq")
 		before := records(t, dir, "controls", "control_registry.csv")
 
 		out := mustAHQSync(t, dir)
@@ -207,8 +220,8 @@ func TestNewRecords_AnEndedSyncIsFinishedByTheNext(t *testing.T) {
 		require.Contains(t, out, "Pulled: 0  Pushed: 0  Conflicts: 0", out)
 		require.Equal(t, stored, contents(t, append(recordPaths(t, dir, "controls"), statePath(dir))))
 		require.Empty(t, f.takeWrites())
-	}
-	assert.GreaterOrEqual(t, stopped, killMoments-2, "runs that were really ended in the middle")
+		return ended
+	})
 }
 
 func TestNewRecords_TwoProcessesAtOnceLoseNothing(t *testing.T) {
