@@ -137,15 +137,18 @@ func NewEvidenceTaskStateMachine() *StateMachine {
 		Transitions: []Transition{
 			{From: EvidenceScheduled, To: EvidenceCollecting},
 			{From: EvidenceCollecting, To: EvidenceCollected},
+			{From: EvidenceCollecting, To: EvidenceScheduled}, // collection_failed_retry
 			{From: EvidenceCollected, To: EvidenceValidated},
 			{From: EvidenceCollected, To: EvidenceCollecting},
 			{From: EvidenceValidated, To: EvidenceSubmitted},
 			{From: EvidenceSubmitted, To: EvidenceAccepted},
 			{From: EvidenceSubmitted, To: EvidenceRejected},
 			{From: EvidenceRejected, To: EvidenceCollecting},
+			{From: EvidenceAccepted, To: EvidenceScheduled}, // next_period
 		},
+		// Accepted is not terminal: the next audit period schedules it again.
 		Initial:  EvidenceScheduled,
-		Terminal: []State{EvidenceAccepted},
+		Terminal: nil,
 	}
 }
 

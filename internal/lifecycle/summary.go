@@ -58,6 +58,19 @@ type Entity struct {
 	// audit period can name for this entity. A task lists its own; a control or
 	// policy lists the tasks linked to it.
 	TaskKeys []string
+	// AcceptedBefore is set for an evidence task that was accepted and has
+	// since been moved to the next period (accepted -> scheduled) or is being
+	// collected again. It still counts as complete: accepting evidence is not
+	// undone by scheduling the next period. A later rejection clears it.
+	AcceptedBefore bool
+}
+
+// Complete reports whether the entity counts as complete.
+func (e Entity) Complete() bool {
+	if e.Type == EntityEvidenceTask && e.AcceptedBefore {
+		return true
+	}
+	return IsComplete(e.Type, e.State)
 }
 
 // completeStates is the state at which each entity type counts as complete.
@@ -225,7 +238,7 @@ func Summarize(entities []Entity) Summary {
 	fam := map[string]*Completion{}
 
 	for _, e := range entities {
-		complete := IsComplete(e.Type, e.State)
+		complete := e.Complete()
 		excluded := IsExcluded(e.Type, e.State)
 		s.Overall.add(complete, excluded)
 		bt := s.ByType[e.Type]

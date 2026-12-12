@@ -108,7 +108,6 @@ func TestValidTransitionsFrom_TerminalStates(t *testing.T) {
 	}{
 		{"policy retired", NewPolicyStateMachine(), PolicyRetired},
 		{"control deprecated", NewControlStateMachine(), ControlDeprecated},
-		{"evidence accepted", NewEvidenceTaskStateMachine(), EvidenceAccepted},
 	}
 
 	for _, tt := range tests {
@@ -164,7 +163,6 @@ func TestEvidenceTaskStateMachine_InvalidTransitions(t *testing.T) {
 		{From: EvidenceScheduled, To: EvidenceSubmitted},
 		{From: EvidenceScheduled, To: EvidenceAccepted},
 		{From: EvidenceScheduled, To: EvidenceRejected},
-		{From: EvidenceCollecting, To: EvidenceScheduled},
 		{From: EvidenceCollecting, To: EvidenceValidated},
 		{From: EvidenceCollecting, To: EvidenceSubmitted},
 		{From: EvidenceCollecting, To: EvidenceAccepted},
@@ -182,7 +180,6 @@ func TestEvidenceTaskStateMachine_InvalidTransitions(t *testing.T) {
 		{From: EvidenceSubmitted, To: EvidenceCollecting},
 		{From: EvidenceSubmitted, To: EvidenceCollected},
 		{From: EvidenceSubmitted, To: EvidenceValidated},
-		{From: EvidenceAccepted, To: EvidenceScheduled},
 		{From: EvidenceAccepted, To: EvidenceCollecting},
 		{From: EvidenceAccepted, To: EvidenceCollected},
 		{From: EvidenceAccepted, To: EvidenceValidated},
@@ -198,6 +195,33 @@ func TestEvidenceTaskStateMachine_InvalidTransitions(t *testing.T) {
 	for _, tr := range invalid {
 		if sm.CanTransition(tr.From, tr.To) {
 			t.Errorf("expected transition %s -> %s to be invalid", tr.From, tr.To)
+		}
+	}
+}
+
+// Accepted is not terminal: the next audit period schedules it again, and a
+// failed collection returns to scheduled. Neither edge is open elsewhere.
+func TestEvidenceTaskStateMachine_SchedulingEdges(t *testing.T) {
+	t.Parallel()
+	sm := NewEvidenceTaskStateMachine()
+	if err := sm.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !sm.CanTransition(EvidenceAccepted, EvidenceScheduled) {
+		t.Error("accepted -> scheduled (next_period) must be valid")
+	}
+	if !sm.CanTransition(EvidenceCollecting, EvidenceScheduled) {
+		t.Error("collecting -> scheduled (collection_failed_retry) must be valid")
+	}
+	if sm.IsTerminal(EvidenceAccepted) {
+		t.Error("accepted must not be terminal")
+	}
+	if got := sm.ValidTransitionsFrom(EvidenceAccepted); len(got) != 1 || got[0] != EvidenceScheduled {
+		t.Errorf("accepted may only go to scheduled, got %v", got)
+	}
+	for _, from := range []State{EvidenceCollected, EvidenceValidated, EvidenceSubmitted, EvidenceRejected} {
+		if sm.CanTransition(from, EvidenceScheduled) {
+			t.Errorf("%s -> scheduled must stay invalid", from)
 		}
 	}
 }

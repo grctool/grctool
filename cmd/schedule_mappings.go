@@ -55,7 +55,7 @@ func resolveTaskMappings(entries []config.TaskMappingConfig, tasks []domain.Evid
 
 	var infos []lifecycle.Entity
 	if len(tasks) > 0 {
-		all := assembleStatusEntities(nil, controls, tasks)
+		all := assembleStatusEntities(nil, nil, controls, tasks)
 		infos = all[len(all)-len(tasks):]
 	}
 

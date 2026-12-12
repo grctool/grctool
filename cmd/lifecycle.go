@@ -89,7 +89,9 @@ var lifecycleTransitionCmd = &cobra.Command{
 	Long: `Manually transition a compliance entity to a new lifecycle state.
 
 The transition is validated against the state machine to ensure it is allowed.
-Policy, control, and evidence task state is persisted on the entity.
+Policy, control, and evidence task state is persisted in
+<data_dir>/.state/lifecycle_state.yaml with a record of each transition
+(from, to, UTC time, reason). The entity's own JSON is not modified.
 Audit period state is persisted in the period store.
 
 Valid entity types: policy, control, evidence_task, audit_period`,
@@ -102,6 +104,7 @@ func init() {
 	lifecycleStatusCmd.Flags().String("framework", "", "only entities of this framework")
 	lifecycleStatusCmd.Flags().String("state", "", "only entities in this lifecycle state")
 	lifecycleStatusCmd.Flags().String("output", "", "output format: json (default: human text)")
+	lifecycleTransitionCmd.Flags().String("reason", "", "reason recorded with the transition")
 	lifecycleCmd.SetFlagErrorFunc(configFlagError)
 	rootCmd.AddCommand(lifecycleCmd)
 	lifecycleCmd.AddCommand(lifecycleStatusCmd)
@@ -158,6 +161,13 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 		return configError(fmt.Errorf("failed to load config: %w", err))
 	}
 	store, _ := storage.NewStorage(cfg.Storage)
+	var all []lifecycle.Entity
+	if store != nil {
+		all, err = buildStatusEntities(store, scheduleStateDir(cfg))
+		if err != nil {
+			return err
+		}
+	}
 
 	for i, et := range entityTypes {
 		if err := printStateMachine(cmd, et); err != nil {
@@ -168,7 +178,7 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 				return err
 			}
 		} else if store != nil {
-			printEntityStates(cmd, et, store)
+			printEntityStates(cmd, et, all)
 		}
 		if i < len(entityTypes)-1 {
 			fmt.Fprintln(out)
@@ -176,26 +186,24 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	if store != nil {
-		if all, err := buildStatusEntities(store); err == nil {
-			filter := lifecycle.Filter{}
-			for _, et := range entityTypes {
-				if et != "audit_period" {
-					filter.Types = append(filter.Types, lifecycle.EntityType(et))
-				}
+		filter := lifecycle.Filter{}
+		for _, et := range entityTypes {
+			if et != "audit_period" {
+				filter.Types = append(filter.Types, lifecycle.EntityType(et))
 			}
-			if len(filter.Types) > 0 {
-				fmt.Fprintln(out)
-				printCompletionSummary(cmd, lifecycle.Summarize(filter.Apply(all)))
-			}
+		}
+		if len(filter.Types) > 0 {
+			fmt.Fprintln(out)
+			printCompletionSummary(cmd, lifecycle.Summarize(filter.Apply(all)))
 		}
 	}
 
 	return nil
 }
 
-// printEntityStates prints lifecycle states for stored entities of the given type.
-// The caller must provide an initialized storage instance.
-func printEntityStates(cmd *cobra.Command, entityType string, store *storage.Storage) {
+// printEntityStates prints lifecycle state counts for stored entities of the
+// given type, read through the same source as every other lifecycle reader.
+func printEntityStates(cmd *cobra.Command, entityType string, entities []lifecycle.Entity) {
 	out := cmd.OutOrStdout()
 
 	sm, err := getStateMachine(entityType)
@@ -203,77 +211,21 @@ func printEntityStates(cmd *cobra.Command, entityType string, store *storage.Sto
 		return
 	}
 
-	type entityInfo struct {
-		id    string
-		name  string
-		state string
+	stateCounts := make(map[string]int)
+	total := 0
+	for _, e := range entities {
+		if string(e.Type) != entityType {
+			continue
+		}
+		stateCounts[string(e.State)]++
+		total++
 	}
-
-	var entities []entityInfo
-
-	switch entityType {
-	case "policy":
-		policies, err := store.GetAllPolicies()
-		if err != nil || len(policies) == 0 {
-			return
-		}
-		for _, p := range policies {
-			state := p.LifecycleState
-			if state == "" {
-				state = string(sm.Initial)
-			}
-			ref := p.ReferenceID
-			if ref == "" {
-				ref = p.ID
-			}
-			entities = append(entities, entityInfo{id: ref, name: p.Name, state: state})
-		}
-	case "control":
-		controls, err := store.GetAllControls()
-		if err != nil || len(controls) == 0 {
-			return
-		}
-		for _, c := range controls {
-			state := c.LifecycleState
-			if state == "" {
-				state = string(sm.Initial)
-			}
-			ref := c.ReferenceID
-			if ref == "" {
-				ref = c.ID
-			}
-			entities = append(entities, entityInfo{id: ref, name: c.Name, state: state})
-		}
-	case "evidence_task":
-		tasks, err := store.GetAllEvidenceTasks()
-		if err != nil || len(tasks) == 0 {
-			return
-		}
-		for _, t := range tasks {
-			state := t.LifecycleState
-			if state == "" {
-				state = string(sm.Initial)
-			}
-			ref := t.ReferenceID
-			if ref == "" {
-				ref = t.ID
-			}
-			entities = append(entities, entityInfo{id: ref, name: t.Name, state: state})
-		}
-	}
-
-	if len(entities) == 0 {
+	if total == 0 {
 		return
 	}
 
-	// Count entities by state.
-	stateCounts := make(map[string]int)
-	for _, e := range entities {
-		stateCounts[e.state]++
-	}
-
 	fmt.Fprintln(out)
-	fmt.Fprintf(out, "Entity states (%d %ss):\n", len(entities), entityType)
+	fmt.Fprintf(out, "Entity states (%d %ss):\n", total, entityType)
 	for _, s := range sm.States {
 		count := stateCounts[string(s)]
 		if count > 0 {
@@ -425,90 +377,46 @@ func runLifecycleTransition(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
 
-	// Look up current lifecycle state from the entity.
-	currentState, err := getEntityLifecycleState(store, entityType, entityID, sm)
+	// Resolve the entity, then record the transition in the state file.
+	key, legacy, err := resolveEntityStateKey(store, entityType, entityID)
+	if err != nil {
+		return err
+	}
+	reason, _ := cmd.Flags().GetString("reason")
+	from, err := lifecycle.NewEntityStateStore(scheduleStateDir(cfg)).Transition(sm, key, legacy, targetState, reason, time.Now())
 	if err != nil {
 		return err
 	}
 
-	if !sm.CanTransition(currentState, targetState) {
-		validNext := sm.ValidTransitionsFrom(currentState)
-		return fmt.Errorf("cannot transition %s %s from %q to %q (valid transitions: %s)",
-			entityType, entityID, currentState, newState, joinStates(validNext))
-	}
-
-	// Persist the state change.
-	if err := setEntityLifecycleState(store, entityType, entityID, string(targetState)); err != nil {
-		return err
-	}
-
-	fmt.Fprintf(out, "Transitioned %s %s: %s -> %s\n", entityType, entityID, currentState, targetState)
+	fmt.Fprintf(out, "Transitioned %s %s: %s -> %s\n", entityType, entityID, from, targetState)
 
 	return nil
 }
 
-// getEntityLifecycleState reads the lifecycle state for an entity from storage.
-// If the entity has no lifecycle state set, returns the state machine's initial state.
-func getEntityLifecycleState(store *storage.Storage, entityType, entityID string, sm *lifecycle.StateMachine) (lifecycle.State, error) {
+// resolveEntityStateKey finds the stored entity and returns the key its state
+// is recorded under plus the lifecycle_state in its own JSON (the legacy value).
+func resolveEntityStateKey(store *storage.Storage, entityType, entityID string) (key, legacy string, err error) {
 	switch entityType {
 	case "policy":
 		p, err := store.GetPolicy(entityID)
 		if err != nil {
-			return "", fmt.Errorf("failed to get policy %s: %w", entityID, err)
+			return "", "", fmt.Errorf("failed to get policy %s: %w", entityID, err)
 		}
-		if p.LifecycleState != "" {
-			return lifecycle.State(p.LifecycleState), nil
-		}
-		return sm.Initial, nil
+		return lifecycle.EntityKey(p.ID, p.ReferenceID), p.LifecycleState, nil
 	case "control":
 		c, err := store.GetControl(entityID)
 		if err != nil {
-			return "", fmt.Errorf("failed to get control %s: %w", entityID, err)
+			return "", "", fmt.Errorf("failed to get control %s: %w", entityID, err)
 		}
-		if c.LifecycleState != "" {
-			return lifecycle.State(c.LifecycleState), nil
-		}
-		return sm.Initial, nil
+		return lifecycle.EntityKey(c.ID, c.ReferenceID), c.LifecycleState, nil
 	case "evidence_task":
 		t, err := store.GetEvidenceTask(entityID)
 		if err != nil {
-			return "", fmt.Errorf("failed to get evidence task %s: %w", entityID, err)
+			return "", "", fmt.Errorf("failed to get evidence task %s: %w", entityID, err)
 		}
-		if t.LifecycleState != "" {
-			return lifecycle.State(t.LifecycleState), nil
-		}
-		return sm.Initial, nil
+		return lifecycle.EntityKey(t.ID, t.ReferenceID), t.LifecycleState, nil
 	default:
-		return "", fmt.Errorf("unknown entity type: %s", entityType)
-	}
-}
-
-// setEntityLifecycleState writes the lifecycle state for an entity to storage.
-func setEntityLifecycleState(store *storage.Storage, entityType, entityID, state string) error {
-	switch entityType {
-	case "policy":
-		p, err := store.GetPolicy(entityID)
-		if err != nil {
-			return fmt.Errorf("failed to get policy %s: %w", entityID, err)
-		}
-		p.LifecycleState = state
-		return store.SavePolicy(p)
-	case "control":
-		c, err := store.GetControl(entityID)
-		if err != nil {
-			return fmt.Errorf("failed to get control %s: %w", entityID, err)
-		}
-		c.LifecycleState = state
-		return store.SaveControl(c)
-	case "evidence_task":
-		t, err := store.GetEvidenceTask(entityID)
-		if err != nil {
-			return fmt.Errorf("failed to get evidence task %s: %w", entityID, err)
-		}
-		t.LifecycleState = state
-		return store.SaveEvidenceTask(t)
-	default:
-		return fmt.Errorf("unknown entity type: %s", entityType)
+		return "", "", fmt.Errorf("unknown entity type: %s", entityType)
 	}
 }
 

@@ -1148,7 +1148,7 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 	// Then the period's own scope: listed tasks, and stored tasks it covers.
 	var scope []string
 	scope = append(scope, period.Tasks...)
-	all := assembleStatusEntities(nil, controls, tasks)
+	all := assembleStatusEntities(nil, nil, controls, tasks)
 	inScope := lifecycle.Filter{Types: []lifecycle.EntityType{lifecycle.EntityEvidenceTask}, Period: period}
 	for _, e := range inScope.Apply(all) {
 		scope = append(scope, e.Ref)

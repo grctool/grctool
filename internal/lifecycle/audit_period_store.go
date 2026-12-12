@@ -91,13 +91,8 @@ func (s *PeriodStore) Save(state *AuditPeriodState) error {
 		return fmt.Errorf("marshaling audit period state: %w", err)
 	}
 
-	tmp := s.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return fmt.Errorf("writing temp audit period state file: %w", err)
-	}
-	if err := os.Rename(tmp, s.statePath()); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("renaming audit period state file: %w", err)
+	if err := atomicWriteFile(s.statePath(), data); err != nil {
+		return err
 	}
 
 	return nil

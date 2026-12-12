@@ -43,7 +43,7 @@ func syncedShapeEntities() []lifecycle.Entity {
 		ID: "328001", ReferenceID: "ET-0001", Name: "Access review", Framework: "SOC2", LifecycleState: "accepted",
 		RelatedPolicies: []domain.Policy{{ID: "p1", ReferenceID: "POL-1"}},
 	}}
-	return assembleStatusEntities(policies, controls, tasks)
+	return assembleStatusEntities(nil, policies, controls, tasks)
 }
 
 func TestPeriodScope_FollowsOneWayLinksAndNormalizesRefs(t *testing.T) {
@@ -73,7 +73,7 @@ func TestStatusEntities_RelatedControlsFallBackToID(t *testing.T) {
 	controls := []domain.Control{{ID: "9", ReferenceID: "CC1.1", LifecycleState: "effective"}}
 	tasks := []domain.EvidenceTask{{ID: "t", ReferenceID: "ET-2",
 		RelatedControls: []domain.Control{{ID: "9", ReferenceID: "cc1.1-renamed"}}}}
-	ents := assembleStatusEntities(nil, controls, tasks)
+	ents := assembleStatusEntities(nil, nil, controls, tasks)
 	var task lifecycle.Entity
 	for _, e := range ents {
 		if e.Type == lifecycle.EntityEvidenceTask {

@@ -117,7 +117,7 @@ func runLifecycleStatusFiltered(cmd *cobra.Command, entityTypes []string, f stat
 		}
 	}
 
-	all, err := buildStatusEntities(store)
+	all, err := buildStatusEntities(store, scheduleStateDir(cfg))
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func buildStatusReport(types []string, f statusFilters, entities []lifecycle.Ent
 	r.Filters.Period, r.Filters.Framework, r.Filters.State = f.period, f.framework, f.state
 	r.Entities = make([]statusEntity, 0, len(entities))
 	for _, e := range entities {
-		complete := lifecycle.IsComplete(e.Type, e.State)
+		complete := e.Complete()
 		r.Entities = append(r.Entities, statusEntity{
 			Type: string(e.Type), Ref: e.Ref, Name: e.Name, State: string(e.State),
 			Frameworks: e.Frameworks, Families: e.Families,
@@ -271,7 +271,15 @@ func formatCompletion(c lifecycle.Completion) string {
 
 // buildStatusEntities reads policies, controls, and evidence tasks from storage
 // and links them so an audit period naming tasks can scope controls and policies.
-func buildStatusEntities(store *storage.Storage) ([]lifecycle.Entity, error) {
+//
+// Lifecycle state comes from <data_dir>/.state/lifecycle_state.yaml, falling
+// back to a lifecycle_state in the entity's own JSON. A corrupt state file is an
+// error, never an empty state.
+func buildStatusEntities(store *storage.Storage, stateDir string) ([]lifecycle.Entity, error) {
+	states, err := lifecycle.NewEntityStateStore(stateDir).Load()
+	if err != nil {
+		return nil, err
+	}
 	policies, err := store.GetAllPolicies()
 	if err != nil {
 		return nil, fmt.Errorf("loading policies: %w", err)
@@ -284,14 +292,14 @@ func buildStatusEntities(store *storage.Storage) ([]lifecycle.Entity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading evidence tasks: %w", err)
 	}
-	return assembleStatusEntities(policies, controls, tasks), nil
+	return assembleStatusEntities(states, policies, controls, tasks), nil
 }
 
 // assembleStatusEntities is the pure core of buildStatusEntities. Synced data
 // links entities from either side (a control lists its tasks, a task lists its
 // controls and policies, a policy lists its controls), by ID or by reference,
 // so every link is resolved against indexes and applied in both directions.
-func assembleStatusEntities(policies []domain.Policy, controls []domain.Control, tasks []domain.EvidenceTask) []lifecycle.Entity {
+func assembleStatusEntities(states *lifecycle.EntityStateFile, policies []domain.Policy, controls []domain.Control, tasks []domain.EvidenceTask) []lifecycle.Entity {
 	polSM, ctlSM, taskSM := lifecycle.NewPolicyStateMachine(), lifecycle.NewControlStateMachine(), lifecycle.NewEvidenceTaskStateMachine()
 
 	ctlEntities := make([]lifecycle.Entity, len(controls))
@@ -300,7 +308,7 @@ func assembleStatusEntities(policies []domain.Policy, controls []domain.Control,
 		ref := firstNonEmpty(c.ReferenceID, c.ID)
 		ctlEntities[i] = lifecycle.Entity{
 			Type: lifecycle.EntityControl, Ref: ref, Name: c.Name,
-			State:      stateOr(c.LifecycleState, ctlSM.Initial),
+			State:      states.Effective(lifecycle.EntityControl, lifecycle.EntityKey(c.ID, c.ReferenceID), c.LifecycleState, ctlSM),
 			Frameworks: controlFrameworks(c),
 			Families:   []string{lifecycle.ControlFamily(ref)},
 		}
@@ -313,7 +321,7 @@ func assembleStatusEntities(policies []domain.Policy, controls []domain.Control,
 	for i, p := range policies {
 		polEntities[i] = lifecycle.Entity{
 			Type: lifecycle.EntityPolicy, Ref: firstNonEmpty(p.ReferenceID, p.ID), Name: p.Name,
-			State:      stateOr(p.LifecycleState, polSM.Initial),
+			State:      states.Effective(lifecycle.EntityPolicy, lifecycle.EntityKey(p.ID, p.ReferenceID), p.LifecycleState, polSM),
 			Frameworks: nonEmpty(p.Framework),
 		}
 		for _, k := range nonEmpty(p.ID, p.ReferenceID) {
@@ -325,9 +333,11 @@ func assembleStatusEntities(policies []domain.Policy, controls []domain.Control,
 	for i, t := range tasks {
 		taskEntities[i] = lifecycle.Entity{
 			Type: lifecycle.EntityEvidenceTask, Ref: firstNonEmpty(t.ReferenceID, t.ID), Name: t.Name,
-			State:      stateOr(t.LifecycleState, taskSM.Initial),
+			State:      states.Effective(lifecycle.EntityEvidenceTask, lifecycle.EntityKey(t.ID, t.ReferenceID), t.LifecycleState, taskSM),
 			Frameworks: taskFrameworks(t), TaskKeys: nonEmpty(t.ID, t.ReferenceID),
 		}
+		taskEntities[i].AcceptedBefore = taskEntities[i].State != lifecycle.EvidenceAccepted &&
+			states.EverReached(lifecycle.EntityEvidenceTask, lifecycle.EntityKey(t.ID, t.ReferenceID), lifecycle.EvidenceAccepted, lifecycle.EvidenceRejected)
 		for _, k := range nonEmpty(t.ID, t.ReferenceID) {
 			taskByKey[lifecycle.CanonicalTaskKey(k)] = i
 		}
@@ -405,13 +415,6 @@ func assembleStatusEntities(policies []domain.Policy, controls []domain.Control,
 	out = append(out, ctlEntities...)
 	out = append(out, taskEntities...)
 	return out
-}
-
-func stateOr(s string, initial lifecycle.State) lifecycle.State {
-	if s == "" {
-		return initial
-	}
-	return lifecycle.State(s)
 }
 
 func controlFrameworks(c domain.Control) []string {
