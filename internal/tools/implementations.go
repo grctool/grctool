@@ -38,7 +38,7 @@ func NewOSFileReader() FileReader {
 
 // Open opens a file for reading
 func (r *OSFileReader) Open(path string) (io.ReadCloser, error) {
-	return os.Open(path)
+	return os.Open(path) // #nosec G304 -- This filesystem adapter opens the exact path selected by its caller.
 }
 
 // Walk walks a directory tree

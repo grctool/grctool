@@ -267,7 +267,7 @@ func (s *SemanticSearch) SaveIndex(path string) error {
 
 // LoadIndex loads an index from a file
 func (s *SemanticSearch) LoadIndex(path string) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- Loading the specified local index file is the public operation.
 	if err != nil {
 		return fmt.Errorf("failed to read index: %w", err)
 	}

@@ -262,7 +262,7 @@ func (loader *GoogleEvidenceMappingsLoader) LoadMappings() (*GoogleEvidenceMappi
 	loader.logger.Debug("Loading Google evidence mappings", logger.String("path", configPath))
 
 	// Read the YAML file
-	data, err := os.ReadFile(configPath)
+	data, err := os.ReadFile(configPath) // #nosec G304 -- The fixed mapping filename is searched in three documented locations in the local workspace.
 	if err != nil {
 		return nil, fmt.Errorf("failed to read mappings file %s: %w", configPath, err)
 	}

@@ -384,6 +384,35 @@ func openStorageRoot(dataDir, absolutePath string) (*os.Root, string, error) {
 	return root, relative, err
 }
 
+func isLocalEvidencePath(path, dataDir string) bool {
+	if strings.Contains(path, "..") {
+		return false
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	root, err := filepath.Abs(dataDir)
+	if err != nil {
+		return false
+	}
+	name, err := filepath.Rel(root, absPath)
+	return err == nil && filepath.IsLocal(name)
+}
+
+func readLocalEvidenceFile(path, dataDir string) ([]byte, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	root, relative, err := openStorageRoot(dataDir, absolutePath)
+	if err != nil {
+		return nil, err
+	}
+	data, readErr := root.ReadFile(relative)
+	return data, errors.Join(readErr, root.Close())
+}
+
 func writeStorageFile(root *os.Root, relative, content string) (err error) {
 	file, err := root.OpenFile(relative, os.O_WRONLY|os.O_CREATE, 0600)
 	if err != nil {

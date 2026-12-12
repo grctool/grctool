@@ -240,7 +240,7 @@ func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, prom
 		return nil, fmt.Errorf("unsafe path: %s", promptFile)
 	}
 
-	promptContent, err := os.ReadFile(promptFile)
+	promptContent, err := readLocalEvidenceFile(promptFile, e.config.Storage.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read prompt file: %w", err)
 	}
@@ -568,23 +568,7 @@ func (e *EvidenceGeneratorTool) generateFinalEvidence(ctx context.Context, taskI
 // Utility methods
 
 func (e *EvidenceGeneratorTool) isPathSafe(path string) bool {
-	// Check for path traversal attempts
-	if strings.Contains(path, "..") {
-		return false
-	}
-
-	// Ensure path is within data directory
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-
-	dataDir, err := filepath.Abs(e.config.Storage.DataDir)
-	if err != nil {
-		return false
-	}
-
-	return strings.HasPrefix(absPath, dataDir)
+	return isLocalEvidencePath(path, e.config.Storage.DataDir)
 }
 
 func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(ctx context.Context, prompt string) string {

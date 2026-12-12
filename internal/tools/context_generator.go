@@ -386,7 +386,7 @@ func (cg *ContextGenerator) extractInterfacesFromFile(filePath string) ([]Interf
 // readDependencies reads module dependencies from go.mod
 func (cg *ContextGenerator) readDependencies(summary *CodebaseSummary) error {
 	goModPath := filepath.Join(cg.rootPath, "go.mod")
-	content, err := os.ReadFile(goModPath)
+	content, err := os.ReadFile(goModPath) // #nosec G304 -- The tool reads only the fixed go.mod filename in the selected repository.
 	if err != nil {
 		return err
 	}
@@ -454,7 +454,7 @@ func (cg *ContextGenerator) analyzeArchitecture(summary *CodebaseSummary) {
 func (cg *ContextGenerator) readModuleDependencies(graph *DependencyGraph) error {
 	// This would typically run `go list -m all` but for simplicity, read go.mod
 	goModPath := filepath.Join(cg.rootPath, "go.mod")
-	content, err := os.ReadFile(goModPath)
+	content, err := os.ReadFile(goModPath) // #nosec G304 -- The module graph reads only the fixed go.mod filename in the selected repository.
 	if err != nil {
 		return err
 	}

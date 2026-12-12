@@ -37,7 +37,7 @@ func testdataDir() string {
 // LoadFixture reads a file from the testdata/ directory and returns the raw bytes.
 func LoadFixture(path string) ([]byte, error) {
 	fullPath := filepath.Join(testdataDir(), path)
-	data, err := os.ReadFile(fullPath)
+	data, err := os.ReadFile(fullPath) // #nosec G304 -- Only test code selects checked-in fixtures for this helper.
 	if err != nil {
 		return nil, fmt.Errorf("loading fixture %s: %w", path, err)
 	}

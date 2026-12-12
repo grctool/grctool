@@ -181,7 +181,7 @@ func (client *GitHubClient) makeRESTRequest(ctx context.Context, method, endpoin
 	// Check for rate limiting
 	if resp.StatusCode == 403 && resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		resetTime := resp.Header.Get("X-RateLimit-Reset")
-		resp.Body.Close()
+		_ = resp.Body.Close() // #nosec G104 -- The rejected response is discarded, and the rate-limit error is returned below.
 		return nil, fmt.Errorf("GitHub API rate limit exceeded, reset time: %s", resetTime)
 	}
 

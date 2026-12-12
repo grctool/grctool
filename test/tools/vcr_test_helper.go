@@ -497,11 +497,11 @@ func CreateTestDataFiles(t *testing.T, baseDir string, files map[string]string) 
 
 		// Create directory if it doesn't exist
 		dir := filepath.Dir(fullPath)
-		err := os.MkdirAll(dir, 0755)
+		err := os.MkdirAll(dir, 0755) // #nosec G301 -- The caller creates a test-owned workspace containing synthetic fixture documents.
 		require.NoError(t, err)
 
 		// Create the file
-		err = os.WriteFile(fullPath, []byte(content), 0644)
+		err = os.WriteFile(fullPath, []byte(content), 0644) // #nosec G306 -- The data is synthetic test content written under the test-owned workspace.
 		require.NoError(t, err)
 	}
 }

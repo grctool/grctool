@@ -81,11 +81,11 @@ func (g *GoldenFile) updateGoldenFile(t *testing.T, actual []byte, goldenPath st
 
 	// Ensure directory exists
 	dir := filepath.Dir(goldenPath)
-	err := os.MkdirAll(dir, 0755)
+	err := os.MkdirAll(dir, 0755) // #nosec G301 -- These directories hold expected test outputs for version control.
 	require.NoError(t, err, "failed to create golden file directory: %s", dir)
 
 	// Write the golden file
-	err = os.WriteFile(goldenPath, actual, 0644)
+	err = os.WriteFile(goldenPath, actual, 0644) // #nosec G306 -- Golden updates write expected test output intended for version control.
 	require.NoError(t, err, "failed to write golden file: %s", goldenPath)
 
 	t.Logf("Updated golden file: %s", goldenPath)
@@ -96,7 +96,7 @@ func (g *GoldenFile) compareWithGoldenFile(t *testing.T, actual []byte, goldenPa
 	t.Helper()
 
 	// Read the golden file
-	expected, err := os.ReadFile(goldenPath)
+	expected, err := os.ReadFile(goldenPath) // #nosec G304 -- The test chooses the local golden output to compare.
 	if os.IsNotExist(err) {
 		t.Fatalf("Golden file does not exist: %s\n"+
 			"Run with -update flag or set UPDATE_GOLDEN=1 to create it:\n"+

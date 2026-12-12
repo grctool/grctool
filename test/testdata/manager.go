@@ -64,7 +64,7 @@ func (m *TestDataManager) LoadEvidenceFixture(name string) []byte {
 // Load file contents
 func (m *TestDataManager) loadFile(relativePath string) []byte {
 	fullPath := filepath.Join(m.baseDir, relativePath)
-	content, err := os.ReadFile(fullPath)
+	content, err := os.ReadFile(fullPath) // #nosec G304 -- The fixture name is selected by local test code.
 	if err != nil {
 		panic("Failed to load test fixture: " + fullPath + " - " + err.Error())
 	}
@@ -107,7 +107,7 @@ func (m *TestDataManager) CreateCompleteTestWorkspace(t *testing.T, config TestW
 	// Create terraform files
 	if len(config.TerraformFixtures) > 0 {
 		tfDir := filepath.Join(tempDir, "terraform")
-		require.NoError(t, os.MkdirAll(tfDir, 0755))
+		require.NoError(t, os.MkdirAll(tfDir, 0755)) // #nosec G301 -- The temporary Terraform fixture directory contains synthetic test input.
 		for _, fixture := range config.TerraformFixtures {
 			content := m.LoadTerraformFixture(fixture)
 			filePath := filepath.Join(tfDir, fixture+".tf")
@@ -118,7 +118,7 @@ func (m *TestDataManager) CreateCompleteTestWorkspace(t *testing.T, config TestW
 	// Create GitHub files
 	if len(config.GitHubFixtures) > 0 {
 		ghDir := filepath.Join(tempDir, ".github")
-		require.NoError(t, os.MkdirAll(ghDir, 0755))
+		require.NoError(t, os.MkdirAll(ghDir, 0755)) // #nosec G301 -- The temporary GitHub fixture directory contains synthetic test input.
 		for _, fixture := range config.GitHubFixtures {
 			content := m.LoadGitHubFixture(fixture)
 			filePath := filepath.Join(ghDir, fixture+".json")
@@ -129,7 +129,7 @@ func (m *TestDataManager) CreateCompleteTestWorkspace(t *testing.T, config TestW
 	// Create evidence files
 	if len(config.EvidenceFixtures) > 0 {
 		evidenceDir := filepath.Join(tempDir, "evidence")
-		require.NoError(t, os.MkdirAll(evidenceDir, 0755))
+		require.NoError(t, os.MkdirAll(evidenceDir, 0755)) // #nosec G301 -- The temporary evidence fixture directory contains synthetic test input.
 		for _, fixture := range config.EvidenceFixtures {
 			content := m.LoadEvidenceFixture(fixture)
 			filePath := filepath.Join(evidenceDir, fixture+".json")
@@ -158,11 +158,11 @@ type TestWorkspaceConfig struct {
 func writeFile(t *testing.T, filePath string, content []byte) {
 	// Create directory if it doesn't exist
 	dir := filepath.Dir(filePath)
-	err := os.MkdirAll(dir, 0755)
+	err := os.MkdirAll(dir, 0755) // #nosec G301 -- The caller creates a workspace from checked-in test fixtures in a test-owned directory.
 	require.NoError(t, err)
 
 	// Write the file
-	err = os.WriteFile(filePath, content, 0644)
+	err = os.WriteFile(filePath, content, 0644) // #nosec G306 -- The content is a checked-in fixture written to a private test workspace.
 	require.NoError(t, err)
 }
 

@@ -50,7 +50,7 @@ func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string,
 	}
 	defer os.RemoveAll(tmpDir)
 	tmpPath := filepath.Join(tmpDir, filename)
-	tmpFile, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	tmpFile, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- The file is exclusively created from a validated basename in a new private temporary directory.
 	if err != nil {
 		return fmt.Errorf("stage evidence file: %w", err)
 	}
@@ -160,7 +160,7 @@ func (p *TugboatDataProvider) DownloadAttachment(ctx context.Context, attachment
 		return nil, "", fmt.Errorf("download attachment %s: %w", attachmentID, err)
 	}
 	if response.StatusCode != http.StatusOK {
-		response.Body.Close()
+		_ = response.Body.Close() // #nosec G104 -- The rejected download body is discarded and the HTTP status is returned.
 		return nil, "", fmt.Errorf("download attachment %s: unexpected status %d", attachmentID, response.StatusCode)
 	}
 	return attachmentBody{response.Body, response.ContentLength}, resp.OriginalFilename, nil

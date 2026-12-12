@@ -71,10 +71,16 @@ func TestStorageToolsRejectPathsOutsideDataRoot(t *testing.T) {
 	cfg := newTestConfig(dataDir)
 	read := NewStorageReadTool(cfg, testhelpers.NewStubLogger())
 	write := NewStorageWriteTool(cfg, testhelpers.NewStubLogger())
+	validator := &EvidenceValidatorTool{config: cfg}
+	generator := &EvidenceGeneratorTool{config: cfg}
 	for _, path := range []string{outside, link} {
 		_, _, err := read.Execute(context.Background(), map[string]interface{}{"path": path})
 		require.Error(t, err)
 		_, _, err = write.Execute(context.Background(), map[string]interface{}{"path": path, "content": "changed"})
+		require.Error(t, err)
+		_, err = validator.validateEvidenceFile(context.Background(), path, "basic")
+		require.Error(t, err)
+		_, err = generator.generateFromPromptFile(context.Background(), path, nil, "markdown", dataDir)
 		require.Error(t, err)
 	}
 	data, err := os.ReadFile(outside)

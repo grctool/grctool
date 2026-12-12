@@ -18,6 +18,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -220,12 +221,11 @@ func (e *EvidenceValidatorTool) validateEvidenceFile(ctx context.Context, filePa
 		return nil, fmt.Errorf("unsafe path: %s", filePath)
 	}
 
-	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+	// Read file content
+	content, err := readLocalEvidenceFile(filePath, e.config.Storage.DataDir)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("evidence file does not exist: %s", filePath)
 	}
-
-	// Read file content
-	content, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read evidence file: %w", err)
 	}
@@ -665,23 +665,7 @@ func (e *EvidenceValidatorTool) generateSummary(result *EvidenceValidationResult
 // Utility methods
 
 func (e *EvidenceValidatorTool) isPathSafe(path string) bool {
-	// Check for path traversal attempts
-	if strings.Contains(path, "..") {
-		return false
-	}
-
-	// Ensure path is within data directory
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-
-	dataDir, err := filepath.Abs(e.config.Storage.DataDir)
-	if err != nil {
-		return false
-	}
-
-	return strings.HasPrefix(absPath, dataDir)
+	return isLocalEvidencePath(path, e.config.Storage.DataDir)
 }
 
 func (e *EvidenceValidatorTool) detectFormat(filePath, content string) string {
