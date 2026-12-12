@@ -621,6 +621,7 @@ func runPolicyImport(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer ec.close()
+	defer ec.store.Hold()()
 	ops, err := policyOps(ec)
 	if err != nil {
 		return err
@@ -659,6 +660,7 @@ func runControlImport(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer ec.close()
+	defer ec.store.Hold()()
 	ops, err := controlOps(ec)
 	if err != nil {
 		return err
