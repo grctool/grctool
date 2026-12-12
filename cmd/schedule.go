@@ -18,6 +18,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/scheduler"
@@ -55,8 +57,33 @@ var scheduleListCmd = &cobra.Command{
 var scheduleStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show schedule status and what's due",
-	Long:  `Show which schedules are due now, upcoming, and recently completed, including each schedule's audit period and whether that period is collecting.`,
-	RunE:  runScheduleStatus,
+	Long: `Show which schedules are due now, upcoming, and recently completed, including each schedule's audit period and whether that period is collecting.
+
+Evidence tasks are grouped as overdue, due this week, due this month, and upcoming, with each task's schedule, last collected date, and next due date.
+Use --output json for the same information as one JSON document.`,
+	RunE: runScheduleStatus,
+}
+
+// scheduleStatusReport is the JSON document of `schedule status --output json`.
+type scheduleStatusReport struct {
+	Overdue           []scheduleStatusEntry       `json:"overdue"`
+	DueNow            []scheduleStatusEntry       `json:"due_now"`
+	Upcoming          []scheduleStatusEntry       `json:"upcoming"`
+	RecentlyCompleted []scheduleStatusEntry       `json:"recently_completed"`
+	Tasks             *scheduler.TaskDueGrouping  `json:"tasks,omitempty"`
+	PoliciesDue       []scheduler.PolicyReview    `json:"policies_due_for_review"`
+	ControlsOverdue   []scheduler.ControlTestFlag `json:"controls_overdue_for_testing"`
+}
+
+// scheduleStatusEntry is one schedule in the JSON status document.
+type scheduleStatusEntry struct {
+	Name       string `json:"name"`
+	Period     string `json:"period,omitempty"`
+	Collecting string `json:"collecting,omitempty"`
+	LastRun    string `json:"last_run,omitempty"`
+	NextDue    string `json:"next_due,omitempty"`
+	RunCount   int    `json:"run_count,omitempty"`
+	LastError  string `json:"last_error,omitempty"`
 }
 
 // scheduleRunCmd executes due schedules.
@@ -77,13 +104,25 @@ Use --output json for a list of schedules that ran or were skipped.
 A schedule bound to an audit period is skipped when that period is not collecting, unless --force is set.
 Schedules with no audit period run as usual.
 
-Tool execution is performed via the evidence collection orchestrator.
-Schedules are marked completed/failed after execution.`,
+Flags override the YAML defaults:
+  --schedule NAME  run that schedule (repeatable; same as the positional name)
+  --parallel N     collect up to N evidence tasks at once (YAML: schedules.parallel, default 1)
+
+Tool execution is performed via the evidence collection orchestrator. Tools
+within a task always run in order. One failing task does not stop the others,
+and each task reports its own status ("ok", "failed", "skipped").
+Schedules are marked completed/failed after execution.
+
+Exit codes:
+  0  every schedule that ran succeeded (skipped schedules are not failures)
+  1  partial failure: at least one schedule had a failing task; the others ran
+  2  config error: bad flag value, unknown schedule, or unreadable config`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runScheduleRun,
 }
 
 func init() {
+	scheduleStatusCmd.Flags().String("output", "", "output format: json (default: human text)")
 	rootCmd.AddCommand(scheduleCmd)
 	scheduleCmd.AddCommand(scheduleListCmd)
 	scheduleCmd.AddCommand(scheduleStatusCmd)
@@ -94,6 +133,8 @@ func init() {
 	scheduleRunCmd.Flags().Bool("force", false, "run even if not due or the audit period is not collecting")
 	scheduleRunCmd.Flags().String("output", "", "output format: json (default: human text)")
 	scheduleRunCmd.Flags().String("event", "", "run enabled schedules listening for this event")
+	scheduleRunCmd.Flags().Int("parallel", 0, "evidence tasks to collect at once (default: schedules.parallel in .grctool.yaml, else 1)")
+	scheduleRunCmd.Flags().StringArray("schedule", nil, "run this schedule by name; repeat to run several (same as the positional name)")
 	scheduleRunCmd.Flags().String("control", "", "run evidence tasks mapped to this control reference")
 }
 
@@ -110,6 +151,10 @@ func loadScheduler() (*scheduler.Scheduler, error) {
 	cfg, err := config.Load()
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
+	}
+
+	if err := scheduler.ValidateConfig(cfg.Schedules); err != nil {
+		return nil, configError(err)
 	}
 
 	stateDir := scheduleStateDir(cfg)
@@ -167,6 +212,8 @@ type scheduleRunRecord struct {
 	Period   string `json:"period"`
 	Result   string `json:"result"`
 	Reason   string `json:"reason,omitempty"`
+	// Tasks is each evidence task's own status for schedules that ran.
+	Tasks []scheduler.TaskStatus `json:"tasks,omitempty"`
 }
 
 func runScheduleList(cmd *cobra.Command, args []string) error {
@@ -255,6 +302,13 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	out := cmd.OutOrStdout()
+	format, _ := cmd.Flags().GetString("output")
+	if format != "" && format != "json" {
+		return configError(fmt.Errorf("unsupported --output %q (want json)", format))
+	}
+	if format == "json" {
+		return writeScheduleStatusJSON(out, cfg, s, state, due, now)
+	}
 
 	// Build lookup for due schedules.
 	dueSet := make(map[string]bool, len(due))
@@ -369,6 +423,26 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 		return
 	}
 
+	grouping := groupEvidenceTasks(cfg, tasks, now)
+	if grouping == nil {
+		return
+	}
+	printTaskGrouping(out, grouping)
+}
+
+// taskScheduleName is the schedule a task's tool mapping names, or "".
+func taskScheduleName(cfg *config.Config, ref string) string {
+	for _, m := range cfg.Schedules.TaskMappings {
+		if m.TaskRef == ref {
+			return m.Schedule
+		}
+	}
+	return ""
+}
+
+// groupEvidenceTasks groups scheduled evidence tasks by due urgency.
+// It returns nil when no task has a due date.
+func groupEvidenceTasks(cfg *config.Config, tasks []domain.EvidenceTask, now time.Time) *scheduler.TaskDueGrouping {
 	var details []scheduler.TaskDueDetail
 	for _, t := range tasks {
 		ref := t.ReferenceID
@@ -380,27 +454,44 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 			continue
 		}
 		details = append(details, scheduler.TaskDueDetail{
-			TaskRef:   ref,
-			TaskName:  t.Name,
-			Category:  category,
-			DueDate:   t.NextDue,
-			DaysUntil: daysUntil,
+			TaskRef:       ref,
+			TaskName:      t.Name,
+			Schedule:      taskScheduleName(cfg, ref),
+			LastCollected: t.LastCollected,
+			Category:      category,
+			DueDate:       t.NextDue,
+			DaysUntil:     daysUntil,
 		})
 	}
 
 	if len(details) == 0 {
-		return
+		return nil
 	}
+	return scheduler.GroupTasksByDue(details)
+}
 
-	grouping := scheduler.GroupTasksByDue(details)
+// taskLine formats one task row with its schedule, last collected, and due dates.
+func taskLine(d scheduler.TaskDueDetail, when string) string {
+	sched := d.Schedule
+	if sched == "" {
+		sched = "-"
+	}
+	last := "never"
+	if d.LastCollected != nil && !d.LastCollected.IsZero() {
+		last = d.LastCollected.Format("2006-01-02")
+	}
+	return fmt.Sprintf("  %s  %s  (%s, due: %s, schedule: %s, last collected: %s)",
+		d.TaskRef, d.TaskName, when, d.DueDate.Format("2006-01-02"), sched, last)
+}
+
+func printTaskGrouping(out interface{ Write([]byte) (int, error) }, grouping *scheduler.TaskDueGrouping) {
 
 	fmt.Fprintln(out, "=== Evidence Tasks: Overdue ===")
 	if len(grouping.Overdue) == 0 {
 		fmt.Fprintln(out, "  No overdue tasks.")
 	} else {
 		for _, d := range grouping.Overdue {
-			fmt.Fprintf(out, "  %s  %s  (overdue %d days, due: %s)\n",
-				d.TaskRef, d.TaskName, -d.DaysUntil, d.DueDate.Format("2006-01-02"))
+			fmt.Fprintln(out, taskLine(d, fmt.Sprintf("overdue %d days", -d.DaysUntil)))
 		}
 	}
 	fmt.Fprintln(out)
@@ -410,8 +501,7 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 		fmt.Fprintln(out, "  No tasks due this week.")
 	} else {
 		for _, d := range grouping.DueThisWeek {
-			fmt.Fprintf(out, "  %s  %s  (due in %d days, due: %s)\n",
-				d.TaskRef, d.TaskName, d.DaysUntil, d.DueDate.Format("2006-01-02"))
+			fmt.Fprintln(out, taskLine(d, fmt.Sprintf("due in %d days", d.DaysUntil)))
 		}
 	}
 	fmt.Fprintln(out)
@@ -421,8 +511,7 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 		fmt.Fprintln(out, "  No tasks due this month.")
 	} else {
 		for _, d := range grouping.DueThisMonth {
-			fmt.Fprintf(out, "  %s  %s  (due in %d days, due: %s)\n",
-				d.TaskRef, d.TaskName, d.DaysUntil, d.DueDate.Format("2006-01-02"))
+			fmt.Fprintln(out, taskLine(d, fmt.Sprintf("due in %d days", d.DaysUntil)))
 		}
 	}
 	fmt.Fprintln(out)
@@ -432,8 +521,7 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 		fmt.Fprintln(out, "  No upcoming tasks.")
 	} else {
 		for _, d := range grouping.Upcoming {
-			fmt.Fprintf(out, "  %s  %s  (due in %d days, due: %s)\n",
-				d.TaskRef, d.TaskName, d.DaysUntil, d.DueDate.Format("2006-01-02"))
+			fmt.Fprintln(out, taskLine(d, fmt.Sprintf("due in %d days", d.DaysUntil)))
 		}
 	}
 }
@@ -496,6 +584,70 @@ func printControlTests(out interface{ Write([]byte) (int, error) }, cfg *config.
 	fmt.Fprintln(out)
 }
 
+// writeScheduleStatusJSON writes the status document used by external dashboards.
+func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Scheduler, state *scheduler.SchedulerState, due []scheduler.Schedule, now time.Time) error {
+	report := scheduleStatusReport{
+		Overdue: []scheduleStatusEntry{}, DueNow: []scheduleStatusEntry{},
+		Upcoming: []scheduleStatusEntry{}, RecentlyCompleted: []scheduleStatusEntry{},
+		PoliciesDue: []scheduler.PolicyReview{}, ControlsOverdue: []scheduler.ControlTestFlag{},
+	}
+	dueSet := map[string]bool{}
+	for _, d := range due {
+		dueSet[d.Name] = true
+	}
+	entry := func(name string) scheduleStatusEntry {
+		period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
+		if period == "-" {
+			period = ""
+		}
+		e := scheduleStatusEntry{Name: name, Period: period, Collecting: collecting}
+		if ss, ok := state.Schedules[name]; ok {
+			if !ss.LastRun.IsZero() {
+				e.LastRun = ss.LastRun.Format(time.RFC3339)
+			}
+			if !ss.NextDue.IsZero() {
+				e.NextDue = ss.NextDue.Format(time.RFC3339)
+			}
+			e.RunCount, e.LastError = ss.RunCount, ss.LastError
+		}
+		return e
+	}
+	for _, sc := range cfg.Schedules.Schedules {
+		if !sc.Enabled {
+			continue
+		}
+		e := entry(sc.Name)
+		switch {
+		case dueSet[sc.Name] && e.LastError != "":
+			report.Overdue = append(report.Overdue, e)
+		case dueSet[sc.Name]:
+			report.DueNow = append(report.DueNow, e)
+		default:
+			report.Upcoming = append(report.Upcoming, e)
+		}
+		if e.LastRun != "" {
+			report.RecentlyCompleted = append(report.RecentlyCompleted, e)
+		}
+	}
+
+	if store, err := storage.NewStorage(cfg.Storage); err == nil {
+		if tasks, err := store.GetAllEvidenceTasks(); err == nil {
+			report.Tasks = groupEvidenceTasks(cfg, tasks, now)
+		}
+		if policies, err := store.GetAllPolicies(); err == nil {
+			if items := scheduler.PolicyReviewsDue(policies, cfg.Lifecycle.PolicyReviewCadence, cfg.Lifecycle.PolicyReviewReminder, now); items != nil {
+				report.PoliciesDue = items
+			}
+		}
+		if controls, err := store.GetAllControls(); err == nil {
+			if items := scheduler.ControlsOverdueForTesting(controls, cfg.Lifecycle.ControlTestCadence, now); items != nil {
+				report.ControlsOverdue = items
+			}
+		}
+	}
+	return writeJSON(out, report)
+}
+
 // configuredAuditPeriod returns the audit period named on a schedule, or "".
 func configuredAuditPeriod(cfg *config.Config, name string) string {
 	if cfg == nil {
@@ -515,20 +667,37 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	format, _ := cmd.Flags().GetString("output")
 	eventName, _ := cmd.Flags().GetString("event")
 	controlRef, _ := cmd.Flags().GetString("control")
+	parallelFlag, _ := cmd.Flags().GetInt("parallel")
+	scheduleFlags, _ := cmd.Flags().GetStringArray("schedule")
 	if format != "" && format != "json" {
-		return fmt.Errorf("unsupported --output %q (want json)", format)
+		return configError(fmt.Errorf("unsupported --output %q (want json)", format))
 	}
 	if eventName != "" && controlRef != "" {
-		return fmt.Errorf("--event and --control cannot be combined")
+		return configError(fmt.Errorf("--event and --control cannot be combined"))
 	}
-	if len(args) == 1 && (eventName != "" || controlRef != "") {
-		return fmt.Errorf("a schedule name cannot be combined with --event or --control")
+	names := scheduleNames(args, scheduleFlags)
+	if len(names) > 0 && (eventName != "" || controlRef != "") {
+		return configError(fmt.Errorf("a schedule name cannot be combined with --event or --control"))
+	}
+	if parallelFlag < 0 {
+		return configError(fmt.Errorf("--parallel must be 1 or more, got %d", parallelFlag))
 	}
 	asJSON := format == "json"
+	cmd.SilenceUsage = true
 
 	s, err := loadScheduler()
 	if err != nil {
-		return err
+		return configError(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return configError(fmt.Errorf("loading config: %w", err))
+	}
+	parallel := effectiveParallel(parallelFlag, cfg.Schedules.Parallel)
+	for _, name := range names {
+		if !scheduleConfigured(cfg, name) {
+			return configError(fmt.Errorf("schedule %q not found in configuration", name))
+		}
 	}
 
 	now := time.Now()
@@ -537,7 +706,7 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 
 	switch {
 	case controlRef != "":
-		rec, err := runControlSchedule(cmd, controlRef, dryRun, asJSON)
+		rec, err := runControlSchedule(cmd, controlRef, dryRun, asJSON, parallel)
 		if err != nil {
 			return err
 		}
@@ -551,15 +720,17 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 		} else {
 			orch := loadOrchestrator(s)
 			for _, match := range matches {
-				records = append(records, runOneSchedule(cmd, s, orch, match, now, dryRun, force, asJSON))
+				records = append(records, runOneSchedule(cmd, s, orch, match, now, dryRun, force, asJSON, parallel))
 			}
 		}
-	case len(args) == 1:
-		rec, err := runNamedSchedule(cmd, s, args[0], now, dryRun, force, asJSON)
-		if err != nil {
-			return err
+	case len(names) > 0:
+		for _, name := range names {
+			rec, err := runNamedSchedule(cmd, s, name, now, dryRun, force, asJSON, parallel)
+			if err != nil {
+				return err
+			}
+			records = append(records, rec)
 		}
-		records = append(records, rec)
 	default:
 		due, err := s.GetDueSchedules(now)
 		if err != nil {
@@ -573,19 +744,83 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 		} else {
 			orch := loadOrchestrator(s)
 			for _, d := range due {
-				records = append(records, runOneSchedule(cmd, s, orch, d, now, dryRun, force, asJSON))
+				records = append(records, runOneSchedule(cmd, s, orch, d, now, dryRun, force, asJSON, parallel))
 			}
 		}
 	}
 
 	if asJSON {
-		return writeJSON(out, records)
+		if err := writeJSON(out, records); err != nil {
+			return err
+		}
+	}
+	if failed := failedSchedules(records); len(failed) > 0 {
+		return &ExitError{Code: ExitPartialFailure, Err: fmt.Errorf(
+			"%d of %d schedules had failing tasks: %s", len(failed), len(records), strings.Join(failed, ", "))}
 	}
 	return nil
 }
 
+// scheduleNames merges the positional schedule name and --schedule values,
+// dropping blanks and repeats, in the order given.
+func scheduleNames(args, flagValues []string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, n := range append(append([]string{}, args...), flagValues...) {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		names = append(names, n)
+	}
+	return names
+}
+
+// effectiveParallel picks the --parallel value when set, else the YAML default,
+// else 1.
+func effectiveParallel(flagValue, yamlValue int) int {
+	switch {
+	case flagValue > 0:
+		return flagValue
+	case yamlValue > 0:
+		return yamlValue
+	default:
+		return 1
+	}
+}
+
+// postSyncParallel is the YAML parallelism for schedules run after a sync.
+func postSyncParallel() int {
+	cfg, err := config.Load()
+	if err != nil {
+		return 1
+	}
+	return effectiveParallel(0, cfg.Schedules.Parallel)
+}
+
+func scheduleConfigured(cfg *config.Config, name string) bool {
+	for _, sc := range cfg.Schedules.Schedules {
+		if sc.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// failedSchedules lists the schedules whose run failed.
+func failedSchedules(records []scheduleRunRecord) []string {
+	var failed []string
+	for _, r := range records {
+		if r.Result == "failed" {
+			failed = append(failed, r.Schedule)
+		}
+	}
+	return failed
+}
+
 // runNamedSchedule runs a specific schedule by name.
-func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, now time.Time, dryRun, force, asJSON bool) (scheduleRunRecord, error) {
+func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, now time.Time, dryRun, force, asJSON bool, parallel int) (scheduleRunRecord, error) {
 	out := cmd.OutOrStdout()
 
 	cfg, err := config.Load()
@@ -603,7 +838,7 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 	}
 
 	if found == nil {
-		return scheduleRunRecord{}, fmt.Errorf("schedule %q not found in configuration", name)
+		return scheduleRunRecord{}, configError(fmt.Errorf("schedule %q not found in configuration", name))
 	}
 
 	kind := scheduler.NormalizeTrigger(found.Trigger)
@@ -616,10 +851,10 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 
 	if !force {
 		if reason := auditPeriodSkipReason(s, sched.AuditPeriod, now); reason != "" {
-			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON, parallel), nil
 		}
 		if explicit {
-			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+			return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON, parallel), nil
 		}
 
 		due, err := s.GetDueSchedules(now)
@@ -648,13 +883,13 @@ func runNamedSchedule(cmd *cobra.Command, s *scheduler.Scheduler, name string, n
 		}
 	}
 
-	return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON), nil
+	return runOneSchedule(cmd, s, nil, sched, now, dryRun, force, asJSON, parallel), nil
 }
 
 // runOneSchedule executes, previews, or skips one schedule. Human text matches
 // the historical schedule run output when asJSON is false. orch may be nil;
 // it is created only when the schedule actually runs.
-func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.Orchestrator, sched scheduler.Schedule, now time.Time, dryRun, force, asJSON bool) scheduleRunRecord {
+func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.Orchestrator, sched scheduler.Schedule, now time.Time, dryRun, force, asJSON bool, parallel int) scheduleRunRecord {
 	out := cmd.OutOrStdout()
 	rec := scheduleRunRecord{Schedule: sched.Name, Period: sched.AuditPeriod}
 
@@ -690,7 +925,8 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 	if orch == nil {
 		orch = loadOrchestrator(s)
 	}
-	summary := executeSchedule(cmd.Context(), orch, sched)
+	summary := executeScheduleParallel(cmd.Context(), orch, sched, parallel)
+	rec.Tasks = summary.Tasks
 	if !asJSON {
 		printCollectionSummary(out, summary)
 	}
@@ -712,7 +948,7 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 }
 
 // runControlSchedule runs the evidence tasks linked to one control.
-func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool) (scheduleRunRecord, error) {
+func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool, parallel int) (scheduleRunRecord, error) {
 	out := cmd.OutOrStdout()
 	rec := scheduleRunRecord{Schedule: "control:" + ref}
 
@@ -774,7 +1010,8 @@ func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool) (sc
 	if !asJSON {
 		fmt.Fprintf(out, "Testing control %s via tasks: %s\n", ref, strings.Join(refs, ", "))
 	}
-	summary := orch.Execute(cmd.Context(), orch.BuildPlan(refs), toolExecutor)
+	summary := orch.ExecuteParallel(cmd.Context(), orch.BuildPlan(refs), collectToolExecutor, parallel)
+	rec.Tasks = summary.Tasks
 	if !asJSON {
 		printCollectionSummary(out, summary)
 	}
@@ -815,7 +1052,7 @@ func runPostSyncSchedules(cmd *cobra.Command) {
 	now := time.Now()
 	orch := loadOrchestrator(s)
 	for _, sched := range s.SchedulesForEvent(scheduler.EventPostSync) {
-		runOneSchedule(cmd, s, orch, sched, now, false, false, false)
+		runOneSchedule(cmd, s, orch, sched, now, false, false, false, postSyncParallel())
 	}
 }
 
@@ -849,15 +1086,24 @@ func toolExecutor(ctx context.Context, toolName string, params map[string]interf
 	return result, err
 }
 
+// collectToolExecutor runs one tool for schedule collection. Tests replace it
+// with a stub so exit-code behavior does not depend on the live tool registry.
+var collectToolExecutor scheduler.Executor = toolExecutor
+
 // executeSchedule runs a single schedule through the orchestrator.
 func executeSchedule(ctx context.Context, orch *scheduler.Orchestrator, sched scheduler.Schedule) *scheduler.CollectionSummary {
+	return executeScheduleParallel(ctx, orch, sched, 1)
+}
+
+// executeScheduleParallel runs a schedule's mapped tasks, up to parallel at once.
+func executeScheduleParallel(ctx context.Context, orch *scheduler.Orchestrator, sched scheduler.Schedule, parallel int) *scheduler.CollectionSummary {
 	mappings := orch.GetMappingsForSchedule(sched.Name)
 	var taskRefs []string
 	for _, m := range mappings {
 		taskRefs = append(taskRefs, m.TaskRef)
 	}
 	plan := orch.BuildPlan(taskRefs)
-	return orch.Execute(ctx, plan, toolExecutor)
+	return orch.ExecuteParallel(ctx, plan, collectToolExecutor, parallel)
 }
 
 // printCollectionSummary outputs the per-task results and overall summary of a collection run.
@@ -878,6 +1124,15 @@ func printCollectionSummary(out interface{ Write([]byte) (int, error) }, summary
 				}
 			}
 			fmt.Fprintf(out, "    - %s: %s (%s)\n", r.ToolName, status, r.Duration.Round(time.Millisecond))
+		}
+	}
+	for _, t := range summary.Tasks {
+		if t.Status == scheduler.TaskStatusOK {
+			fmt.Fprintf(out, "  Task status %s: ok\n", t.TaskRef)
+		} else if t.Error != "" {
+			fmt.Fprintf(out, "  Task status %s: %s (%s)\n", t.TaskRef, t.Status, t.Error)
+		} else {
+			fmt.Fprintf(out, "  Task status %s: %s\n", t.TaskRef, t.Status)
 		}
 	}
 	fmt.Fprintf(out, "  Tasks: %d | Tools: %d | Succeeded: %d | Failed: %d | Skipped: %d | Duration: %s\n",
