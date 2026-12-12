@@ -109,7 +109,7 @@ func TestTugboatDataProvider_EvidenceSubmitterContract(t *testing.T) {
 			case r.URL.Path == "/api/org_evidence_attachment/":
 				taskID := r.URL.Query().Get("org_evidence")
 				if taskID == "327992" {
-					json.NewEncoder(w).Encode(map[string]interface{}{
+					if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 						"results": []map[string]interface{}{
 							{
 								"id": 1001, "collected": "2026-03-15", "type": "file",
@@ -120,16 +120,22 @@ func TestTugboatDataProvider_EvidenceSubmitterContract(t *testing.T) {
 							},
 						},
 						"count": 1, "num_pages": 1,
-					})
+					}); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else {
-					json.NewEncoder(w).Encode(map[string]interface{}{
+					if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 						"results": []interface{}{}, "count": 0, "num_pages": 0,
-					})
+					}); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}
 			default:
-				json.NewEncoder(w).Encode(map[string]interface{}{
+				if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 					"results": []interface{}{}, "count": 0, "num_pages": 0,
-				})
+				}); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			}
 		}))
 		t.Cleanup(server.Close)

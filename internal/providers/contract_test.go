@@ -403,16 +403,24 @@ func TestTugboatDataProvider_Contract(t *testing.T) {
 				if id == "" {
 					// List endpoint
 					if strings.Contains(query, "framework=NONEXISTENT_FRAMEWORK_XYZ") {
-						json.NewEncoder(w).Encode(emptyPolicyListJSON)
+						if responseErr := json.NewEncoder(w).Encode(emptyPolicyListJSON); responseErr != nil {
+							t.Errorf("write HTTP test response: %v", responseErr)
+						}
 						return
 					}
 					if strings.Contains(query, "page=9999") {
-						json.NewEncoder(w).Encode(emptyPolicyListJSON)
+						if responseErr := json.NewEncoder(w).Encode(emptyPolicyListJSON); responseErr != nil {
+							t.Errorf("write HTTP test response: %v", responseErr)
+						}
 						return
 					}
-					json.NewEncoder(w).Encode(policyListJSON)
+					if responseErr := json.NewEncoder(w).Encode(policyListJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else if id == policyID {
-					json.NewEncoder(w).Encode(policyDetailJSON)
+					if responseErr := json.NewEncoder(w).Encode(policyDetailJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else {
 					w.WriteHeader(http.StatusNotFound)
 					fmt.Fprintf(w, `{"error":{"code":"not_found","message":"policy not found"}}`)
@@ -422,9 +430,13 @@ func TestTugboatDataProvider_Contract(t *testing.T) {
 			case strings.HasPrefix(path, "/api/org_control/"):
 				id := extractID(path, "/api/org_control/")
 				if id == "" {
-					json.NewEncoder(w).Encode(controlListJSON)
+					if responseErr := json.NewEncoder(w).Encode(controlListJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else if id == controlID {
-					json.NewEncoder(w).Encode(controlDetailJSON)
+					if responseErr := json.NewEncoder(w).Encode(controlDetailJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else {
 					w.WriteHeader(http.StatusNotFound)
 					fmt.Fprintf(w, `{"error":{"code":"not_found","message":"control not found"}}`)
@@ -434,9 +446,13 @@ func TestTugboatDataProvider_Contract(t *testing.T) {
 			case strings.HasPrefix(path, "/api/org_evidence/"):
 				id := extractID(path, "/api/org_evidence/")
 				if id == "" {
-					json.NewEncoder(w).Encode(evidenceListJSON)
+					if responseErr := json.NewEncoder(w).Encode(evidenceListJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else if id == evidenceID {
-					json.NewEncoder(w).Encode(evidenceDetailJSON)
+					if responseErr := json.NewEncoder(w).Encode(evidenceDetailJSON); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				} else {
 					w.WriteHeader(http.StatusNotFound)
 					fmt.Fprintf(w, `{"error":{"code":"not_found","message":"evidence task not found"}}`)

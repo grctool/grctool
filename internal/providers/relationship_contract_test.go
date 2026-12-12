@@ -118,17 +118,21 @@ func TestTugboatDataProvider_RelationshipContract(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.URL.Path == "/api/org_evidence/" && r.URL.Query().Get("control_id") == "778805":
-				json.NewEncoder(w).Encode(map[string]interface{}{
+				if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 					"results": []map[string]interface{}{
 						{"id": 327992, "name": "GitHub Access Controls", "completed": false},
 					},
 					"count": 1, "num_pages": 1,
-				})
+				}); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			default:
 				// Policy/control relationship queries return empty (Tugboat limitation)
-				json.NewEncoder(w).Encode(map[string]interface{}{
+				if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 					"results": []interface{}{}, "count": 0, "num_pages": 0,
-				})
+				}); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			}
 		}))
 		t.Cleanup(server.Close)
