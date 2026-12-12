@@ -495,7 +495,7 @@ func TestMappingsFilePathResolution(t *testing.T) {
 		tempDir := t.TempDir()
 		originalDir, err := os.Getwd()
 		require.NoError(t, err)
-		defer os.Chdir(originalDir)
+		defer func() { require.NoError(t, os.Chdir(originalDir)) }()
 
 		err = os.Chdir(tempDir)
 		require.NoError(t, err)
@@ -522,7 +522,7 @@ func TestMappingsFilePathResolution(t *testing.T) {
 		tempDir := t.TempDir()
 		originalDir, err := os.Getwd()
 		require.NoError(t, err)
-		defer os.Chdir(originalDir)
+		defer func() { require.NoError(t, os.Chdir(originalDir)) }()
 
 		err = os.Chdir(tempDir)
 		require.NoError(t, err)

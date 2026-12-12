@@ -364,7 +364,9 @@ func TestGoogleWorkspaceMemoryUsage(t *testing.T) {
 					"document_type":    "docs",
 					"credentials_path": credentialsPath,
 				}
-				tool.Execute(ctx, params)
+				if _, _, err := tool.Execute(ctx, params); err != nil {
+					t.Error(err)
+				}
 			}(i)
 		}
 
@@ -395,7 +397,9 @@ func TestGoogleWorkspaceMemoryUsage(t *testing.T) {
 				"document_type":    "sheets",
 				"credentials_path": credentialsPath,
 			}
-			tool.Execute(ctx, params)
+			if _, _, err := tool.Execute(ctx, params); err != nil {
+				t.Error(err)
+			}
 		}
 
 		runtime.GC()
@@ -550,7 +554,9 @@ func TestGoogleWorkspaceConcurrency(t *testing.T) {
 					loader.ClearCache()
 				} else {
 					// Load mappings
-					loader.LoadMappings()
+					if _, err := loader.LoadMappings(); err != nil {
+						t.Error(err)
+					}
 				}
 			}(i)
 		}

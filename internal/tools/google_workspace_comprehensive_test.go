@@ -778,7 +778,7 @@ func TestGoogleWorkspaceMappingsFilePath(t *testing.T) {
 		// Change to temp directory
 		oldWd, err := os.Getwd()
 		require.NoError(t, err)
-		defer os.Chdir(oldWd)
+		defer func() { require.NoError(t, os.Chdir(oldWd)) }()
 
 		err = os.Chdir(tempDir)
 		require.NoError(t, err)
@@ -812,7 +812,7 @@ func TestGoogleWorkspaceMappingsFilePath(t *testing.T) {
 		// Change to temp directory
 		oldWd, err := os.Getwd()
 		require.NoError(t, err)
-		defer os.Chdir(oldWd)
+		defer func() { require.NoError(t, os.Chdir(oldWd)) }()
 
 		err = os.Chdir(tempDir)
 		require.NoError(t, err)
