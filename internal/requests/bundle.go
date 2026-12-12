@@ -240,7 +240,12 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 				fmt.Fprintf(&b, "Evaluation: score %.1f pass=%t\n", rec.Score, rec.Pass)
 			}
 		}
-		raw, err := rawFiles(in.read, found, ref, window, sources)
+		accepted, err := acceptedFiles(in.folders, ref, window)
+		if err != nil {
+			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
+		}
+		included := packaged(in.read, found, accepted)
+		raw, err := rawFiles(in.read, included, ref, window, sources)
 		if err != nil {
 			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
 		}
@@ -266,7 +271,7 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 		if ok && rec.Summary != "" {
 			text := rec.Summary
 			if rec.SummaryVersion < digestSummaryVersion {
-				text += "\n" + shortenedNote(holdsToolOutput(rec, found))
+				text += "\n" + shortenedNote(holdsToolOutput(rec, included))
 			}
 			fmt.Fprintf(&b, "\n%s\n\n", text)
 			summaries = append(summaries, ref+": "+provenance+text)
@@ -276,7 +281,7 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 		}
 		switch {
 		case len(raw) == 0 && state.HasEvidence:
-			b.WriteString("Raw data is not copied: the evidence is in .submitted or archive.\n\n")
+			b.WriteString("Raw data is not copied: the evidence is in archive, or in .submitted with no record that the collector accepted it.\n\n")
 		case len(raw) == 0:
 			b.WriteString("Raw data is missing.\n\n")
 		}
@@ -332,7 +337,7 @@ func holdsToolOutput(rec Collection, files []naming.WindowFile) bool {
 	}
 	captured := map[string]bool{}
 	for _, file := range files {
-		if file.State == naming.StateCurrent && file.Err == nil {
+		if file.Err == nil {
 			captured[file.Name] = true
 		}
 	}
@@ -344,16 +349,12 @@ func holdsToolOutput(rec Collection, files []naming.WindowFile) bool {
 	return len(tools) > 0
 }
 
-// rawFiles lists the window's current files, those the evaluation check reads,
-// and records the copy each is written from. Submitted and archived files are
-// not copied. Every distinct file gets a name of its own in the package.
+// rawFiles lists the files chosen by packaged and records the copy each is
+// written from. Every distinct file gets a name of its own in the package.
 func rawFiles(read *snapshot, found []naming.WindowFile, taskRef, window string, sources map[string]string) ([]string, error) {
 	var files []string
 	names := newZipNames()
 	for _, file := range found {
-		if file.State != naming.StateCurrent {
-			continue
-		}
 		// A file that belongs in the package must be readable.
 		if file.Err != nil {
 			return nil, file.Err

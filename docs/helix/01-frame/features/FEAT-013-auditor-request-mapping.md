@@ -326,7 +326,12 @@ id. The folder always contains:
   packed window. Paths inside the window directory are preserved.
 
 Files are copied. They are not reformatted. Hidden pipeline state is not
-raw evidence and is not copied: `.submitted`, `archive`, and `.validation`.
+raw evidence and is not copied: `archive`, `.validation`, and the submission
+records and upload cache. A file that `evidence submit` moved to `.submitted`
+is still the window's evidence: it is copied, under the name it was sent with,
+when a submission record says the collector accepted those bytes. Anything
+else in `.submitted` is not copied. A submission record that cannot be read
+stops the package.
 
 A request mapped to several tasks still gets one folder. Each task's files
 sit under their own `raw/<task-ref>/<window>/`. Tasks on different intervals
@@ -494,6 +499,9 @@ without learning the task corpus.
   `description.md` and `raw/ET-0047/<window>/` and `raw/ET-0048/<window>/`
   copies of the collected files, and no `.submitted`, `archive`, or
   `.validation` directory.
+- Given a window whose files `evidence submit` sent and the collector accepted,
+  when the package is built with `--strict`, then the package holds those files
+  once each.
 - Given a stored summary on `ET-0047` and none on `ET-0048`, when the
   annotated list is read, then the first row's summary column contains the
   stored summary and states that `ET-0048` has no summary, and no model is
