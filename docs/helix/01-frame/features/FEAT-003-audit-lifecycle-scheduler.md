@@ -3,12 +3,12 @@ title: "Feature: Document & Audit Lifecycle Scheduler"
 feature_id: "FEAT-003"
 phase: "01-frame"
 category: "features"
-status: "In Progress"
+status: "Implemented"
 priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
 created: 2026-03-17
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # FEAT-003: Document & Audit Lifecycle Scheduler
@@ -17,7 +17,7 @@ updated: 2026-12-11
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Implemented |
 | Priority | P0 (foundational for system-of-record operations) |
 | Owner | TBD |
 | Target | TBD |
@@ -58,8 +58,8 @@ lists the valid values. A valid filter that matches nothing prints
 (repeatable; the positional name still works). Exit codes are 0 success,
 1 partial failure, 2 config error. A failing task does not stop the others,
 and each task reports `ok`, `failed`, or `skipped`. Schedule state updates are
-serialized inside one process; two `grctool` processes writing the same state
-directory at once are not coordinated. `schedule status` also gained
+locked across processes (see the end of this section). `schedule status` also
+gained
 `--output json`, per-task schedule and last-collected columns, named intervals
 (`quarterly`, `monthly`, `annual`, `weekly`, `daily`, `hourly`) in place of
 cron, and startup validation of the `schedules` section.
@@ -113,6 +113,19 @@ is taken over by the next run and settled to `collected` or `scheduled` with a
 history reason ending "resumed interrupted collection". If a second run starts
 while the first really is collecting a task, the second skips that task (status
 `skipped`, state unchanged) and runs the rest.
+
+**Implementation status (2026-12-12):** event-driven schedules fire on change as
+well as on sync (criterion 3). `post_generate` follows a command that writes new
+evidence (`evidence generate`, `evidence update`, `evidence download`, `tool
+evidence-writer`, and sync attachment downloads). `post_change` follows a
+command that changes a policy, control, evidence task, or auditor request; a
+sync that only refreshes its bookkeeping changes nothing. A command raises each
+event once, after it finishes. Event schedule output from these two goes to
+stderr. A schedule run raises no events, and neither does a `grctool` process it
+starts. A failing event schedule is reported on stderr and does not change the
+result of the command. An event name outside `post_sync`, `post_generate`, and
+`post_change` is a configuration error. `schedule run --dry-run` lists the tasks
+and tools it would run (US-007).
 
 Open design differences, none of which change a criterion (the code follows the
 tables in this document): the SD-003 control diagram has an
