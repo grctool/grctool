@@ -321,10 +321,12 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 					w.Header().Set("X-RateLimit-Remaining", "0")
 					w.Header().Set("X-RateLimit-Reset", fmt.Sprintf("%d", time.Now().Add(time.Hour).Unix()))
 					w.WriteHeader(http.StatusTooManyRequests)
-					w.Write([]byte(`{
+					if _, responseErr := w.Write([]byte(`{
 						"message": "API rate limit exceeded",
 						"documentation_url": "https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"
-					}`))
+					}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -338,10 +340,12 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusUnauthorized)
-					w.Write([]byte(`{
+					if _, responseErr := w.Write([]byte(`{
 						"message": "Bad credentials",
 						"documentation_url": "https://docs.github.com/rest"
-					}`))
+					}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -355,9 +359,11 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusInternalServerError)
-					w.Write([]byte(`{
+					if _, responseErr := w.Write([]byte(`{
 						"message": "Internal server error"
-					}`))
+					}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -372,7 +378,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					time.Sleep(35 * time.Second) // Longer than default timeout
 					w.WriteHeader(http.StatusOK)
-					w.Write([]byte(`{"total_count": 0, "items": []}`))
+					if _, responseErr := w.Write([]byte(`{"total_count": 0, "items": []}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -386,7 +394,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusOK)
-					w.Write([]byte(`invalid json response`))
+					if _, responseErr := w.Write([]byte(`invalid json response`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -399,7 +409,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusOK)
-					w.Write([]byte(`{"total_count": 0, "items": []}`))
+					if _, responseErr := w.Write([]byte(`{"total_count": 0, "items": []}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -414,7 +426,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusOK)
-					w.Write([]byte(`{"total_count": 0, "items": []}`))
+					if _, responseErr := w.Write([]byte(`{"total_count": 0, "items": []}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -428,7 +442,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 			serverFunc: func() *httptest.Server {
 				return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.WriteHeader(http.StatusOK)
-					w.Write([]byte(`{"total_count": 0, "items": []}`))
+					if _, responseErr := w.Write([]byte(`{"total_count": 0, "items": []}`)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
@@ -463,7 +479,9 @@ func TestGitHubTool_ErrorHandling(t *testing.T) {
 					// Write response in chunks to simulate large response
 					responseStr := fmt.Sprintf(`{"total_count": 1000, "items": %s}`,
 						formatItemsAsJSON(items))
-					w.Write([]byte(responseStr))
+					if _, responseErr := w.Write([]byte(responseStr)); responseErr != nil {
+						t.Errorf("write HTTP test response: %v", responseErr)
+					}
 				}))
 			},
 			params: map[string]interface{}{
