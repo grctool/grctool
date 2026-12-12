@@ -98,8 +98,8 @@ func runSync(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
-	if err := cfg.RequireTugboat("sync"); err != nil {
-		return err
+	if requireErr := cfg.RequireTugboat("sync"); requireErr != nil {
+		return requireErr
 	}
 	ctx = appcontext.WithConfig(ctx, cfg)
 
@@ -169,8 +169,8 @@ func runSync(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if err := cfg.RequireTugboatOrg("sync"); err != nil {
-		return err
+	if orgErr := cfg.RequireTugboatOrg("sync"); orgErr != nil {
+		return orgErr
 	}
 
 	// Get VCR config from context (with type assertion) or environment
@@ -190,9 +190,9 @@ func runSync(cmd *cobra.Command, args []string) error {
 
 	// Test connection
 	cmd.Println("🔗 Testing connection to Tugboat Logic...")
-	if err := client.TestConnection(ctx); err != nil {
-		log.Error("connection test failed", logger.Error(err))
-		return fmt.Errorf("connection test failed: %w", err)
+	if connectionErr := client.TestConnection(ctx); connectionErr != nil {
+		log.Error("connection test failed", logger.Error(connectionErr))
+		return fmt.Errorf("connection test failed: %w", connectionErr)
 	}
 	cmd.Println("✅ Connection successful")
 
@@ -288,8 +288,8 @@ func runSyncValidate(cmd *cobra.Command, args []string) error {
 	// A base URL without an org still runs the local checks. Remote checks
 	// need both, and stay skipped when the org is missing.
 	if cfg.TugboatConfigured() && !config.IsPlaceholderOrgID(cfg.Tugboat.OrgID) {
-		if err := cfg.RequireTugboat("sync validate"); err != nil {
-			return err
+		if requireErr := cfg.RequireTugboat("sync validate"); requireErr != nil {
+			return requireErr
 		}
 		client = tugboat.NewClient(&cfg.Tugboat, vcr.FromEnvironment())
 		defer client.Close()

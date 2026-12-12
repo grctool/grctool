@@ -303,10 +303,10 @@ func ValidateAndExecuteTool(cmd *cobra.Command, toolName string, params map[stri
 
 	// Validate task reference if provided
 	if toolCtx.TaskRef != "" {
-		taskResult, err := toolCtx.ValidateTaskRef()
-		if err != nil {
+		taskResult, validateErr := toolCtx.ValidateTaskRef()
+		if validateErr != nil {
 			return toolCtx.WriteError(tools.ErrorCodeValidation,
-				fmt.Sprintf("task reference validation failed: %v", err),
+				fmt.Sprintf("task reference validation failed: %v", validateErr),
 				toolName, map[string]interface{}{"task_ref": toolCtx.TaskRef})
 		}
 
@@ -333,10 +333,10 @@ func ValidateAndExecuteTool(cmd *cobra.Command, toolName string, params map[stri
 
 	// Validate parameters
 	if len(validationRules) > 0 {
-		paramResult, err := toolCtx.Validator.ValidateParameters(params, validationRules)
-		if err != nil {
+		paramResult, parameterErr := toolCtx.Validator.ValidateParameters(params, validationRules)
+		if parameterErr != nil {
 			return toolCtx.WriteError(tools.ErrorCodeValidation,
-				fmt.Sprintf("parameter validation failed: %v", err),
+				fmt.Sprintf("parameter validation failed: %v", parameterErr),
 				toolName, map[string]interface{}{"params": params})
 		}
 

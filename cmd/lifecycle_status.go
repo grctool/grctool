@@ -89,11 +89,11 @@ func runLifecycleStatusFiltered(cmd *cobra.Command, entityTypes []string, f stat
 	for i, t := range entityTypes {
 		types[i] = lifecycle.EntityType(t)
 	}
-	if err := lifecycle.ValidateState(f.state, types, func(t lifecycle.EntityType) *lifecycle.StateMachine {
+	if validateErr := lifecycle.ValidateState(f.state, types, func(t lifecycle.EntityType) *lifecycle.StateMachine {
 		sm, _ := getStateMachine(string(t))
 		return sm
-	}); err != nil {
-		return configError(err)
+	}); validateErr != nil {
+		return configError(validateErr)
 	}
 
 	periods, err := loadStatusPeriods(cfg)

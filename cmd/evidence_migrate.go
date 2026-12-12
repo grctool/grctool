@@ -351,15 +351,15 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 				for _, entry := range inside {
 					rels = append(rels, filepath.Join(oldName, entry.Name()))
 				}
-				if isLink, err := linked(rels...); err != nil {
-					return err
+				if isLink, linkErr := linked(rels...); linkErr != nil {
+					return linkErr
 				} else if isLink {
 					continue
 				}
 				move(oldName, newName)
 				// The entries now there, so a later directory of the same task
 				// is compared with them.
-				if entries, err := os.ReadDir(record.OldPath); err == nil && dryRun {
+				if entries, readErr := os.ReadDir(record.OldPath); readErr == nil && dryRun {
 					for _, entry := range entries {
 						taken[filepath.Join(newName, entry.Name())] = true
 					}

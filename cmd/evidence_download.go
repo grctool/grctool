@@ -239,8 +239,8 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	}
 	categories := configuredEvidenceCategories(cfg.Evidence.DownloadCategories)
 	if category != "" {
-		if err := validateEvidenceDownloadCategory(category, categories); err != nil {
-			return err
+		if validateErr := validateEvidenceDownloadCategory(category, categories); validateErr != nil {
+			return validateErr
 		}
 	}
 	// Initialize storage
@@ -254,19 +254,19 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 
 	if len(args) == 1 {
 		// Single task specified
-		task, err := stor.GetEvidenceTask(args[0])
-		if err != nil {
+		task, getErr := stor.GetEvidenceTask(args[0])
+		if getErr != nil {
 			if noConfiguredEvidenceProviders(providers.GlobalRegistry()) && providerFlag == "" {
 				return fmt.Errorf("no provider registry is initialized; configure one under providers.providers in .grctool.yaml")
 			}
-			return fmt.Errorf("task not found: %w\n\nPossible solutions:\n  • Run: grctool sync\n  • Verify task exists on the configured provider\n  • List tasks: grctool evidence list", err)
+			return fmt.Errorf("task not found: %w\n\nPossible solutions:\n  • Run: grctool sync\n  • Verify task exists on the configured provider\n  • List tasks: grctool evidence list", getErr)
 		}
 		tasks = []domain.EvidenceTask{*task}
 	} else if category != "" || search != "" || downloadAll {
 		// Multiple tasks - filter by category/search
-		allTasks, err := stor.GetAllEvidenceTasks()
-		if err != nil {
-			return fmt.Errorf("failed to get evidence tasks: %w", err)
+		allTasks, tasksErr := stor.GetAllEvidenceTasks()
+		if tasksErr != nil {
+			return fmt.Errorf("failed to get evidence tasks: %w", tasksErr)
 		}
 		tasks = filterTasksUsingCategories(allTasks, category, search, downloadAll, categories)
 		if len(tasks) == 0 {
@@ -748,12 +748,12 @@ func retrieveEvidenceAttachment(ctx context.Context, stor *storage.Storage, subm
 	rebaseArchive(prior, dataDir, dirRel)
 	existing, owners := archivedAttachment(prior, dirRel, provider, att.ID, att.URL, force)
 	if existing.Filename != "" && !force {
-		hash, err := archiveChecksum(filepath.Join(dir, existing.Filename))
+		hash, checksumErr := archiveChecksum(filepath.Join(dir, existing.Filename))
 		switch {
-		case errors.Is(err, os.ErrNotExist):
+		case errors.Is(checksumErr, os.ErrNotExist):
 			// A missing file can be retrieved again under its recorded name.
-		case err != nil:
-			return record, 0, false, err
+		case checksumErr != nil:
+			return record, 0, false, checksumErr
 		case hash != existing.SHA256:
 			return record, 0, false, differingEvidenceFile(existing.Filename)
 		case existing.URL == att.URL:
@@ -807,13 +807,13 @@ func retrieveEvidenceAttachment(ctx context.Context, stor *storage.Storage, subm
 			if display.Attachment.OriginalFilename == "" {
 				display.Attachment.OriginalFilename = name
 			}
-			if err := saveRetrievedProvenance(dir, name, &display, force); err != nil {
-				return err
+			if saveErr := saveRetrievedProvenance(dir, name, &display, force); saveErr != nil {
+				return saveErr
 			}
 		}
 		if kind == "url" {
-			if err := removeURLReference(dir, att.ID, owners); err != nil {
-				return err
+			if removeErr := removeURLReference(dir, att.ID, owners); removeErr != nil {
+				return removeErr
 			}
 		}
 		updateRetrievalMetadata(current, record, taskID, size)
@@ -967,9 +967,9 @@ func openEvidenceAttachment(ctx context.Context, submitter interfaces.EvidenceSu
 			return nil, "", 0, nil, err
 		}
 		contentDir := filepath.Join(stage, "url")
-		if err := os.Mkdir(contentDir, 0700); err != nil {
+		if mkdirErr := os.Mkdir(contentDir, 0700); mkdirErr != nil {
 			_ = os.RemoveAll(stage)
-			return nil, "", 0, nil, err
+			return nil, "", 0, nil, mkdirErr
 		}
 		filename, size, err := downloader.DownloadEvidenceURL(ctx, att.URL, contentDir, "url_"+id)
 		if err == nil {
@@ -1205,9 +1205,9 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 	var knownTask bool
 	if len(args) == 1 {
 		selector = args[0]
-		store, err := storage.NewStorage(cfg.Storage)
-		if err != nil {
-			return err
+		store, newErr := storage.NewStorage(cfg.Storage)
+		if newErr != nil {
+			return newErr
 		}
 		if task, err := store.GetEvidenceTask(selector); err == nil {
 			knownTask = true
@@ -1341,7 +1341,7 @@ func verifyArchive(dir, relative, dataDir, root string) (int, []string) {
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("skipped %s: %v", path, err))
 		case info.Mode()&os.ModeSymlink != 0 && path == metadataDir:
-			if _, err := storage.ResolveEvidencePath(root, path); err != nil {
+			if _, resolveErr := storage.ResolveEvidencePath(root, path); resolveErr != nil {
 				problems = append(problems, "skipped evidence link: "+path)
 				break
 			}

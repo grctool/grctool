@@ -251,8 +251,8 @@ func printAuditPeriodStates(cmd *cobra.Command) error {
 
 	stateDir := scheduleStateDir(cfg)
 	now := time.Now().UTC()
-	if _, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); err != nil {
-		return configError(fmt.Errorf("loading audit periods: %w", err))
+	if _, loadErr := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); loadErr != nil {
+		return configError(fmt.Errorf("loading audit periods: %w", loadErr))
 	}
 
 	store := lifecycle.NewPeriodStore(stateDir)
@@ -287,8 +287,8 @@ func transitionAuditPeriod(cmd *cobra.Command, name string, to lifecycle.State) 
 
 	stateDir := scheduleStateDir(cfg)
 	now := time.Now().UTC()
-	if _, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); err != nil {
-		return fmt.Errorf("loading audit periods: %w", err)
+	if _, loadErr := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); loadErr != nil {
+		return fmt.Errorf("loading audit periods: %w", loadErr)
 	}
 
 	store := lifecycle.NewPeriodStore(stateDir)

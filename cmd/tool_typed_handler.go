@@ -45,10 +45,10 @@ func ValidateAndExecuteTypedTool(cmd *cobra.Command, toolName string, params map
 
 	// Handle task reference validation if provided
 	if toolCtx.TaskRef != "" {
-		taskResult, err := toolCtx.ValidateTaskRef()
-		if err != nil {
+		taskResult, validateErr := toolCtx.ValidateTaskRef()
+		if validateErr != nil {
 			return toolCtx.WriteError(tools.ErrorCodeValidation,
-				fmt.Sprintf("task reference validation failed: %v", err),
+				fmt.Sprintf("task reference validation failed: %v", validateErr),
 				toolName, map[string]interface{}{"task_ref": toolCtx.TaskRef})
 		}
 

@@ -268,8 +268,8 @@ func updateConfigCollectorURL(configPath, taskRef, collectorURL string) error {
 		}
 
 		var cfg yaml.Node
-		if err := yaml.Unmarshal(data, &cfg); err != nil {
-			return fmt.Errorf("parse configuration: %w", err)
+		if unmarshalErr := yaml.Unmarshal(data, &cfg); unmarshalErr != nil {
+			return fmt.Errorf("parse configuration: %w", unmarshalErr)
 		}
 		if len(cfg.Content) == 0 {
 			cfg = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, HeadComment: strings.TrimSpace(string(data))}}}

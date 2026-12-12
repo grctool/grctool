@@ -110,8 +110,8 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	}
 	// The loader fills a default base URL. Login is allowed when the file
 	// itself has a base URL, or a real org_id that can use that default.
-	if err := cfg.AllowAuthLogin(authBaseURLConfigured()); err != nil {
-		return err
+	if eligibilityErr := cfg.AllowAuthLogin(authBaseURLConfigured()); eligibilityErr != nil {
+		return eligibilityErr
 	}
 
 	// Create browser auth handler (Safari only)
@@ -182,7 +182,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 
 	// Parse YAML
 	var configData map[string]interface{}
-	if err := yaml.Unmarshal(data, &configData); err != nil {
+	if unmarshalErr := yaml.Unmarshal(data, &configData); unmarshalErr != nil {
 		return fmt.Errorf("failed to parse config file: %w", config.SafeReadError(configPath))
 	}
 
@@ -479,7 +479,7 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 	var configData map[string]interface{}
 
 	if data, err := os.ReadFile(configPath); err == nil { // #nosec G304 -- This is the user's requested configuration or credentials output file.
-		if err := yaml.Unmarshal(data, &configData); err != nil {
+		if unmarshalErr := yaml.Unmarshal(data, &configData); unmarshalErr != nil {
 			return fmt.Errorf("failed to parse existing config: %w", config.SafeReadError(configPath))
 		}
 	} else if !os.IsNotExist(err) {

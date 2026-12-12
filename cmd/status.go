@@ -124,8 +124,8 @@ func runStatusDashboard(cmd *cobra.Command, args []string) error {
 
 	// Check if evidence directory exists
 	evidenceDir := filepath.Join(cfg.Storage.DataDir, "evidence")
-	if _, err := filepath.Abs(evidenceDir); err != nil {
-		return fmt.Errorf("invalid evidence directory path: %w", err)
+	if _, absErr := filepath.Abs(evidenceDir); absErr != nil {
+		return fmt.Errorf("invalid evidence directory path: %w", absErr)
 	}
 
 	// Perform scan

@@ -650,8 +650,8 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := naming.Unreadable(windowFiles); err != nil {
-		return err
+	if unreadableErr := naming.Unreadable(windowFiles); unreadableErr != nil {
+		return unreadableErr
 	}
 	files := currentFileRefs(windowFiles)
 	hasFiles := len(files) > 0
@@ -716,11 +716,11 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 	if !dryRun {
-		if err := cfg.RequireTugboat("evidence submit"); err != nil {
-			return err
+		if requireErr := cfg.RequireTugboat("evidence submit"); requireErr != nil {
+			return requireErr
 		}
-		if err := cfg.RequireTugboatOrg("evidence submit"); err != nil {
-			return err
+		if orgErr := cfg.RequireTugboatOrg("evidence submit"); orgErr != nil {
+			return orgErr
 		}
 	}
 
@@ -734,7 +734,7 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	var submissionService *submission.SubmissionService
 	if !dryRun {
 		if reg := providers.GlobalRegistry(); reg != nil {
-			if svc, err := submission.NewSubmissionServiceWithRegistry(storage, reg, "tugboat", cfg.Tugboat.CollectorURLs); err == nil {
+			if svc, newErr := submission.NewSubmissionServiceWithRegistry(storage, reg, "tugboat", cfg.Tugboat.CollectorURLs); newErr == nil {
 				submissionService = svc
 			}
 		}
@@ -754,7 +754,7 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	}
 
 	if !dryRun {
-		resp, err := submissionService.Submit(ctx, &submission.SubmitRequest{
+		resp, submitErr := submissionService.Submit(ctx, &submission.SubmitRequest{
 			TaskRef: taskRef, Window: window, Notes: notes, SkipValidation: skipValidation,
 			SubmittedBy: "grctool-cli", ArchiveAccepted: true, Force: force,
 		})
@@ -784,11 +784,11 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 			}
 			if resp.Success {
 				cmd.Println(resp.Message)
-			} else if err == nil {
-				err = fmt.Errorf("%s", resp.Message)
+			} else if submitErr == nil {
+				submitErr = fmt.Errorf("%s", resp.Message)
 			}
 		}
-		return err
+		return submitErr
 	}
 
 	// Preview files (from root directory)

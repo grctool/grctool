@@ -42,9 +42,9 @@ func runEvidenceCollections(cmd *cobra.Command, _ []string) error {
 	}
 	var refs []string
 	if requestID != "" {
-		req, err := cat.Find(requestID)
-		if err != nil {
-			return err
+		req, findErr := cat.Find(requestID)
+		if findErr != nil {
+			return findErr
 		}
 		refs = append(refs, req.TaskRefs...)
 	} else {

@@ -199,12 +199,12 @@ func mutateCatalog(cmd *cobra.Command, change func(*config.Config, *storage.Stor
 	}
 	var result any
 	err = withDataLock(cfg.Storage.DataDir, func() error {
-		cfg, store, cat, _, err := loadRequestContext()
-		if err != nil {
-			return err
+		cfg, store, cat, _, loadErr := loadRequestContext()
+		if loadErr != nil {
+			return loadErr
 		}
-		if result, err = change(cfg, store, &cat); err != nil {
-			return err
+		if result, loadErr = change(cfg, store, &cat); loadErr != nil {
+			return loadErr
 		}
 		return saveCatalog(cfg.Storage.DataDir, cat)
 	})
@@ -281,8 +281,8 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := cat.Find(requestID); err != nil {
-		return err
+	if _, findErr := cat.Find(requestID); findErr != nil {
+		return findErr
 	}
 	for _, w := range alloc.Warnings {
 		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w)
@@ -294,12 +294,12 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 		CollectionInterval: interval,
 	}
 	task.ReferenceID = reg.RegisterTask(task)
-	if err := alloc.Save(); err != nil {
-		return err
+	if saveErr := alloc.Save(); saveErr != nil {
+		return saveErr
 	}
 	task.ExternalIDs = nil
-	if err := store.SaveEvidenceTask(task); err != nil {
-		return err
+	if saveTaskErr := store.SaveEvidenceTask(task); saveTaskErr != nil {
+		return saveTaskErr
 	}
 	req, err := cat.Map(requestID, task.ReferenceID)
 	if err != nil {
@@ -318,13 +318,13 @@ func runRequestTaskEdit(cmd *cobra.Command, args []string) error {
 	}
 	var out map[string]string
 	err = withDataLock(cfg.Storage.DataDir, func() error {
-		_, store, _, _, err := loadRequestContext()
-		if err != nil {
-			return err
+		_, store, _, _, loadErr := loadRequestContext()
+		if loadErr != nil {
+			return loadErr
 		}
-		all, err := store.GetAllEvidenceTasks()
-		if err != nil {
-			return err
+		all, loadErr := store.GetAllEvidenceTasks()
+		if loadErr != nil {
+			return loadErr
 		}
 		task := findEvidenceTask(all, args[0])
 		if task == nil {
