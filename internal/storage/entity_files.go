@@ -117,7 +117,7 @@ func saveEntity[T any](fs interfaces.FileService, collection, name string, entit
 	}
 	// A file that already says all this stays as it is.
 	if !sameJSON(before, after) {
-		if err := fs.Save(collection, name, entity); err != nil {
+		if err = fs.Save(collection, name, entity); err != nil {
 			return err
 		}
 		if !sameRecord(before, after) {

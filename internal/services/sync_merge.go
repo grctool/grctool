@@ -33,7 +33,7 @@ func layOver[T any](store *storage.Storage, existing, fetched *T, answered map[s
 	rederive(existing, merged, answered)
 	*fetched = *merged
 	merged = fetched
-	if err := store.ApplyLinkEdits(merged); err != nil {
+	if err = store.ApplyLinkEdits(merged); err != nil {
 		return err
 	}
 	stored, now := syncTimes(existing), syncTimes(merged)
