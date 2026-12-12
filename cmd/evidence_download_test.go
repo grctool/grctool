@@ -472,8 +472,7 @@ func testDownloadContext(t *testing.T) (*config.Config, *domain.EvidenceTask, st
 	}
 	ref := "ET-0050"
 
-	taskDirName := naming.GetEvidenceTaskDirName(task.Name, ref, task.ID)
-	evidenceDir := filepath.Join(dataDir, "evidence", taskDirName, "2025-Q1", naming.SubfolderArchive)
+	evidenceDir := filepath.Join(dataDir, "evidence", ref, "2025-Q1", naming.SubfolderArchive)
 
 	return cfg, task, ref, evidenceDir
 }

@@ -276,8 +276,10 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 
 	// Create evidence directory structure (hybrid approach - working files at root)
-	taskDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, task.ID)
-	windowDir := filepath.Join(ewt.config.Storage.DataDir, "evidence", taskDirName, window)
+	windowDir, err := naming.EvidenceWindowDir(filepath.Join(ewt.config.Storage.DataDir, "evidence"), task.ReferenceID, window)
+	if err != nil {
+		return "", nil, fmt.Errorf("locating evidence directory: %w", err)
+	}
 	evidenceDir := windowDir // Write directly to root
 
 	if err := os.MkdirAll(evidenceDir, 0700); err != nil {

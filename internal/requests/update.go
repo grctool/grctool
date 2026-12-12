@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/registry"
 )
 
@@ -47,6 +48,12 @@ type Collector interface {
 // Evaluator scores evidence already in a window. It does not rewrite files.
 type Evaluator interface {
 	Evaluate(ctx context.Context, taskRef, window string) (score float64, pass bool, err error)
+}
+
+// detailedEvaluator is an Evaluator that can also return the whole result, so
+// it can be stored for review.
+type detailedEvaluator interface {
+	EvaluateDetailed(ctx context.Context, taskRef, window string) (*models.EvaluationResult, error)
 }
 
 // UpdateRequest is one evidence-update run.
@@ -218,6 +225,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			Tools:       append([]string(nil), row.Tools...),
 			ToolRuns:    runs,
 			Summary:     summary,
+			Formats:     formatsOf(req.DataDir, task.Reference, window),
 		})
 		hasEvidence = true
 		row.Action = ActionCaptured
@@ -227,7 +235,14 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Error = "no evaluator configured"
 		return row, nil
 	}
-	score, pass, err := req.Evaluate.Evaluate(ctx, task.Reference, window)
+	var detail *models.EvaluationResult
+	var score float64
+	var pass bool
+	if detailed, ok := req.Evaluate.(detailedEvaluator); ok {
+		detail, err = detailed.EvaluateDetailed(ctx, task.Reference, window)
+	} else {
+		score, pass, err = req.Evaluate.Evaluate(ctx, task.Reference, window)
+	}
 	rec, ok := cols.Find(task.Reference, window)
 	if !ok {
 		rec = Collection{TaskRef: task.Reference, Window: window}
@@ -237,9 +252,13 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Error = err.Error()
 		return row, nil
 	}
-	rec.Score = score
-	rec.Pass = pass
-	rec.Evaluated = true
+	if detail != nil {
+		applyEvaluation(&rec, detail)
+		score = rec.Score
+	} else {
+		rec.Score, rec.Pass, rec.Evaluated = score, pass, true
+	}
+	rec.Formats, _ = windowContents(req.DataDir, task.Reference, window)
 	if rec.CollectedAt.IsZero() {
 		rec.CollectedAt = req.Now.UTC()
 	}
@@ -249,6 +268,11 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Action = ActionEvaluated
 	}
 	return row, nil
+}
+
+func formatsOf(dataDir, taskRef, window string) []string {
+	formats, _ := windowContents(dataDir, taskRef, window)
+	return formats
 }
 
 func windowHasFiles(dataDir, taskRef, window string) (bool, error) {

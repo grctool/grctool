@@ -18,7 +18,7 @@ func init() {
 		Long: `List package collection records in period order.
 
 Each row is the collection window, when it was collected, the tool that
-ran, and whether a summary is stored. This command does not collect,
+ran, whether a summary is stored, and the file formats in the window. This command does not collect,
 evaluate, submit, or call a model.`,
 		RunE: runEvidenceCollections,
 	}
@@ -70,9 +70,9 @@ func runEvidenceCollections(cmd *cobra.Command, _ []string) error {
 	}
 	var table [][]string
 	for _, row := range rows {
-		table = append(table, []string{row.TaskRef, row.Period, row.CollectedAt, row.Tool, row.Summary})
+		table = append(table, []string{row.TaskRef, row.Period, row.CollectedAt, row.Tool, row.Summary, row.Format})
 	}
-	printTable(cmd.OutOrStdout(), "TASK\tPERIOD\tCOLLECTED_AT\tTOOL\tSUMMARY", table)
+	printTable(cmd.OutOrStdout(), "TASK\tPERIOD\tCOLLECTED_AT\tTOOL\tSUMMARY\tFORMAT", table)
 	return nil
 }
 
@@ -82,6 +82,7 @@ type collectionRow struct {
 	CollectedAt string `json:"collected_at"`
 	Tool        string `json:"tool"`
 	Summary     string `json:"summary"`
+	Format      string `json:"format"`
 }
 
 func collectionRows(recs []requests.Collection) []collectionRow {
@@ -107,6 +108,7 @@ func collectionRows(recs []requests.Collection) []collectionRow {
 			CollectedAt: collected,
 			Tool:        strings.Join(tools, ","),
 			Summary:     summary,
+			Format:      strings.Join(rec.Formats, ","),
 		})
 	}
 	return rows

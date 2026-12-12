@@ -725,8 +725,12 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 	}
 
 	for window, windowAtts := range windowMap {
-		taskDirName := naming.GetEvidenceTaskDirName(task.Name, taskRef, task.ID)
-		evidenceDir := filepath.Join(s.baseDir, "evidence", taskDirName, window, naming.SubfolderArchive)
+		windowDir, err := naming.EvidenceWindowDir(filepath.Join(s.baseDir, "evidence"), taskRef, window)
+		if err != nil {
+			stats.Errors++
+			continue
+		}
+		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
 		if err := os.MkdirAll(evidenceDir, 0755); err != nil {
 			stats.Errors++
 			continue
@@ -862,8 +866,17 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 	// Save attachments for each window
 	for window, windowAttachments := range windowMap {
 		// Download actual files to archive/ subfolder for file-type attachments
-		taskDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, task.ID)
-		evidenceDir := filepath.Join(s.baseDir, "evidence", taskDirName, window, naming.SubfolderArchive)
+		windowDir, err := naming.EvidenceWindowDir(filepath.Join(s.baseDir, "evidence"), task.ReferenceID, window)
+		if err != nil {
+			s.logger.Warn("Failed to locate evidence directory",
+				logger.String("task_ref", task.ReferenceID),
+				logger.String("window", window),
+				logger.Error(err))
+			stats.Errors++
+			continue
+		}
+		taskDirName := filepath.Base(filepath.Dir(windowDir))
+		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
 		if err := os.MkdirAll(evidenceDir, 0755); err != nil {
 			s.logger.Warn("Failed to create evidence directory",
 				logger.String("task_ref", task.ReferenceID),

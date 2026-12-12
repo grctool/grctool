@@ -617,25 +617,12 @@ func (us *Storage) CheckAlreadySubmitted(taskRef, window string) (bool, error) {
 
 // getEvidenceWindowDir returns the evidence directory path for a task/window
 func (us *Storage) getEvidenceWindowDir(taskRef, window string) string {
-	// Evidence directory pattern: evidence/{name}_ET-{num}_{tugboat_id}/{window}/
 	evidenceBase := filepath.Join(us.localDataStore.GetBaseDir(), "evidence")
-
-	// Find the task directory
-	entries, err := os.ReadDir(evidenceBase)
+	dir, err := naming.EvidenceWindowDir(evidenceBase, taskRef, window)
 	if err != nil {
-		// If evidence base doesn't exist, create path anyway
 		return filepath.Join(evidenceBase, taskRef, window)
 	}
-
-	// Look for directory matching task reference using naming service
-	for _, entry := range entries {
-		if entry.IsDir() && naming.MatchesTaskRef(entry.Name(), taskRef) {
-			return filepath.Join(evidenceBase, entry.Name(), window)
-		}
-	}
-
-	// Default fallback
-	return filepath.Join(evidenceBase, taskRef, window)
+	return dir
 }
 
 // getEvidenceSubfolderDir returns the evidence directory path for a task/window/subfolder

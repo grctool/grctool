@@ -10,7 +10,6 @@ import (
 	"regexp"
 
 	"github.com/grctool/grctool/internal/config"
-	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
 )
@@ -23,13 +22,13 @@ var (
 var evidenceMigrateCmd = &cobra.Command{
 	Use:   "migrate",
 	Short: "Migrate evidence directories from old naming format to new format",
-	Long: `Migrates evidence task directories from the old format (ET-XXXX_TaskName) to the new format (TaskName_ET-XXXX_TugboatID).
+	Long: `Migrates evidence task directories from the old format (ET-XXXX_TaskName) to the current layout (evidence/ET-XXXX/<window>/).
 
 This command:
 1. Scans all evidence directories
 2. Identifies directories using the old naming format
-3. Looks up the Tugboat ID for each task
-4. Renames directories to the new format
+3. Looks up each task
+4. Renames directories to the task reference
 5. Creates a migration log for rollback capability
 
 Examples:
@@ -130,8 +129,8 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 				continue
 			}
 		} else {
-			// Generate new directory name
-			newDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, fmt.Sprintf("%s", task.ID))
+			// The current layout is evidence/<ref>/<window>/
+			newDirName := task.ReferenceID
 			oldPath := filepath.Join(evidenceDir, dirName)
 			newPath := filepath.Join(evidenceDir, newDirName)
 

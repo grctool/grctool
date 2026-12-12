@@ -127,13 +127,14 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 	s.logger.Debug("Scanning task",
 		logger.Field{Key: "task_ref", Value: taskRef})
 
-	// Find task directory (may have different suffixes: ET-0001_Name, ET-0001_Different_Name, etc.)
-	taskDir, err := s.findTaskDirectory(taskRef)
+	// A task's windows may be spread over the current <ref> directory and older
+	// {name}_{ref}_{id} directories.
+	taskDirs, err := naming.EvidenceTaskDirs(s.evidenceDir, taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find task directory: %w", err)
 	}
 
-	if taskDir == "" {
+	if len(taskDirs) == 0 {
 		// Task directory doesn't exist, return empty state
 		s.logger.Debug("Task directory not found",
 			logger.Field{Key: "task_ref", Value: taskRef})
@@ -148,6 +149,11 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 	if s.storage != nil && taskID != "" {
 		task, err = s.storage.GetEvidenceTask(ctx, taskID)
 		if err != nil {
+			// Native tasks have no numeric storage id; look up the reference.
+			task, err = s.storage.GetEvidenceTask(ctx, taskRef)
+		}
+		if err != nil {
+			task = nil
 			s.logger.Warn("Failed to load task from storage",
 				logger.Field{Key: "task_ref", Value: taskRef},
 				logger.Field{Key: "task_id", Value: taskID},
@@ -157,46 +163,49 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 
 	// Scan all window subdirectories
 	windows := make(map[string]models.WindowState)
-	windowDirs, err := os.ReadDir(taskDir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read task directory: %w", err)
-	}
-
-	for _, entry := range windowDirs {
-		// Check context cancellation
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	taskName := ""
+	for _, taskDir := range taskDirs {
+		if name, _, _ := naming.ParseEvidenceTaskDirName(filepath.Base(taskDir)); taskName == "" {
+			taskName = name
 		}
-
-		if !entry.IsDir() {
-			continue
-		}
-
-		// Skip hidden directories
-		if strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-
-		// Check if this looks like a window directory (2025-Q4, 2025, 2025-10, 2025-H1)
-		if !isWindowDirectory(entry.Name()) {
-			continue
-		}
-
-		windowName := entry.Name()
-		windowState, err := s.scanWindowDirectory(ctx, taskRef, windowName, filepath.Join(taskDir, windowName))
+		windowDirs, err := os.ReadDir(taskDir)
 		if err != nil {
-			s.logger.Warn("Failed to scan window",
-				logger.Field{Key: "task_ref", Value: taskRef},
-				logger.Field{Key: "window", Value: windowName},
-				logger.Field{Key: "error", Value: err})
-			continue
+			return nil, fmt.Errorf("failed to read task directory: %w", err)
 		}
 
-		windows[windowName] = *windowState
+		for _, entry := range windowDirs {
+			// Check context cancellation
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+
+			// Check if this looks like a window directory (2025-Q4, 2025, 2025-10, 2025-H1)
+			if !entry.IsDir() || !isWindowDirectory(entry.Name()) {
+				continue
+			}
+
+			windowName := entry.Name()
+			if _, done := windows[windowName]; done {
+				continue
+			}
+			windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, windowName)
+			if err != nil {
+				return nil, err
+			}
+			windowState, err := s.scanWindowDirectory(ctx, taskRef, windowName, windowDir)
+			if err != nil {
+				s.logger.Warn("Failed to scan window",
+					logger.Field{Key: "task_ref", Value: taskRef},
+					logger.Field{Key: "window", Value: windowName},
+					logger.Field{Key: "error", Value: err})
+				continue
+			}
+
+			windows[windowName] = *windowState
+		}
 	}
 
 	// Build task state
-	taskName, _, _ := naming.ParseEvidenceTaskDirName(filepath.Base(taskDir))
 	taskState := &models.EvidenceTaskState{
 		TaskRef:       taskRef,
 		TaskID:        taskID,
@@ -241,39 +250,21 @@ func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, wi
 		logger.Field{Key: "task_ref", Value: taskRef},
 		logger.Field{Key: "window", Value: window})
 
-	dirs, err := s.taskDirectories(taskRef)
+	windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, window)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find task directory: %w", err)
+	}
+	if info, err := os.Stat(windowDir); err == nil && info.IsDir() {
+		return s.scanWindowDirectory(ctx, taskRef, window, windowDir)
+	}
+	dirs, err := naming.EvidenceTaskDirs(s.evidenceDir, taskRef)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find task directory: %w", err)
 	}
 	if len(dirs) == 0 {
 		return nil, fmt.Errorf("task directory not found for %s", taskRef)
 	}
-	for _, taskDir := range dirs {
-		windowDir := filepath.Join(taskDir, window)
-		info, statErr := os.Stat(windowDir)
-		if statErr != nil || !info.IsDir() {
-			continue
-		}
-		return s.scanWindowDirectory(ctx, taskRef, window, windowDir)
-	}
 	return nil, fmt.Errorf("window directory not found: %s", window)
-}
-
-func (s *evidenceScannerImpl) taskDirectories(taskRef string) ([]string, error) {
-	entries, err := os.ReadDir(s.evidenceDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var dirs []string
-	for _, entry := range entries {
-		if entry.IsDir() && naming.MatchesTaskRef(entry.Name(), taskRef) {
-			dirs = append(dirs, filepath.Join(s.evidenceDir, entry.Name()))
-		}
-	}
-	return dirs, nil
 }
 
 // scanWindowDirectory scans a single window directory and builds WindowState
@@ -553,26 +544,6 @@ func (s *evidenceScannerImpl) readValidationMetadata(windowDir string) *models.V
 	}
 
 	return &metadata
-}
-
-// findTaskDirectory finds the directory for a given task reference
-func (s *evidenceScannerImpl) findTaskDirectory(taskRef string) (string, error) {
-	entries, err := os.ReadDir(s.evidenceDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil // Evidence directory doesn't exist
-		}
-		return "", err
-	}
-
-	// Look for directory matching task reference using naming service
-	for _, entry := range entries {
-		if entry.IsDir() && naming.MatchesTaskRef(entry.Name(), taskRef) {
-			return filepath.Join(s.evidenceDir, entry.Name()), nil
-		}
-	}
-
-	return "", nil // Not found
 }
 
 // createEmptyTaskState creates an empty task state for a task with no evidence

@@ -493,8 +493,13 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 
 	for window, windowAttachments := range windowMap {
 		// Create directory
-		taskDirName := naming.GetEvidenceTaskDirName(task.Name, ref, task.ID)
-		evidenceDir := filepath.Join(cfg.Storage.DataDir, "evidence", taskDirName, window, naming.SubfolderArchive)
+		windowDir, err := naming.EvidenceWindowDir(filepath.Join(cfg.Storage.DataDir, "evidence"), ref, window)
+		if err != nil {
+			cmd.Printf("  ⚠️  Failed to locate directory: %v\n", err)
+			stats.Errors++
+			continue
+		}
+		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
 		if err := os.MkdirAll(evidenceDir, 0700); err != nil {
 			cmd.Printf("  ⚠️  Failed to create directory: %v\n", err)
 			stats.Errors++

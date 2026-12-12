@@ -18,7 +18,11 @@ package naming
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -42,6 +46,10 @@ const (
 )
 
 var (
+	// refDirRegex matches a generation directory whose id is not numeric,
+	// such as a native task's {name}_{ref}_local-99.
+	refDirRegex = regexp.MustCompile(`^.*_(ET-\d{4})_[^_]+$`)
+
 	// taskDirRegex is compiled once for parsing directory names.
 	taskDirRegex = regexp.MustCompile(TaskDirNamePattern)
 
@@ -140,8 +148,106 @@ func ExtractTaskRef(dirName string) string {
 		if len(refMatches) >= 2 {
 			return refMatches[1]
 		}
+		if native := refDirRegex.FindStringSubmatch(dirName); len(native) >= 2 {
+			return native[1]
+		}
 		return ""
 	}
 	// Reference is now in position 2 (TaskName_ET-XXXX_TugboatID)
 	return matches[2]
+}
+
+// EvidenceTaskDirs returns the existing directories under evidenceRoot that hold
+// a task's evidence: older {name}_{ref}_{id} directories first, then the <ref>
+// directory. A missing evidence root has none.
+func EvidenceTaskDirs(evidenceRoot, taskRef string) ([]string, error) {
+	entries, err := os.ReadDir(evidenceRoot)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() && MatchesTaskRef(entry.Name(), taskRef) {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if (names[i] == taskRef) != (names[j] == taskRef) {
+			return names[j] == taskRef
+		}
+		return names[i] < names[j]
+	})
+	dirs := make([]string, len(names))
+	for i, name := range names {
+		dirs[i] = filepath.Join(evidenceRoot, name)
+	}
+	return dirs, nil
+}
+
+// EvidenceWindowDir is where one window of a task's evidence lives. Every
+// command that reads or writes a window uses it.
+//
+// The layout is <evidenceRoot>/<ref>/<window>. A window that already exists in
+// an older {name}_{ref}_{id} directory stays there, so evidence is never split
+// or moved. If the window exists in more than one directory, the first that
+// holds evidence wins, older directories before <ref>; a directory holding only
+// pipeline state does not outrank one holding evidence.
+func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
+	for _, part := range []string{taskRef, window} {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, `/\`) {
+			return "", fmt.Errorf("invalid evidence path component %q", part)
+		}
+	}
+	dirs, err := EvidenceTaskDirs(evidenceRoot, taskRef)
+	if err != nil {
+		return "", err
+	}
+	first := ""
+	for _, dir := range dirs {
+		candidate := filepath.Join(dir, window)
+		if info, err := os.Stat(candidate); err != nil || !info.IsDir() {
+			continue
+		}
+		found, err := holdsEvidence(candidate)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return candidate, nil
+		}
+		if first == "" {
+			first = candidate
+		}
+	}
+	if first != "" {
+		return first, nil
+	}
+	return filepath.Join(evidenceRoot, taskRef, window), nil
+}
+
+// holdsEvidence reports whether a window directory has a file that is evidence:
+// a visible file, including ones already moved to .submitted/.
+func holdsEvidence(windowDir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(windowDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		hidden := strings.HasPrefix(d.Name(), ".")
+		if d.IsDir() {
+			if path != windowDir && hidden && d.Name() != SubfolderSubmitted {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !hidden {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, err
 }

@@ -1,0 +1,190 @@
+// Copyright 2024 GRCTool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/requests"
+	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
+)
+
+const (
+	reviewContentLines = 20
+	reviewContentBytes = 2000
+)
+
+// reviewWindow picks the window reviewed when --window is not given: the
+// current quarter when it has evidence or a record, else the window of the
+// task's collection interval when that does, else the current quarter.
+func reviewWindow(dataDir string, task *domain.EvidenceTask, cols requests.Collections) string {
+	quarter := getCurrentQuarter()
+	candidates := []string{quarter}
+	if own, err := requests.WindowFor(task.CollectionInterval, time.Now()); err == nil {
+		candidates = append(candidates, own)
+	}
+	for _, window := range candidates {
+		if _, ok := cols.Find(task.ReferenceID, window); ok {
+			return window
+		}
+		if dir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window); err == nil {
+			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				return window
+			}
+		}
+	}
+	return quarter
+}
+
+// displayStoredEvaluation shows the evaluation stored by evidence update or
+// evidence evaluate, and returns it in the shape the recommendation uses.
+func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection) *models.ValidationResult {
+	cmd.Println("📊 EVALUATION STATUS")
+	cmd.Println(strings.Repeat("─", 67))
+
+	result := rec.Evaluation
+	if result == nil {
+		status := "fail"
+		if rec.Pass {
+			status = "pass"
+		}
+		cmd.Printf("Overall Score: %.1f/100 %s %s\n", rec.Score, getStatusIcon(status), strings.ToUpper(status))
+		cmd.Println("Dimension scores were not stored with this evaluation.")
+		cmd.Println()
+		return &models.ValidationResult{Status: status, CompletenessScore: rec.Score, ReadyForSubmission: rec.Pass}
+	}
+
+	status := string(result.OverallStatus)
+	cmd.Printf("Overall Score: %.1f/100 %s %s (evaluated %s)\n\n", result.OverallScore,
+		getStatusIcon(status), strings.ToUpper(status), result.EvaluatedAt.UTC().Format("2006-01-02"))
+	cmd.Println("Dimension Scores:")
+	for _, d := range []struct {
+		name  string
+		score models.DimensionScore
+	}{
+		{"Completeness", result.Completeness},
+		{"Requirements Match", result.RequirementsMatch},
+		{"Quality", result.QualityScore},
+		{"Control Alignment", result.ControlAlignment},
+	} {
+		cmd.Printf("  %-20s %5.1f/%.0f  (weight %.0f%%)  %s\n",
+			d.name, d.score.Score, d.score.MaxScore, d.score.Weight*100, d.score.Status)
+	}
+	if len(result.Issues) > 0 {
+		cmd.Println("\nIssues:")
+		for _, issue := range result.Issues {
+			cmd.Printf("  [%s] %s\n", strings.ToUpper(string(issue.Severity)), issue.Message)
+		}
+	} else {
+		cmd.Println("\nNo issues found ✓")
+	}
+	cmd.Println()
+
+	return &models.ValidationResult{
+		Status:             status,
+		CompletenessScore:  result.OverallScore,
+		ReadyForSubmission: result.OverallStatus == models.EvaluationPass,
+		Errors:             convertIssuesToValidationErrors(result.Issues),
+	}
+}
+
+// displayEvidenceContent shows the start of every evidence file in the window.
+func displayEvidenceContent(cmd *cobra.Command, windowDir string) {
+	cmd.Println("📄 EVIDENCE CONTENT")
+	cmd.Println(strings.Repeat("─", 67))
+	shown := 0
+	for _, dir := range []string{windowDir, filepath.Join(windowDir, naming.SubfolderSubmitted)} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "collection_plan") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				cmd.Printf("--- %s: cannot read: %v\n", name, err)
+				continue
+			}
+			shown++
+			cmd.Printf("--- %s\n", name)
+			cmd.Println(excerpt(data))
+		}
+	}
+	if shown == 0 {
+		cmd.Println("  No evidence files to show")
+	}
+	cmd.Println()
+}
+
+// excerpt is the first lines of a text file, saying when there is more.
+func excerpt(data []byte) string {
+	if !utf8.Valid(data) || strings.ContainsRune(string(data), 0) {
+		return fmt.Sprintf("  (binary file, %s)", formatFileSize(int64(len(data))))
+	}
+	text := strings.TrimRight(string(data), "\n")
+	cut := false
+	if lines := strings.Split(text, "\n"); len(lines) > reviewContentLines {
+		text, cut = strings.Join(lines[:reviewContentLines], "\n"), true
+	}
+	if len(text) > reviewContentBytes {
+		text, cut = strings.ToValidUTF8(text[:reviewContentBytes], ""), true
+	}
+	if cut {
+		text += fmt.Sprintf("\n  ... (truncated; %s in the file)", formatFileSize(int64(len(data))))
+	}
+	return text
+}
+
+// displayEvidenceSources names what the evidence was collected from.
+func displayEvidenceSources(cmd *cobra.Command, windowDir string, rec requests.Collection, hasRecord bool) {
+	cmd.Println("🔎 SOURCES")
+	cmd.Println(strings.Repeat("─", 67))
+	found := false
+	if hasRecord {
+		if !rec.CollectedAt.IsZero() {
+			cmd.Printf("  Collected: %s\n", rec.CollectedAt.UTC().Format("2006-01-02T15:04:05Z"))
+		}
+		for _, run := range rec.ToolRuns {
+			found = true
+			line := "  • " + run.Name
+			if source := strings.TrimSpace(run.Source["type"] + " " + run.Source["resource"]); source != "" {
+				line += " from " + source
+			}
+			var params []string
+			for k, v := range run.Params {
+				params = append(params, k+"="+v)
+			}
+			sort.Strings(params)
+			if len(params) > 0 {
+				line += " (" + strings.Join(params, ", ") + ")"
+			}
+			cmd.Println(line)
+		}
+	}
+	var generation models.GenerationMetadata
+	if data, err := os.ReadFile(filepath.Join(windowDir, ".generation", "metadata.yaml")); err == nil &&
+		yaml.Unmarshal(data, &generation) == nil {
+		for _, tool := range generation.ToolsUsed {
+			found = true
+			cmd.Printf("  • %s (recorded at generation by %s)\n", tool, generation.GeneratedBy)
+		}
+	}
+	if !found {
+		cmd.Println("  No tool source is recorded for this window")
+	}
+	cmd.Println()
+}

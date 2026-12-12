@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/grctool/grctool/internal/models"
 )
 
 // ToolRun is one tool execution stored on a collection record.
@@ -31,6 +33,11 @@ type Collection struct {
 	Score       float64   `json:"score,omitempty"`
 	Pass        bool      `json:"pass,omitempty"`
 	Evaluated   bool      `json:"evaluated"`
+	// Formats are the file formats of the window's evidence, such as "md".
+	Formats []string `json:"formats,omitempty"`
+	// Evaluation is the full result behind Score and Pass. Records written
+	// before it was stored have only those two.
+	Evaluation *models.EvaluationResult `json:"evaluation,omitempty"`
 }
 
 // Collections is the package record of what was gathered, separate from the

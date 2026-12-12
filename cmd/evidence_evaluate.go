@@ -29,6 +29,7 @@ import (
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/services"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -61,7 +62,9 @@ The evaluation produces:
   - Specific issues with severity levels
   - Recommendations for improvement
 
-Results are displayed in the terminal AND saved to .validation/validation.yaml
+Results are displayed in the terminal and saved with the window, where
+"evidence review" shows them. With --subfolder they are saved to that
+subfolder's .validation/validation.yaml.
 
 Examples:
   # Evaluate all evidence in a window (root + .submitted + archive)
@@ -81,7 +84,7 @@ func init() {
 	evidenceEvaluateCmd.Flags().String("subfolder", "", "evaluate specific subfolder only (.submitted/archive)")
 	evidenceEvaluateCmd.Flags().Bool("all", false, "evaluate all evidence tasks")
 	evidenceEvaluateCmd.Flags().StringP("output", "o", "", "output results to JSON file")
-	evidenceEvaluateCmd.Flags().Bool("save-validation", true, "save results to .validation/validation.yaml")
+	evidenceEvaluateCmd.Flags().Bool("save-validation", true, "save the results for evidence review")
 	evidenceEvaluateCmd.Flags().Bool("verbose", false, "show detailed evaluation information")
 }
 
@@ -143,16 +146,16 @@ func runEvidenceEvaluate(cmd *cobra.Command, args []string) error {
 
 	if all {
 		// Evaluate all tasks
-		return evaluateAllTasks(ctx, scanner, evaluatorService, store, saveValidation, verbose, outputFile)
+		return evaluateAllTasks(ctx, scanner, evaluatorService, store, cfg.Storage.DataDir, saveValidation, verbose, outputFile)
 	} else {
 		// Evaluate specific task
 		taskRef := args[0]
-		return evaluateTask(ctx, evaluatorService, store, taskRef, window, subfolder, saveValidation, verbose, outputFile)
+		return evaluateTask(ctx, evaluatorService, store, cfg.Storage.DataDir, taskRef, window, subfolder, saveValidation, verbose, outputFile)
 	}
 }
 
 func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorService, storage *storage.Storage,
-	taskRef, window, subfolder string, saveValidation, verbose bool, outputFile string) error {
+	dataDir, taskRef, window, subfolder string, saveValidation, verbose bool, outputFile string) error {
 
 	fmt.Printf("Evaluating evidence for %s / %s", taskRef, window)
 	if subfolder != "" {
@@ -177,6 +180,15 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	// Display results
 	displayEvaluationResult(result, verbose)
 
+	// A whole-window evaluation is stored where evidence review reads it.
+	if saveValidation && subfolder == "" {
+		if err := storeEvaluation(storage, dataDir, result); err != nil {
+			fmt.Printf("\n⚠ Warning: Failed to save the evaluation: %v\n", err)
+		} else {
+			fmt.Printf("\n✓ Evaluation saved; see: grctool evidence review %s --window %s\n", result.TaskRef, result.Window)
+		}
+	}
+
 	// Save validation metadata if requested
 	if saveValidation && subfolder != "" {
 		if err := saveValidationMetadata(storage, result); err != nil {
@@ -199,7 +211,7 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 }
 
 func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, evaluator *services.EvidenceEvaluatorService,
-	storage *storage.Storage, saveValidation, verbose bool, outputFile string) error {
+	storage *storage.Storage, dataDir string, saveValidation, verbose bool, outputFile string) error {
 
 	fmt.Println("Evaluating all evidence tasks...")
 
@@ -231,6 +243,11 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 			}
 
 			results = append(results, result)
+			if saveValidation {
+				if err := storeEvaluation(storage, dataDir, result); err != nil {
+					errors = append(errors, fmt.Sprintf("%s/%s: saving evaluation: %v", taskRef, window, err))
+				}
+			}
 
 			// Show brief result
 			status := getStatusEmoji(result.OverallStatus)
@@ -251,6 +268,15 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 	}
 
 	return nil
+}
+
+// storeEvaluation records a result under the task's reference, however the
+// task was named on the command line.
+func storeEvaluation(store *storage.Storage, dataDir string, result *models.EvaluationResult) error {
+	if task, err := store.GetEvidenceTask(result.TaskRef); err == nil && task.ReferenceID != "" {
+		result.TaskRef = task.ReferenceID
+	}
+	return requests.SaveEvaluation(dataDir, result)
 }
 
 func displayEvaluationResult(result *models.EvaluationResult, verbose bool) {

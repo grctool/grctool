@@ -42,7 +42,7 @@ This command does not submit evidence and it does not call a model.`,
 }
 
 func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
-	cfg, store, cat, tasks, err := loadRequestContext()
+	cfg, _, cat, tasks, err := loadRequestContext()
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
@@ -65,7 +65,7 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 		Catalog:  cat,
 		Tasks:    tasks,
 		Mappings: toolMappings(cfg),
-		Collect:  toolCollector{dataDir: cfg.Storage.DataDir, store: store},
+		Collect:  toolCollector{dataDir: cfg.Storage.DataDir},
 		Evaluate: windowEvaluator{cfg: cfg},
 	})
 	if err != nil {
@@ -93,7 +93,6 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 
 type toolCollector struct {
 	dataDir string
-	store   *storage.Storage
 }
 
 func (c toolCollector) Collect(ctx context.Context, taskRef, window string, names []string) (string, []requests.ToolRun, error) {
@@ -105,12 +104,12 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 	var files []pending
 	var parts []string
 	for _, name := range names {
-		params := map[string]interface{}{"task-ref": taskRef}
+		params := map[string]interface{}{"task_ref": taskRef}
 		body, source, err := tools.ExecuteTool(ctx, name, params)
 		if err != nil {
 			return "", nil, fmt.Errorf("%s: %w", name, err)
 		}
-		run := requests.ToolRun{Name: name, Params: map[string]string{"task-ref": taskRef}}
+		run := requests.ToolRun{Name: name, Params: map[string]string{"task_ref": taskRef}}
 		attr := name
 		if source != nil {
 			src := map[string]string{}
@@ -131,36 +130,19 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 			}
 		}
 		runs = append(runs, run)
-		line := strings.TrimSpace(body)
-		if len(line) > 240 {
-			line = line[:240]
-		}
-		parts = append(parts, attr+": "+line)
+		parts = append(parts, attr+": "+requests.Digest(body))
 		files = append(files, pending{name: name, body: body})
 	}
-	taskName, taskID := "", ""
-	if c.store != nil {
-		if task, err := c.store.GetEvidenceTask(taskRef); err == nil && task != nil {
-			taskName, taskID = task.Name, task.ID
-		}
-	}
-	dir, err := requests.CaptureDir(c.dataDir, taskRef, taskName, taskID)
+	windowDir, err := requests.EvidenceWindowDir(c.dataDir, taskRef, window)
 	if err != nil {
 		return "", nil, err
 	}
-	windowDir := filepath.Join(dir, window)
 	if err := os.MkdirAll(windowDir, 0o750); err != nil {
 		return "", nil, err
 	}
 	var written []string
 	for _, file := range files {
-		safe := strings.Map(func(r rune) rune {
-			if r == '/' || r == ' ' {
-				return '-'
-			}
-			return r
-		}, file.name)
-		path := filepath.Join(windowDir, safe+".txt")
+		path := filepath.Join(windowDir, requests.ToolFileName(file.name))
 		if err := os.WriteFile(path, []byte(file.body), 0o600); err != nil {
 			for _, path := range written {
 				_ = os.Remove(path)
@@ -175,22 +157,27 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 type windowEvaluator struct{ cfg *config.Config }
 
 func (e windowEvaluator) Evaluate(ctx context.Context, taskRef, window string) (float64, bool, error) {
-	consoleLoggerCfg := e.cfg.Logging.Loggers["console"]
-	log, err := logger.New((&consoleLoggerCfg).ToLoggerConfig())
-	if err != nil {
-		return 0, false, err
-	}
-	store, err := storage.NewStorage(e.cfg.Storage)
-	if err != nil {
-		return 0, false, err
-	}
-	evidenceDir := filepath.Join(e.cfg.Storage.DataDir, "evidence")
-	scanner := services.NewEvidenceScanner(evidenceDir, &storageAdapterEvaluate{storage: store}, log)
-	evaluator := services.NewEvidenceEvaluatorService(evidenceDir, store, scanner, log)
-	result, err := evaluator.EvaluateWindow(ctx, taskRef, window)
+	result, err := e.EvaluateDetailed(ctx, taskRef, window)
 	if err != nil {
 		return 0, false, err
 	}
 	pass := result.OverallStatus == models.EvaluationPass || result.OverallStatus == models.EvaluationWarning
 	return result.OverallScore, pass, nil
+}
+
+// EvaluateDetailed returns the whole result, which evidence update stores.
+func (e windowEvaluator) EvaluateDetailed(ctx context.Context, taskRef, window string) (*models.EvaluationResult, error) {
+	consoleLoggerCfg := e.cfg.Logging.Loggers["console"]
+	log, err := logger.New((&consoleLoggerCfg).ToLoggerConfig())
+	if err != nil {
+		return nil, err
+	}
+	store, err := storage.NewStorage(e.cfg.Storage)
+	if err != nil {
+		return nil, err
+	}
+	evidenceDir := filepath.Join(e.cfg.Storage.DataDir, "evidence")
+	scanner := services.NewEvidenceScanner(evidenceDir, &storageAdapterEvaluate{storage: store}, log)
+	evaluator := services.NewEvidenceEvaluatorService(evidenceDir, store, scanner, log)
+	return evaluator.EvaluateWindow(ctx, taskRef, window)
 }

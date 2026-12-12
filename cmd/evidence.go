@@ -34,6 +34,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/providers"
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/services"
 	"github.com/grctool/grctool/internal/services/evidence"
 	"github.com/grctool/grctool/internal/services/submission"
@@ -623,10 +624,17 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("evidence task not found: %s", taskRef)
 	}
 
-	// Get window from flags or use current quarter
+	cols, err := requests.LoadCollections(cfg.Storage.DataDir)
+	if err != nil {
+		return err
+	}
 	window, _ := cmd.Flags().GetString("window")
 	if window == "" {
-		window = getCurrentQuarter()
+		window = reviewWindow(cfg.Storage.DataDir, task, cols)
+	}
+	windowDir, err := requests.EvidenceWindowDir(cfg.Storage.DataDir, task.ReferenceID, window)
+	if err != nil {
+		return err
 	}
 
 	// Display review header
@@ -637,10 +645,23 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	hasFiles := err == nil && len(files) > 0
 	displayEvidenceFiles(cmd, files, err)
 
-	// 2. Display validation status if available
-	validationResult, validationErr := storage.LoadValidationResult(task.ReferenceID, window)
-	hasValidation := validationErr == nil && validationResult != nil
-	displayValidationStatus(cmd, validationResult, validationErr)
+	displayEvidenceContent(cmd, windowDir)
+
+	// 2. Display the stored evaluation, or a submission validation result
+	rec, hasRecord := cols.Find(task.ReferenceID, window)
+	var validationResult *models.ValidationResult
+	var hasValidation bool
+	if hasRecord && rec.Evaluated {
+		validationResult, hasValidation = displayStoredEvaluation(cmd, rec), true
+	} else {
+		var validationErr error
+		validationResult, validationErr = storage.LoadValidationResult(task.ReferenceID, window)
+		hasValidation = validationErr == nil && validationResult != nil
+		displayValidationStatus(cmd, validationResult, validationErr)
+	}
+	if show, _ := cmd.Flags().GetBool("show-sources"); show {
+		displayEvidenceSources(cmd, windowDir, rec, hasRecord)
+	}
 
 	// 3. Display requirements checklist
 	displayRequirementsChecklist(cmd, task, hasFiles)
@@ -1085,30 +1106,34 @@ func generateEvidenceContext(task *domain.EvidenceTask, window string, requested
 		context.ApplicableTools = identifyApplicableTools(task)
 	}
 
-	// Scan for existing evidence
+	// Scan for existing evidence, in the current layout and the older one
 	evidenceDir := filepath.Join(cfg.Storage.DataDir, "evidence")
-	taskDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, fmt.Sprintf("%s", task.ID))
-	taskEvidenceDir := filepath.Join(evidenceDir, taskDirName)
-
-	// Check for existing evidence windows
-	if _, err := os.Stat(taskEvidenceDir); err == nil {
-		entries, err := os.ReadDir(taskEvidenceDir)
-		if err == nil {
-			for _, entry := range entries {
-				if entry.IsDir() && entry.Name() != ".context" {
-					context.PreviousWindows = append(context.PreviousWindows, entry.Name())
-
-					// Check for files in this window
-					windowDir := filepath.Join(taskEvidenceDir, entry.Name())
-					files, err := os.ReadDir(windowDir)
-					if err == nil {
-						for _, file := range files {
-							if !file.IsDir() && !strings.HasPrefix(file.Name(), ".") {
-								context.ExistingEvidence = append(context.ExistingEvidence,
-									fmt.Sprintf("%s/%s", entry.Name(), file.Name()))
-							}
-						}
-					}
+	taskDirs, err := naming.EvidenceTaskDirs(evidenceDir, task.ReferenceID)
+	if err != nil {
+		return nil, fmt.Errorf("listing existing evidence: %w", err)
+	}
+	seenWindows := map[string]bool{}
+	for _, taskDir := range taskDirs {
+		entries, err := os.ReadDir(taskDir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			if !seenWindows[entry.Name()] {
+				seenWindows[entry.Name()] = true
+				context.PreviousWindows = append(context.PreviousWindows, entry.Name())
+			}
+			files, err := os.ReadDir(filepath.Join(taskDir, entry.Name()))
+			if err != nil {
+				continue
+			}
+			for _, file := range files {
+				if !file.IsDir() && !strings.HasPrefix(file.Name(), ".") {
+					context.ExistingEvidence = append(context.ExistingEvidence,
+						fmt.Sprintf("%s/%s", entry.Name(), file.Name()))
 				}
 			}
 		}
@@ -1174,9 +1199,10 @@ func identifyApplicableTools(task *domain.EvidenceTask) []string {
 
 func saveEvidenceContext(task *domain.EvidenceTask, window string, contextMarkdown string, dataDir string) (string, error) {
 	// Create evidence directory structure
-	evidenceDir := filepath.Join(dataDir, "evidence")
-	taskDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, fmt.Sprintf("%s", task.ID))
-	windowDir := filepath.Join(evidenceDir, taskDirName, window)
+	windowDir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window)
+	if err != nil {
+		return "", err
+	}
 	contextDir := filepath.Join(windowDir, ".context")
 
 	// Create .context directory
@@ -1421,9 +1447,10 @@ func parseJSONResult(jsonStr string, target interface{}) error {
 // saveAssemblyContext persists all assembly materials to disk
 func saveAssemblyContext(task *domain.EvidenceTask, window string, ctx *AssemblyContext, dataDir string) (*AssemblyPaths, error) {
 	// Determine evidence directory path
-	evidenceDir := filepath.Join(dataDir, "evidence")
-	taskDirName := naming.GetEvidenceTaskDirName(task.Name, task.ReferenceID, fmt.Sprintf("%s", task.ID))
-	windowDir := filepath.Join(evidenceDir, taskDirName, window)
+	windowDir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window)
+	if err != nil {
+		return nil, err
+	}
 	contextDir := filepath.Join(windowDir, ".context")
 
 	// Create directories (hybrid approach - working files go to root)
@@ -1643,32 +1670,33 @@ func displayControlAlignment(cmd *cobra.Command, task *domain.EvidenceTask, stor
 	cmd.Println("🎯 CONTROL ALIGNMENT")
 	cmd.Println(strings.Repeat("─", 67))
 
-	if len(task.Controls) == 0 {
+	// A synced task lists control ids; some records embed the controls.
+	var lines []string
+	seen := map[string]bool{}
+	for _, control := range task.RelatedControls {
+		seen[control.ID], seen[control.ReferenceID] = true, true
+		lines = append(lines, fmt.Sprintf("%s - %s", control.ReferenceID, control.Name))
+	}
+	for _, controlID := range task.Controls {
+		if seen[controlID] {
+			continue
+		}
+		seen[controlID] = true
+		if control, err := storage.GetControl(controlID); err == nil {
+			lines = append(lines, fmt.Sprintf("%s - %s", control.ReferenceID, control.Name))
+		} else {
+			lines = append(lines, controlID)
+		}
+	}
+	if len(lines) == 0 {
 		cmd.Println("  No controls mapped to this evidence task")
 		cmd.Println()
 		return
 	}
 
 	cmd.Println("Supports controls:")
-
-	// Load and display related controls
-	displayCount := len(task.Controls)
-	if displayCount > 5 {
-		displayCount = 5
-	}
-
-	for i := 0; i < displayCount; i++ {
-		controlID := task.Controls[i]
-		control, err := storage.GetControl(controlID)
-		if err == nil {
-			cmd.Printf("  • %s - %s\n", control.ReferenceID, control.Name)
-		} else {
-			cmd.Printf("  • %s\n", controlID)
-		}
-	}
-
-	if len(task.Controls) > 5 {
-		cmd.Printf("  ... and %d more\n", len(task.Controls)-5)
+	for _, line := range lines {
+		cmd.Printf("  • %s\n", line)
 	}
 
 	cmd.Println()

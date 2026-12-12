@@ -16,6 +16,11 @@ import (
 	"github.com/grctool/grctool/internal/naming"
 )
 
+// ToolFileName is the window file that holds one tool's captured output.
+func ToolFileName(tool string) string {
+	return strings.NewReplacer("/", "-", " ", "-").Replace(tool) + ".txt"
+}
+
 // PackageInput is one evidence-package build. It does not collect or evaluate.
 type PackageInput struct {
 	DataDir     string
@@ -171,12 +176,23 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			summaries = append(summaries, fmt.Sprintf("%s: no evidence in %s", ref, window))
 			continue
 		}
+		provenance := ""
+		if ok {
+			toolNames, sources := recordProvenance(rec)
+			fmt.Fprintf(&b, "Tool: %s\nSource: %s\n", toolNames, sources)
+			collected := "not recorded"
+			if !rec.CollectedAt.IsZero() {
+				collected = rec.CollectedAt.UTC().Format("2006-01-02")
+			}
+			provenance = fmt.Sprintf("collected %s; tool: %s; source: %s. ", collected, toolNames, sources)
+		}
 		if ok && rec.Summary != "" {
-			fmt.Fprintf(&b, "\n%s\n\n", rec.Summary)
-			summaries = append(summaries, ref+": "+rec.Summary)
+			digest := readableSummary(in.DataDir, rec)
+			fmt.Fprintf(&b, "\n%s\n\n", digest)
+			summaries = append(summaries, ref+": "+provenance+digest)
 		} else {
 			fmt.Fprintf(&b, "\nNo summary stored for %s in %s.\n\n", ref, window)
-			summaries = append(summaries, fmt.Sprintf("%s: no summary stored for %s", ref, window))
+			summaries = append(summaries, fmt.Sprintf("%s: %sno summary stored for %s", ref, provenance, window))
 		}
 		if len(raw) == 0 {
 			b.WriteString("Raw data is missing.\n\n")
@@ -188,6 +204,58 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 		b.WriteString("\n")
 	}
 	return strings.Join(summaries, "\n\n"), files, b.String()
+}
+
+// recordProvenance names the tools of a collection and where they read from.
+func recordProvenance(rec Collection) (string, string) {
+	toolNames := append([]string(nil), rec.Tools...)
+	var sources []string
+	for _, run := range rec.ToolRuns {
+		if len(rec.Tools) == 0 {
+			toolNames = append(toolNames, run.Name)
+		}
+		source := strings.TrimSpace(run.Source["type"] + " " + run.Source["resource"])
+		if source != "" {
+			sources = append(sources, source)
+		}
+	}
+	if len(toolNames) == 0 {
+		toolNames = []string{"not recorded"}
+	}
+	if len(sources) == 0 {
+		sources = []string{"not recorded"}
+	}
+	return strings.Join(toolNames, ", "), strings.Join(sources, ", ")
+}
+
+// readableSummary is the stored summary. Summaries stored by earlier versions
+// quote the first 240 bytes of each tool's raw output; those quotes are replaced
+// by a digest of the captured file. Anything else in the summary is kept.
+func readableSummary(dataDir string, rec Collection) string {
+	summary := rec.Summary
+	dir, err := EvidenceWindowDir(dataDir, rec.TaskRef, rec.Window)
+	if err != nil {
+		return summary
+	}
+	toolNames := append([]string(nil), rec.Tools...)
+	for _, run := range rec.ToolRuns {
+		toolNames = append(toolNames, run.Name)
+	}
+	for _, tool := range toolNames {
+		data, err := os.ReadFile(filepath.Join(dir, ToolFileName(tool)))
+		if err != nil {
+			continue
+		}
+		quote := strings.TrimSpace(string(data))
+		if !strings.HasPrefix(quote, "{") && !strings.HasPrefix(quote, "[") {
+			continue
+		}
+		if len(quote) > 240 {
+			quote = quote[:240]
+		}
+		summary = strings.Replace(summary, ": "+quote, ": "+Digest(string(data)), 1)
+	}
+	return summary
 }
 
 func rawFiles(dataDir, taskRef, window string) []string {
