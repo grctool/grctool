@@ -852,17 +852,24 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 // These methods save domain models directly to domain storage
 
 func (s *SyncService) savePolicyThroughDataService(ctx context.Context, policy *domain.Policy) error {
-	// Always use unified storage for consistent naming
+	// Lifecycle state is local; a fetched record never carries it.
+	if existing, err := s.storage.GetPolicy(policy.ID); err == nil && existing != nil && policy.LifecycleState == "" {
+		policy.LifecycleState = existing.LifecycleState
+	}
 	return s.storage.SavePolicy(policy)
 }
 
 func (s *SyncService) saveControlThroughDataService(ctx context.Context, control *domain.Control) error {
-	// Always use unified storage for consistent naming
+	if existing, err := s.storage.GetControl(control.ID); err == nil && existing != nil && control.LifecycleState == "" {
+		control.LifecycleState = existing.LifecycleState
+	}
 	return s.storage.SaveControl(control)
 }
 
 func (s *SyncService) saveEvidenceTaskThroughDataService(ctx context.Context, task *domain.EvidenceTask) error {
-	// Always use unified storage for consistent naming
+	if existing, err := s.storage.GetEvidenceTask(task.ID); err == nil && existing != nil && task.LifecycleState == "" {
+		task.LifecycleState = existing.LifecycleState
+	}
 	return s.storage.SaveEvidenceTask(task)
 }
 

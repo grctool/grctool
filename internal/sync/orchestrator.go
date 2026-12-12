@@ -542,6 +542,8 @@ func mergePulledPolicy(local, remote *domain.Policy, provider, extID, hash strin
 	if local != nil {
 		merged.ID = local.ID
 		merged.ReferenceID = local.ReferenceID
+		// Lifecycle state is local; a pull must never erase it.
+		merged.LifecycleState = local.LifecycleState
 		merged.ExternalIDs = mergeExternalIDs(local.ExternalIDs, remote.ExternalIDs, provider, extID)
 		if local.CreatedAt.IsZero() {
 			merged.CreatedAt = remote.CreatedAt
@@ -563,6 +565,8 @@ func mergePulledControl(local, remote *domain.Control, provider, extID, hash str
 	if local != nil {
 		merged.ID = local.ID
 		merged.ReferenceID = local.ReferenceID
+		// Lifecycle state is local; a pull must never erase it.
+		merged.LifecycleState = local.LifecycleState
 		merged.ExternalIDs = mergeExternalIDs(local.ExternalIDs, remote.ExternalIDs, provider, extID)
 	} else {
 		merged.ExternalIDs = mergeExternalIDs(nil, remote.ExternalIDs, provider, extID)
@@ -579,6 +583,8 @@ func mergePulledTask(local, remote *domain.EvidenceTask, provider, extID, hash s
 	if local != nil {
 		merged.ID = local.ID
 		merged.ReferenceID = local.ReferenceID
+		// Lifecycle state is local; a pull must never erase it.
+		merged.LifecycleState = local.LifecycleState
 		merged.ExternalIDs = mergeExternalIDs(local.ExternalIDs, remote.ExternalIDs, provider, extID)
 		if local.CreatedAt.IsZero() {
 			merged.CreatedAt = remote.CreatedAt
