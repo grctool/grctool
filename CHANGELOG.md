@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `grctool lifecycle status` filters by `--period`, `--framework`, and `--state`, has `--output json`, and prints completion percentages per control family and overall (policy published, control effective, evidence task accepted). Unknown filter values exit 2
+- `grctool schedule run --parallel N` and `--schedule NAME` override the YAML defaults (`schedules.parallel`). Exit codes are 0 success, 1 partial failure, 2 config error. Each task reports its own status and a failing task no longer affects the others
+- `grctool schedule status --output json`, and each task row shows its schedule and last collected date
+- Named schedule intervals (`quarterly`, `monthly`, `annual`, `weekly`, `daily`, `hourly`) in place of a cron expression, and startup validation of the `schedules` section
 - Policy review reminders and control testing cadence on `grctool schedule status`
 - Periodic, event, and manual schedule triggers, including `post_sync` after a successful sync and `schedule run --control`
 - Complete evidence submission system for Tugboat Logic API integration
@@ -31,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standardized evidence task reference IDs with collection type column
 
 ### Fixed
+- Concurrent schedule state updates no longer overwrite each other, and state writes use a unique temp file
 - Framework code JSON mapping for Tugboat API compatibility
 - Organization ID inclusion in evidence task URLs for correct navigation
 - Integration test failures with VCR playback support

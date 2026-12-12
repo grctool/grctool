@@ -8,7 +8,7 @@ priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
 created: 2026-03-17
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 # FEAT-003: Document & Audit Lifecycle Scheduler
@@ -44,9 +44,39 @@ linked to that control. Schedule `trigger` is `periodic` (cron, the default),
 `event`, or `manual`. Event schedules are not cron-due; `schedule run --event
 NAME` runs them, and a successful sync runs enabled schedules listening for
 `post_sync`. Naming a manual schedule is the trigger, so it does not require
-`--force`. The feature stays in progress: US-004 still has no audit-period,
-framework, or state filters and no completion summary, and US-007 still has
-no `--parallel`, no `--schedule` override, and no partial-failure exit code.
+`--force`.
+
+**Implementation status (2026-12-11):** US-004 and US-007 are implemented.
+`grctool lifecycle status` takes `--period`, `--framework`, `--state`, and
+`--output json`, and prints completion percentages overall and per control
+family. A policy is complete when published, a control when effective, and an
+evidence task when accepted; retired policies and deprecated controls are
+excluded from the counts. An unknown period, framework, or state exits 2 and
+lists the valid values. A valid filter that matches nothing prints
+"No entities match the filters." and exits 0. `grctool schedule run` takes
+`--parallel N` (YAML `schedules.parallel`, default 1) and `--schedule NAME`
+(repeatable; the positional name still works). Exit codes are 0 success,
+1 partial failure, 2 config error. A failing task does not stop the others,
+and each task reports `ok`, `failed`, or `skipped`. Schedule state updates are
+serialized inside one process; two `grctool` processes writing the same state
+directory at once are not coordinated. `schedule status` also gained
+`--output json`, per-task schedule and last-collected columns, named intervals
+(`quarterly`, `monthly`, `annual`, `weekly`, `daily`, `hourly`) in place of
+cron, and startup validation of the `schedules` section.
+
+The feature stays in progress. These criteria have no implementation or no
+passing test yet:
+
+- US-001: a task maps to one schedule (`task_mappings[].schedule`), not
+  several, and task groups by control family, framework, or tag cannot share
+  a schedule.
+- Feature criterion 7: the lifecycle package has its own evidence-task state
+  machine (`scheduled` through `rejected`, stored in `lifecycle_state`).
+  `LocalEvidenceState` in `evidence_state.go` is unchanged, so it is not yet
+  extended with `scheduled` and `collecting`.
+- Feature criterion 4: a schedule bound to an audit period runs its mapped
+  tasks while the period is collecting. `schedule run` does not yet take a
+  period and run every task listed in that period.
 
 ## Problem Statement
 

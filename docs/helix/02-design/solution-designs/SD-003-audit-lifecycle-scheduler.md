@@ -632,6 +632,14 @@ $ grctool schedule run quarterly-evidence --max-parallel 2
 
 **Exit codes**: 0 (all tasks succeeded), 1 (some tasks failed), 2 (config error), 3 (auth error)
 
+> **As built (2026-12-11):** the flags are `--parallel N` (YAML `schedules.parallel`),
+> `--schedule NAME` (repeatable), `--dry-run`, `--force`, `--event`, `--control`,
+> and `--output json`. `--due`, `--max-parallel`, `--window`, `--no-catchup`, and
+> `--format` are not implemented; naming no schedule runs the due ones. Exit 3
+> is not used because collection tools report their own authentication failure
+> as a failed task (exit 1). Tools within a task run in order; `--parallel` bounds
+> how many tasks run at once.
+
 ### 6.3 `grctool schedule status`
 
 **Purpose**: Show what is due, overdue, and completed.
@@ -689,6 +697,13 @@ $ grctool lifecycle status --format json
 | `--format` | string | text | Output format (text, json) |
 
 **Exit codes**: 0 (status displayed), 2 (config error)
+
+> **As built (2026-12-11):** `grctool lifecycle status [entity-type]` takes
+> `--period`, `--framework`, `--state`, and `--output json`; the entity type is
+> the positional argument, not `--type`. Completion: policy published, control
+> effective, evidence task accepted; retired and deprecated entities are
+> excluded. Percentages are per control family (leading letters of the control
+> reference) and overall. Unknown filter values exit 2.
 
 ### 6.5 `grctool lifecycle transition`
 
