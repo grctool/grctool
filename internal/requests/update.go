@@ -243,10 +243,10 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			row.Error = "no collector configured"
 			return row, nil
 		}
-		summary, runs, err := req.Collect.Collect(ctx, task.Reference, window, row.Tools)
-		if err != nil {
+		summary, runs, collectErr := req.Collect.Collect(ctx, task.Reference, window, row.Tools)
+		if collectErr != nil {
 			row.Action = ActionFailed
-			row.Error = err.Error()
+			row.Error = collectErr.Error()
 			return row, nil
 		}
 		cols.Put(Collection{
