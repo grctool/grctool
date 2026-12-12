@@ -37,6 +37,12 @@ func TestAllPages(t *testing.T) {
 		"a record on two pages":             {[]string{`{"results":[` + a + `,` + b + `],"num_pages":2}`, `{"results":[` + b + `,` + c + `],"num_pages":2}`}, 3, false},
 		"a record on two pages, one missed": {[]string{`{"results":[` + a + `],"count":3}`, `{"results":[` + a + `,` + b + `],"count":3}`, missing}, 2, true},
 		"more than counted":                 {[]string{`{"results":[` + a + `,` + b + `],"count":1}`}, 2, true},
+		"pages announced only once":         {[]string{`{"results":[` + a + `],"num_pages":3}`, `{"results":[` + b + `]}`, `{"results":[` + c + `]}`}, 3, false},
+		"a count sent only once":            {[]string{`{"results":[` + a + `],"count":3}`, `{"results":[` + b + `],"next":null}`, `{"results":[` + c + `]}`}, 3, false},
+		"a count that is not reached":       {[]string{`{"results":[` + a + `],"count":2}`, `{"results":[]}`}, 1, true},
+		"the first page again as the last":  {[]string{`{"results":[` + a + `],"num_pages":2}`, `{"results":[` + a + `],"num_pages":2}`}, 1, true},
+		"a next page that skips one":        {[]string{`{"results":[` + a + `],"next":3}`, `{"results":[` + b + `],"next":null}`, `{"results":[` + c + `],"next":null}`}, 1, true},
+		"full pages, then an empty one":     {[]string{`{"results":[` + a + `,` + b + `]}`, `{"results":[]}`}, 2, false},
 		"nothing at all":                    {[]string{`{"results":[],"count":0,"num_pages":0,"next":null}`}, 0, false},
 		"null for no records":               {[]string{`{"results":null}`}, 0, false},
 	} {

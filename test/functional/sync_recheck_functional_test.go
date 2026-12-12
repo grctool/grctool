@@ -437,6 +437,44 @@ func TestRecheckM4_OnlyAValueGrctoolWorkedOutFollowsItsSource(t *testing.T) {
 	})
 }
 
+// M4: a policy's text follows its version only when the answer has that text.
+func TestRecheckM4_APolicyTextIsNotTakenFromWhatWasNotSent(t *testing.T) {
+	const version = `,"current_version":{"id":"1","version":"4"`
+	for name, c := range map[string]struct{ first, then, want string }{
+		"version without its text": {version + `,"content":"KEEP"}`, version + `}`, "KEEP"},
+		"version with null text":   {version + `,"content":"KEEP"}`, version + `,"content":null}`, "KEEP"},
+		"another version, no text": {version + `,"content":"KEEP"}`, `,"current_version":{"id":"2","version":"5"}`, "KEEP"},
+		"version with new text":    {version + `,"content":"KEEP"}`, version + `,"content":"NEW"}`, "NEW"},
+		"version with empty text":  {version + `,"content":"KEEP"}`, version + `,"content":""}`, ""},
+		"cleared, old version":     {`,"details":"ACTIVE"` + version + `,"content":"OBSOLETE"}`, `,"details":""`, ""},
+		"cleared, version sent":    {`,"details":"ACTIVE"`, `,"details":""` + version + `,"content":"NEW"}`, "NEW"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tug, ahq, dir := twoProviders(t)
+			tug.onePolicy(c.first)
+			mustRun(t, dir, "sync", "--policies")
+			mustRun(t, dir, "sync", "provider", "accountablehq", "--direction", "outbound")
+			for _, answer := range []string{c.then, `,"status":"published"`} {
+				tug.onePolicy(answer)
+				mustRun(t, dir, "sync", "--policies")
+				_, record := entity(t, dir, "policies")
+				if c.want == "" {
+					assert.Empty(t, record["content"])
+				} else {
+					assert.Equal(t, c.want, record["content"])
+				}
+			}
+			mustRun(t, dir, "sync", "provider", "accountablehq", "--direction", "outbound")
+			ahq.mu.Lock()
+			defer ahq.mu.Unlock()
+			require.Len(t, ahq.policies, 1)
+			for _, policy := range ahq.policies {
+				assert.Equal(t, c.want, policy["content"])
+			}
+		})
+	}
+}
+
 // M4: a value another provider sent is given too.
 func TestRecheckM4_AValueAnotherProviderSentIsGiven(t *testing.T) {
 	tug, ahq, dir := twoProviders(t)

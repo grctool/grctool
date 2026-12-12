@@ -185,7 +185,8 @@ if you have a workspace from v0.0.5.
   due date, or a policy description taken from the summary, is now marked under
   `sync_metadata.derived` in the file. Only a marked value follows its source. A
   value that Tugboat or another provider sent, or that you changed, stays. So
-  does every value stored before this version, unless it is empty.
+  does every value stored before this version, unless it is empty. A policy's
+  text follows its current version only when Tugboat sends that version's text.
 - The links of a task are stored as IDs and as copies of the controls. Both are
   now replaced together, whichever form Tugboat sends. An empty list removes the
   links however it is written. When a list holds an entry without a usable ID, or

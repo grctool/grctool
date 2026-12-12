@@ -74,7 +74,8 @@ func (p *listPage) next() (int, bool) {
 
 // allPages reads a list to its end, as the answers describe it: it goes on
 // while they announce another page or count more records than have arrived, and
-// without such information while the pages are full. A record that arrives twice
+// without such information while the pages are full. What one answer announced
+// stays announced when later ones do not repeat it. A record that arrives twice
 // is kept once.
 //
 // When the answers contradict each other, the records that did arrive are
@@ -86,7 +87,8 @@ func allPages[T any](ctx context.Context, what string, size int, id func(T) stri
 	incomplete := func(format string, args ...any) ([]T, error) {
 		return all, fmt.Errorf("%w: %s", interfaces.ErrListIncomplete, fmt.Sprintf(format, args...))
 	}
-	assumed := false // nothing but a full page says that this one exists
+	assumed := false      // nothing but a full page says that this one exists
+	var pages, count *int // the latest numbers that were given
 	for page := 1; ; page++ {
 		answer, items, err := fetch(ctx, page)
 		var status *statusError
@@ -102,6 +104,12 @@ func allPages[T any](ctx context.Context, what string, size int, id func(T) stri
 		if given(answer.PageNumber) && *answer.PageNumber != page {
 			return incomplete("asked for page %d and was sent page %d", page, *answer.PageNumber)
 		}
+		if given(answer.NumPages) {
+			pages = answer.NumPages
+		}
+		if given(answer.Count) {
+			count = answer.Count
+		}
 		before := len(all)
 		for _, item := range items {
 			key := id(item)
@@ -112,7 +120,7 @@ func allPages[T any](ctx context.Context, what string, size int, id func(T) stri
 			all = append(all, item)
 		}
 
-		silent, more := answer.silent(), false
+		silent, more := answer.silent() && pages == nil && count == nil, false
 		switch {
 		case silent:
 			full := size
@@ -121,22 +129,28 @@ func allPages[T any](ctx context.Context, what string, size int, id func(T) stri
 			}
 			more = len(items) >= full
 		case answer.hasNext():
-			if next, named := answer.next(); named && next <= page {
+			if next, named := answer.next(); named && next != page+1 {
 				return incomplete("page %d names page %d as the next one", page, next)
 			}
 			more = true
 		default:
-			more = given(answer.NumPages) && *answer.NumPages > page || given(answer.Count) && *answer.Count > len(all)
+			more = pages != nil && *pages > page || count != nil && *count > len(all)
 		}
 		if more && len(all) == before {
 			return incomplete("page %d brought no new records and more were announced", page)
+		}
+		if len(items) > 0 && len(all) == before {
+			return incomplete("page %d repeats records that had arrived", page)
 		}
 		if more {
 			assumed = silent
 			continue
 		}
-		if !silent && answer.Count != nil && len(all) > *answer.Count {
-			return incomplete("%d records were counted and %d arrived", *answer.Count, len(all))
+		if count == nil && !silent {
+			count = answer.Count // a zero beside other information is a count
+		}
+		if count != nil && len(all) > *count {
+			return incomplete("%d records were counted and %d arrived", *count, len(all))
 		}
 		return all, nil
 	}

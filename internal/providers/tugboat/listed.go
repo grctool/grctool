@@ -167,6 +167,12 @@ func (p *TugboatDataProvider) listedPolicy(item tugboatmodels.Policy) domain.Pol
 	// answer has never done.
 	policy.MasterPolicyID = ""
 	policy.Answered = answered(policy, fields, policyFields)
+	var version map[string]json.RawMessage
+	if json.Unmarshal(fields["current_version"], &version) == nil && policy.Answered != nil {
+		if text, sent := version["content"]; sent && string(text) != "null" {
+			policy.Answered[domain.VersionText] = true
+		}
+	}
 	return policy
 }
 

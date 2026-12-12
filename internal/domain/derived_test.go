@@ -56,16 +56,18 @@ func TestDerive(t *testing.T) {
 
 func TestDerive_ThePolicyTextFollowsItsVersion(t *testing.T) {
 	policy := Policy{Summary: "A", CurrentVersion: &PolicyVersion{Content: "one"}, Content: ""}
-	Derive(&policy, map[string]bool{"content": true, "description": true})
+	Derive(&policy, map[string]bool{"content": true, "description": true, VersionText: true})
 	assert.Empty(t, policy.Description, "sent empty")
 	assert.Equal(t, "one", policy.Content)
 	policy.CurrentVersion.Content = "two"
 	Derive(&policy, map[string]bool{})
+	assert.Equal(t, "one", policy.Content, "the answer had no text of the version")
+	Derive(&policy, map[string]bool{VersionText: true})
 	assert.Equal(t, "two", policy.Content)
 	assert.Equal(t, "A", policy.Description, "an empty value is worked out")
 
 	ForgetDerived(&policy, &Policy{Content: "two"})
 	policy.CurrentVersion.Content = "three"
-	Derive(&policy, map[string]bool{})
+	Derive(&policy, map[string]bool{VersionText: true})
 	assert.Equal(t, "two", policy.Content, "another provider sent it")
 }

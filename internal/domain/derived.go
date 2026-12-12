@@ -18,13 +18,19 @@ type derivation[T any] struct {
 	field string          // its JSON name
 	at    func(*T) any    // where it is: *string or **time.Time
 	work  func(record *T) // works it out from the rest of the record
-	// instead says that the source stands in also for a value sent empty.
-	instead bool
+	// source names an answered entry that the value comes from. The value is
+	// then worked out only from an answer that carries it, also in place of a
+	// value sent empty: what is stored may be old, or never have had the text.
+	source string
 }
+
+// VersionText is in Answered when a provider sent the text of a policy's
+// current version, and not only facts about the version.
+const VersionText = "text of current_version"
 
 var policyDerivations = []derivation[Policy]{
 	{field: "description", at: func(p *Policy) any { return &p.Description }, work: func(p *Policy) { p.Description = p.Summary }},
-	{field: "content", at: func(p *Policy) any { return &p.Content }, instead: true, work: func(p *Policy) {
+	{field: "content", at: func(p *Policy) any { return &p.Content }, source: VersionText, work: func(p *Policy) {
 		if p.CurrentVersion != nil {
 			p.Content = p.CurrentVersion.Content
 		}
@@ -117,7 +123,13 @@ func derive[T any](record *T, meta **SyncMetadata, rules []derivation[T], answer
 		}
 		at := rule.at(record)
 		now := markOf(at)
-		given := answered[rule.field] && (now != "" || !rule.instead)
+		if rule.source != "" && !answered[rule.source] {
+			if answered[rule.field] {
+				(*meta).unmark(rule.field)
+			}
+			continue
+		}
+		given := answered[rule.field] && (now != "" || rule.source == "")
 		if given || now != "" && now != (*meta).Derived[rule.field] {
 			(*meta).unmark(rule.field)
 			continue
