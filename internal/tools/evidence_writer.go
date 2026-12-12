@@ -29,10 +29,12 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/events"
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -276,6 +278,14 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		return "", nil, fmt.Errorf("operation cancelled before directory creation: %w", err)
 	}
 
+	// Writers in other processes share the window: choose the number, create
+	// the file and update the plan under the data-directory lock.
+	lock, err := filelock.Acquire(registry.LockPath(ewt.config.Storage.DataDir), 30*time.Second)
+	if err != nil {
+		return "", nil, fmt.Errorf("locking evidence directory: %w", err)
+	}
+	defer func() { _ = lock.Release() }()
+
 	// Create evidence directory structure (hybrid approach - working files at root)
 	windowDir, err := naming.EvidenceWindowDir(filepath.Join(ewt.config.Storage.DataDir, "evidence"), task.ReferenceID, window)
 	if err != nil {
@@ -294,25 +304,29 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		return "", nil, fmt.Errorf("loading collection plan from '%s': %w", planPath, err)
 	}
 
-	// Generate evidence filename with proper numbering
-	evidenceIndex := len(plan.Entries) + 1
-	var filename string
-	if format == "csv" {
-		filename = GenerateEvidenceFilename(evidenceIndex, title) + ".csv"
-	} else {
-		filename = GenerateEvidenceFilename(evidenceIndex, title) + ".md"
-	}
-
-	evidencePath := filepath.Join(evidenceDir, filename)
-
 	// Check context cancellation before file write
 	if err := ctx.Err(); err != nil {
 		return "", nil, fmt.Errorf("operation cancelled before file write: %w", err)
 	}
 
-	// Write evidence file
-	if err := ewt.writeEvidenceFile(evidencePath, content, format); err != nil {
-		return "", nil, fmt.Errorf("writing evidence file '%s': %w: %w", evidencePath, ErrFileWrite, err)
+	// Write the evidence under the next free number; an existing file is never
+	// replaced.
+	extension := ".md"
+	if format == "csv" {
+		extension = ".csv"
+	}
+	var filename, evidencePath string
+	for index := len(plan.Entries) + 1; ; index++ {
+		filename = GenerateEvidenceFilename(index, title) + extension
+		evidencePath = filepath.Join(evidenceDir, filename)
+		err := ewt.writeEvidenceFile(evidencePath, content, format)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("writing evidence file '%s': %w: %w", evidencePath, ErrFileWrite, err)
+		}
+		break
 	}
 
 	events.Raise(events.PostGenerate)
@@ -449,8 +463,16 @@ func (ewt *EvidenceWriterTool) writeEvidenceFile(filePath, content, format strin
 		content = "# Evidence\n\n" + content
 	}
 
-	// Write the file
-	if err := os.WriteFile(filePath, []byte(content), 0600); err != nil {
+	// Create the file; it must not exist yet
+	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("writing file to disk: %w", err)
+	}
+	_, err = file.WriteString(content)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return fmt.Errorf("writing file to disk: %w", err)
 	}
 
