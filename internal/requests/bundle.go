@@ -162,16 +162,32 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 		}
 		fmt.Fprintf(&b, "Window: %s\n", window)
 		rec, ok := cols.Find(ref, window)
+		state, err := CheckWindow(in.DataDir, ref, window, rec)
+		if err != nil {
+			fmt.Fprintf(&b, "%s\n\n", err.Error())
+			summaries = append(summaries, ref+": "+err.Error())
+			continue
+		}
+		warning := ""
 		if ok {
 			if !rec.CollectedAt.IsZero() {
 				fmt.Fprintf(&b, "Collected: %s\n", rec.CollectedAt.Format(time.RFC3339))
 			}
-			if rec.Evaluated {
+			switch {
+			case !state.HasEvidence:
+				warning = "No evidence files remain."
+				if rec.Evaluated {
+					b.WriteString("Evaluation: none. No evidence files remain in this window.\n")
+				}
+			case state.OutOfDate:
+				warning = "The evaluation is out of date."
+				fmt.Fprintf(&b, "Evaluation: out of date. The evidence changed after it was scored %.1f.\n", rec.Score)
+			case rec.Evaluated:
 				fmt.Fprintf(&b, "Evaluation: score %.1f pass=%t\n", rec.Score, rec.Pass)
 			}
 		}
 		raw := rawFiles(in.DataDir, ref, window)
-		if len(raw) == 0 && !ok {
+		if len(raw) == 0 && !state.HasEvidence && !ok {
 			fmt.Fprintf(&b, "No evidence in %s.\n\n", window)
 			summaries = append(summaries, fmt.Sprintf("%s: no evidence in %s", ref, window))
 			continue
@@ -186,6 +202,9 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			}
 			provenance = fmt.Sprintf("collected %s; tool: %s; source: %s. ", collected, toolNames, sources)
 		}
+		if warning != "" {
+			provenance = warning + " " + provenance
+		}
 		if ok && rec.Summary != "" {
 			digest := readableSummary(in.DataDir, rec)
 			fmt.Fprintf(&b, "\n%s\n\n", digest)
@@ -194,7 +213,10 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			fmt.Fprintf(&b, "\nNo summary stored for %s in %s.\n\n", ref, window)
 			summaries = append(summaries, fmt.Sprintf("%s: %sno summary stored for %s", ref, provenance, window))
 		}
-		if len(raw) == 0 {
+		switch {
+		case len(raw) == 0 && state.HasEvidence:
+			b.WriteString("Raw data is not copied: the evidence is in .submitted or archive.\n\n")
+		case len(raw) == 0:
 			b.WriteString("Raw data is missing.\n\n")
 		}
 		for _, file := range raw {
@@ -441,4 +463,9 @@ func addFile(zw *zip.Writer, name, src string) error {
 	}
 	_, err = io.Copy(out, in)
 	return err
+}
+
+// skippedEvidenceDir names what is not copied into a package as raw data.
+func skippedEvidenceDir(name string) bool {
+	return name == ".submitted" || name == "archive" || name == ".validation" || strings.HasPrefix(name, ".")
 }

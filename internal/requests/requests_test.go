@@ -111,6 +111,9 @@ func TestRunUpdate_SkipsCurrentCapturesGaps(t *testing.T) {
 		TaskRef: "ET-0001", Window: "2026-Q1", Evaluated: true, Score: 90, Pass: true,
 	}}}
 	require.NoError(t, SaveCollections(dir, cols))
+	// A stored record alone is not evidence; the window needs its file.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "evidence", "ET-0001", "2026-Q1"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "evidence", "ET-0001", "2026-Q1", "out.txt"), []byte("raw"), 0o644))
 
 	var collected []string
 	rows, code, err := RunUpdate(context.Background(), UpdateRequest{

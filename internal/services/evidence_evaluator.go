@@ -19,14 +19,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
 )
+
+// ErrNoEvidence means a window has no evidence files to evaluate.
+var ErrNoEvidence = errors.New("there is no evidence in window")
 
 // EvidenceEvaluatorService evaluates evidence against task requirements
 type EvidenceEvaluatorService struct {
@@ -58,16 +63,34 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 		return nil, fmt.Errorf("failed to get task details: %w", err)
 	}
 
+	// Note the files before scoring them, so a change made meanwhile shows.
+	windowDir, err := naming.EvidenceWindowDir(s.evidenceDir, taskRef, window)
+	if err != nil {
+		return nil, err
+	}
+	covered, err := naming.SumWindowFiles(windowDir)
+	if err != nil {
+		return nil, err
+	}
+	noEvidence := fmt.Errorf("%w %s for %s", ErrNoEvidence, window, taskRef)
+
 	// Scan the window
 	windowState, err := s.scanner.ScanWindow(ctx, taskRef, window)
 	if err != nil {
+		if _, statErr := os.Stat(windowDir); os.IsNotExist(statErr) {
+			return nil, noEvidence
+		}
 		return nil, fmt.Errorf("failed to scan window: %w", err)
+	}
+	if !hasScorableFile(windowState) {
+		return nil, noEvidence
 	}
 
 	// Create evaluation result
 	result := models.NewEvaluationResult(taskRef, task.ID, window, "all")
 	result.FileCount = windowState.FileCount
 	result.TotalBytes = windowState.TotalBytes
+	result.Files = covered
 
 	// Evaluate each dimension
 	s.evaluateCompleteness(task, windowState, result)
@@ -89,6 +112,17 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 		logger.String("status", string(result.OverallStatus)))
 
 	return result, nil
+}
+
+// hasScorableFile reports whether the scan found an evidence file. Hidden files
+// and the collection plan are not evidence.
+func hasScorableFile(window *models.WindowState) bool {
+	for _, file := range window.Files {
+		if !strings.HasPrefix(file.Filename, ".") && !strings.HasPrefix(file.Filename, "collection_plan") {
+			return true
+		}
+	}
+	return false
 }
 
 // EvaluateSubfolder evaluates evidence in a specific subfolder (.submitted/archive)

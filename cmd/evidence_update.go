@@ -29,7 +29,10 @@ func init() {
 		Long: `Find evidence tasks that have nothing in the current collection window,
 run the tools already mapped to those tasks, and evaluate the result.
 
-Tasks that already have evidence and a stored evaluation are skipped.
+Tasks that already have evidence and a stored evaluation are skipped. When the
+files changed since that evaluation, they are evaluated again without being
+collected again. A window whose files were all deleted is collected again.
+Files in .submitted/ and archive/ count as evidence.
 This command does not submit evidence and it does not call a model.`,
 		RunE: runEvidenceUpdate,
 	}

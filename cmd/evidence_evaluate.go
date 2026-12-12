@@ -18,6 +18,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -176,6 +177,9 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	if err != nil {
 		return fmt.Errorf("evaluation failed: %w", err)
 	}
+	if subfolder != "" && result.FileCount == 0 {
+		return fmt.Errorf("evaluation failed: %w %s/%s for %s", services.ErrNoEvidence, window, subfolder, taskRef)
+	}
 
 	// Display results
 	displayEvaluationResult(result, verbose)
@@ -222,7 +226,7 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 	}
 
 	results := []*models.EvaluationResult{}
-	errors := []string{}
+	failures := []string{}
 
 	// Evaluate each task's windows
 	for taskRef, taskState := range taskStates {
@@ -235,9 +239,13 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 			fmt.Printf("Evaluating %s / %s...\n", taskRef, window)
 
 			result, err := evaluator.EvaluateWindow(ctx, taskRef, window)
+			if errors.Is(err, services.ErrNoEvidence) {
+				fmt.Print("  - No evidence in the window; skipped\n\n")
+				continue
+			}
 			if err != nil {
 				errMsg := fmt.Sprintf("%s/%s: %v", taskRef, window, err)
-				errors = append(errors, errMsg)
+				failures = append(failures, errMsg)
 				fmt.Printf("  ✗ Failed: %v\n\n", err)
 				continue
 			}
@@ -245,7 +253,7 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 			results = append(results, result)
 			if saveValidation {
 				if err := storeEvaluation(storage, dataDir, result); err != nil {
-					errors = append(errors, fmt.Sprintf("%s/%s: saving evaluation: %v", taskRef, window, err))
+					failures = append(failures, fmt.Sprintf("%s/%s: saving evaluation: %v", taskRef, window, err))
 				}
 			}
 
@@ -257,7 +265,7 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 
 	// Display summary
 	fmt.Println("=== Evaluation Summary ===")
-	displayEvaluationSummary(results, errors)
+	displayEvaluationSummary(results, failures)
 
 	// Save all results if output file specified
 	if outputFile != "" {

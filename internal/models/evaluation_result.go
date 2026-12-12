@@ -15,7 +15,11 @@
 
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/grctool/grctool/internal/naming"
+)
 
 // EvaluationResult represents a comprehensive evaluation of evidence against task requirements
 type EvaluationResult struct {
@@ -24,6 +28,10 @@ type EvaluationResult struct {
 	TaskID    string `json:"task_id" yaml:"task_id"`
 	Window    string `json:"window" yaml:"window"`
 	Subfolder string `json:"subfolder,omitempty" yaml:"subfolder,omitempty"` // .submitted or archive
+
+	// Files are the evidence files the evaluation covered. Results stored by
+	// earlier versions have none.
+	Files []naming.FileSum `json:"files,omitempty" yaml:"files,omitempty"`
 
 	// Overall evaluation
 	OverallScore  float64          `json:"overall_score" yaml:"overall_score"`   // 0-100

@@ -18,7 +18,6 @@ package naming
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -211,11 +210,11 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 		if info, err := os.Stat(candidate); err != nil || !info.IsDir() {
 			continue
 		}
-		found, err := holdsEvidence(candidate)
+		files, err := WindowFiles(candidate)
 		if err != nil {
 			return "", err
 		}
-		if found {
+		if len(files) > 0 {
 			return candidate, nil
 		}
 		if first == "" {
@@ -226,28 +225,4 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 		return first, nil
 	}
 	return filepath.Join(evidenceRoot, taskRef, window), nil
-}
-
-// holdsEvidence reports whether a window directory has a file that is evidence:
-// a visible file, including ones already moved to .submitted/.
-func holdsEvidence(windowDir string) (bool, error) {
-	found := false
-	err := filepath.WalkDir(windowDir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		hidden := strings.HasPrefix(d.Name(), ".")
-		if d.IsDir() {
-			if path != windowDir && hidden && d.Name() != SubfolderSubmitted {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !hidden {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found, err
 }

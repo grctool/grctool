@@ -23,6 +23,9 @@ import (
 const (
 	reviewContentLines = 20
 	reviewContentBytes = 2000
+
+	// statusOutOfDate marks a stored evaluation whose files have changed.
+	statusOutOfDate = "out_of_date"
 )
 
 // reviewWindow picks the window reviewed when --window is not given: the
@@ -49,9 +52,13 @@ func reviewWindow(dataDir string, task *domain.EvidenceTask, cols requests.Colle
 
 // displayStoredEvaluation shows the evaluation stored by evidence update or
 // evidence evaluate, and returns it in the shape the recommendation uses.
-func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection) *models.ValidationResult {
+func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection, outOfDate bool) *models.ValidationResult {
 	cmd.Println("📊 EVALUATION STATUS")
 	cmd.Println(strings.Repeat("─", 67))
+	if outOfDate {
+		cmd.Println("⚠️  OUT OF DATE: the evidence changed after this evaluation.")
+		cmd.Printf("Evaluate again with: grctool evidence evaluate %s --window %s\n\n", rec.TaskRef, rec.Window)
+	}
 
 	result := rec.Evaluation
 	if result == nil {
@@ -66,8 +73,12 @@ func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection) *model
 	}
 
 	status := string(result.OverallStatus)
-	cmd.Printf("Overall Score: %.1f/100 %s %s (evaluated %s)\n\n", result.OverallScore,
-		getStatusIcon(status), strings.ToUpper(status), result.EvaluatedAt.UTC().Format("2006-01-02"))
+	verdict := getStatusIcon(status) + " " + strings.ToUpper(status)
+	if outOfDate {
+		verdict = "OUT OF DATE"
+	}
+	cmd.Printf("Overall Score: %.1f/100 %s (evaluated %s)\n\n", result.OverallScore,
+		verdict, result.EvaluatedAt.UTC().Format("2006-01-02"))
 	cmd.Println("Dimension Scores:")
 	for _, d := range []struct {
 		name  string
@@ -91,6 +102,9 @@ func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection) *model
 	}
 	cmd.Println()
 
+	if outOfDate {
+		return &models.ValidationResult{Status: statusOutOfDate, CompletenessScore: result.OverallScore}
+	}
 	return &models.ValidationResult{
 		Status:             status,
 		CompletenessScore:  result.OverallScore,

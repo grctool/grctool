@@ -6,8 +6,6 @@ package requests
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -173,19 +171,16 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		}
 	}
 	row := UpdateRow{TaskRef: task.Reference, Window: window, Tools: append([]string(nil), req.Mappings[task.Reference]...)}
-	hasRecord, evaluated := false, false
-	if rec, ok := cols.Find(task.Reference, window); ok {
-		hasRecord = true
-		evaluated = rec.Evaluated
-		row.Score = rec.Score
-	}
-	hasFiles, err := windowHasFiles(req.DataDir, task.Reference, window)
+	stored, _ := cols.Find(task.Reference, window)
+	state, err := CheckWindow(req.DataDir, task.Reference, window, stored)
 	if err != nil {
 		return UpdateRow{}, err
 	}
-	hasEvidence := hasRecord || hasFiles
-	if hasEvidence && evaluated {
+	// A record whose files are gone is a gap, like a window never collected.
+	hasEvidence := state.HasEvidence
+	if hasEvidence && stored.Evaluated && !state.OutOfDate {
 		row.Action = ActionSkipped
+		row.Score = stored.Score
 		return row, nil
 	}
 	if req.DryRun {
@@ -273,59 +268,4 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 func formatsOf(dataDir, taskRef, window string) []string {
 	formats, _ := windowContents(dataDir, taskRef, window)
 	return formats
-}
-
-func windowHasFiles(dataDir, taskRef, window string) (bool, error) {
-	dirs, err := matchingEvidenceDirs(dataDir, taskRef)
-	if err != nil {
-		return false, err
-	}
-	for _, dir := range dirs {
-		found, err := dirHasEvidence(filepath.Join(dir, window))
-		if err != nil {
-			return false, err
-		}
-		if found {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func dirHasEvidence(dir string) (bool, error) {
-	info, err := os.Stat(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	if !info.IsDir() {
-		return false, nil
-	}
-	found := false
-	err = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if path != dir && skippedEvidenceDir(d.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !skippedEvidenceDir(d.Name()) {
-			found = true
-			return fmt.Errorf("stop")
-		}
-		return nil
-	})
-	if err != nil && err.Error() != "stop" {
-		return false, err
-	}
-	return found, nil
-}
-
-func skippedEvidenceDir(name string) bool {
-	return name == ".submitted" || name == "archive" || name == ".validation" || strings.HasPrefix(name, ".")
 }

@@ -653,11 +653,21 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 
 	// 2. Display the stored evaluation, or a submission validation result
 	rec, hasRecord := cols.Find(task.ReferenceID, window)
+	state, err := requests.CheckWindow(cfg.Storage.DataDir, task.ReferenceID, window, rec)
+	if err != nil {
+		return err
+	}
 	var validationResult *models.ValidationResult
 	var hasValidation bool
-	if hasRecord && rec.Evaluated {
-		validationResult, hasValidation = displayStoredEvaluation(cmd, rec), true
-	} else {
+	switch {
+	case hasRecord && rec.Evaluated && !state.HasEvidence:
+		cmd.Println("📊 EVALUATION STATUS")
+		cmd.Println(strings.Repeat("─", 67))
+		cmd.Println("No evidence files remain in this window, so the stored evaluation no longer applies.")
+		cmd.Println()
+	case hasRecord && rec.Evaluated:
+		validationResult, hasValidation = displayStoredEvaluation(cmd, rec, state.OutOfDate), true
+	default:
 		var validationErr error
 		validationResult, validationErr = storage.LoadValidationResult(task.ReferenceID, window)
 		hasValidation = validationErr == nil && validationResult != nil
@@ -1708,6 +1718,7 @@ func displayControlAlignment(cmd *cobra.Command, task *domain.EvidenceTask, stor
 
 func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTask, window string, hasFiles bool, hasValidation bool, result *models.ValidationResult, alreadySubmitted bool) {
 	// Check if ready
+	outOfDate := result != nil && result.Status == statusOutOfDate
 	isReady := hasFiles && (!hasValidation || (result != nil && result.ReadyForSubmission))
 
 	if alreadySubmitted {
@@ -1751,7 +1762,9 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		if !hasFiles {
 			cmd.Println("  ❌ No evidence files found")
 		}
-		if hasValidation && result != nil && !result.ReadyForSubmission {
+		if outOfDate {
+			cmd.Println("  ❌ The evaluation is out of date")
+		} else if hasValidation && result != nil && !result.ReadyForSubmission {
 			cmd.Printf("  ❌ Does not meet quality threshold (%.0f/100 < 70)\n", result.CompletenessScore)
 			if len(result.Errors) > 0 {
 				cmd.Printf("  ❌ %d error(s) found\n", len(result.Errors))
@@ -1762,7 +1775,9 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		if !hasFiles {
 			cmd.Printf("  1. Run: grctool evidence generate %s --window %s\n", task.ReferenceID, window)
 		} else {
-			cmd.Println("  1. Address validation errors")
+			if !outOfDate {
+				cmd.Println("  1. Address validation errors")
+			}
 			cmd.Printf("  2. Run: grctool evidence evaluate %s --window %s\n", task.ReferenceID, window)
 			cmd.Println("  3. Review results and resubmit")
 		}
