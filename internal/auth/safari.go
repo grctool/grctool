@@ -88,16 +88,16 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 	appcontext.Printf(ctx, "🔑 Use Touch ID, Face ID, or Keychain for seamless authentication\n\n")
 
 	// Check if Safari JavaScript automation is enabled
-	if err := s.checkSafariAutomation(); err != nil {
-		appcontext.Printf(ctx, "⚠️  %v\n\n", err)
+	if checkErr := s.checkSafariAutomation(); checkErr != nil {
+		appcontext.Printf(ctx, "⚠️  %v\n\n", checkErr)
 	}
 
 	appcontext.Printf(ctx, "🦎 Opening Safari to: %s\n", loginURL)
 	appcontext.Printf(ctx, "⏳ Waiting for login... (timeout: %v)\n\n", s.Timeout)
 
 	// Open Safari with the login URL
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("failed to open Safari: %w", err)
+	if runErr := cmd.Run(); runErr != nil {
+		return nil, fmt.Errorf("failed to open Safari: %w", runErr)
 	}
 
 	appcontext.Printf(ctx, "📋 Please complete the following steps:\n")

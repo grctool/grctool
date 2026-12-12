@@ -239,8 +239,8 @@ func (p *TugboatAuthProvider) loadFromCache() *TugboatTokenCache {
 // saveToCache saves authentication information to cache
 func (p *TugboatAuthProvider) saveToCache(cache *TugboatTokenCache) (err error) {
 	// Create cache directory if it doesn't exist
-	if err := os.MkdirAll(p.cacheDir, 0700); err != nil {
-		return fmt.Errorf("failed to create cache directory: %w", err)
+	if mkdirErr := os.MkdirAll(p.cacheDir, 0700); mkdirErr != nil {
+		return fmt.Errorf("failed to create cache directory: %w", mkdirErr)
 	}
 
 	data, err := json.MarshalIndent(cache, "", "  ") // #nosec G117 -- The token is serialized only to the private cache file staged below.
