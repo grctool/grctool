@@ -308,9 +308,9 @@ func (pat *PromptAssemblerTool) buildBasicEvidenceContext(ctx context.Context, t
 	return evidenceContext, nil
 }
 
-// getAvailableTools retrieves information about available tools from the registry
+// getAvailableTools lists the commands that a reader of the prompt can run
 func (pat *PromptAssemblerTool) getAvailableTools() []ToolInfo {
-	return ListTools()
+	return EvidenceCommands()
 }
 
 // generateTemplatePrompt generates a comprehensive template-based prompt using the template manager
@@ -360,7 +360,7 @@ func (pat *PromptAssemblerTool) generateBasicPrompt(context *models.EvidenceCont
 		prompt.WriteString("## Available Evidence Collection Tools\n\n")
 		prompt.WriteString("Use these tools to gather evidence systematically:\n\n")
 		for _, tool := range context.AvailableTools {
-			prompt.WriteString(fmt.Sprintf("### `%s`\n", tool.Name))
+			prompt.WriteString(fmt.Sprintf("### `%s`\n", tool.Command))
 			prompt.WriteString(fmt.Sprintf("- **Description**: %s\n", tool.Description))
 			if tool.Category != "" {
 				prompt.WriteString(fmt.Sprintf("- **Category**: %s\n", tool.Category))

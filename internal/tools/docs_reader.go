@@ -375,7 +375,6 @@ func (drt *DocsReaderTool) analyzeDocument(root *os.Root, filePath, query string
 				LineNumber: lineNum,
 				Content:    line,
 				Relevance:  lineRelevance,
-				Context:    drt.getLineContext(scanner, lineNum),
 			}
 			result.MatchingLines = append(result.MatchingLines, match)
 		}
@@ -530,13 +529,6 @@ func (drt *DocsReaderTool) calculateDocumentRelevance(result *DocSearchResult, q
 	return math.Min(combinedRelevance, 1.0)
 }
 
-// getLineContext provides context around a matching line
-func (drt *DocsReaderTool) getLineContext(scanner *bufio.Scanner, lineNum int) string {
-	// This is a simplified context extraction
-	// In a full implementation, we'd need to re-read the file or buffer content
-	return fmt.Sprintf("Line %d context", lineNum)
-}
-
 // calculateOverallRelevance calculates the overall relevance of all results
 func (drt *DocsReaderTool) calculateOverallRelevance(results []DocSearchResult) float64 {
 	if len(results) == 0 {
@@ -638,7 +630,6 @@ type LineMatch struct {
 	LineNumber int     `json:"line_number"`
 	Content    string  `json:"content"`
 	Relevance  float64 `json:"relevance"`
-	Context    string  `json:"context,omitempty"`
 }
 
 // DocumentSection represents a section in a markdown document

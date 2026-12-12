@@ -32,6 +32,7 @@ import (
 	"github.com/grctool/grctool/internal/markdown"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/services"
+	"github.com/grctool/grctool/internal/tools"
 	"github.com/grctool/grctool/internal/tugboat"
 )
 
@@ -151,7 +152,7 @@ func (s *ServiceImpl) GenerateTemplateBasedPrompt(context *models.EvidenceContex
 		prompt.WriteString("## Suggested Evidence Collection Tools\n\n")
 		prompt.WriteString("Use these tools to gather comprehensive evidence systematically:\n\n")
 		for _, tool := range context.AvailableTools {
-			prompt.WriteString(fmt.Sprintf("- **`%s`** - Use `grctool tool %s --help` for usage details\n", tool.Name, tool.Name))
+			prompt.WriteString(fmt.Sprintf("- **`%s`** - Add `--help` to see its flags\n", tool.Command))
 		}
 		prompt.WriteString("\n### Tool Usage Examples\n\n")
 
@@ -160,17 +161,17 @@ func (s *ServiceImpl) GenerateTemplateBasedPrompt(context *models.EvidenceContex
 			switch tool.Name {
 			case "control-summary-generator":
 				if len(context.Controls) > 0 {
-					prompt.WriteString(fmt.Sprintf("```bash\n# Generate AI summary for control %s\n", context.Controls[0].ID))
+					prompt.WriteString(fmt.Sprintf("```bash\n# Prompt for a summary of control %s\n", context.Controls[0].ID))
 					prompt.WriteString(fmt.Sprintf("grctool tool control-summary-generator --task-ref %s --control-id %s\n```\n\n", context.Task.ReferenceID, context.Controls[0].ID))
 				}
 			case "policy-summary-generator":
 				if len(context.Policies) > 0 {
-					prompt.WriteString("```bash\n# Generate AI summary for policy\n")
+					prompt.WriteString("```bash\n# Prompt for a summary of the policy\n")
 					prompt.WriteString(fmt.Sprintf("grctool tool policy-summary-generator --task-ref %s --policy-id %s\n```\n\n", context.Task.ReferenceID, context.Policies[0].ID))
 				}
-			case "terraform-security-analyzer":
-				prompt.WriteString("```bash\n# Scan Terraform configurations for security controls\n")
-				prompt.WriteString("grctool tool terraform-security-analyzer --analysis-type security_controls\n```\n\n")
+			case "terraform-hcl-parser":
+				prompt.WriteString("```bash\n# Check Terraform code for security findings\n")
+				prompt.WriteString("grctool tool terraform-hcl-parser security ./terraform\n```\n\n")
 			case "github-permissions":
 				prompt.WriteString("```bash\n# Analyze GitHub repository permissions\n")
 				prompt.WriteString("grctool tool github-permissions --repository owner/repo\n```\n\n")
@@ -270,8 +271,13 @@ func (s *ServiceImpl) ProcessAnalysisForTask(ctx context.Context, taskID string,
 
 	// Populate available tools from analysis suggested tools
 	for _, toolName := range analysis.SuggestedTools {
+		command := tools.CommandFor(toolName)
+		if command == "" {
+			continue
+		}
 		evidenceContext.AvailableTools = append(evidenceContext.AvailableTools, models.ToolInfo{
 			Name:    toolName,
+			Command: command,
 			Enabled: true,
 		})
 	}

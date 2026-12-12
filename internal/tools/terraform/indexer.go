@@ -18,6 +18,7 @@ package terraform
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -515,7 +516,9 @@ func (sai *SecurityAttributeIndexer) indexResource(resource models.TerraformScan
 		RiskLevel:          sai.calculateResourceRiskLevel(resource),
 		ComplianceStatus:   sai.calculateComplianceStatus(resource),
 		Configuration:      make(map[string]interface{}),
-		LastModified:       time.Now(), // Would be file mtime in real implementation
+	}
+	if info, err := os.Stat(resource.FilePath); err == nil {
+		indexed.LastModified = info.ModTime()
 	}
 
 	// Include metadata if requested
@@ -955,8 +958,6 @@ func (sai *SecurityAttributeIndexer) updateIndexMappings(index *SecurityIndex, r
 			index.SecurityAttributes[attr] = SecurityAttributeDetails{
 				AttributeName: attr,
 				ResourceCount: 1,
-				FirstSeen:     time.Now(),
-				LastSeen:      time.Now(),
 			}
 		}
 	}

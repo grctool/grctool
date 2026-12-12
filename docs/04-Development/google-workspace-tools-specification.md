@@ -5,6 +5,11 @@
 **Purpose:** Evidence collection from Google Workspace documents for compliance documentation
 **Tool Count:** 1 tool (multi-capability)
 
+> This is a design text from 2025. Its schemas, sample reports and capability
+> lists include things that were never built. What the tools do today is in
+> `grctool tool <name> --help` and in the
+> [CLI reference](../reference/cli-commands.md).
+
 ## Overview
 
 This specification defines the Google Workspace integration tool for automated compliance evidence collection from Google Workspace documents. This tool extracts content, metadata, and configuration from Google Drive, Docs, Sheets, and Forms to support SOC2/ISO27001 compliance requirements related to policy documentation, training materials, access controls, and security questionnaires.

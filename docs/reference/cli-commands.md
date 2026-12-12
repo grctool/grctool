@@ -1598,7 +1598,7 @@ grctool tool docs-reader --docs-path . --query access
 
 #### grctool tool name-generator
 
-Suggest a file name for a document, by fixed rules; no model is called. An evidence task's name comes from its stored name; a control or policy name comes from its reference only. `--batch-mode` is not implemented.
+Suggest a file name for a stored evidence task, control or policy from its name, by fixed rules; no model is called.
 
 ```bash
 grctool tool name-generator --document-type policy --reference-id POL-0001
@@ -1606,7 +1606,7 @@ grctool tool name-generator --document-type policy --reference-id POL-0001
 
 | Flag | Meaning |
 |---|---|
-| `--batch-mode` | process all documents of the specified type (not implemented) |
+| `--batch-mode` | name every stored document of the type; --reference-id is not needed |
 | `--document-type string` | document type: evidence, control, or policy |
 | `--reference-id string` | document reference ID (ET-101, AC-1, POL-001, etc.) |
 
@@ -1622,28 +1622,28 @@ grctool tool terraform-scanner --resource-types aws_kms_key
 
 | Flag | Meaning |
 |---|---|
-| `--control-hint string` | security control hint to match against (e.g., CC6.8) |
-| `--max-results int` | maximum number of results to return (default 100) |
+| `--control-hint string` | only resources related to this control (e.g., CC6.8) |
+| `--max-results int` | maximum number of results to return (1 to 1000); the report says when there are more (default 100) |
 | `--output-format string` | output format (json, csv, markdown) (default "json") |
-| `--pattern string` | regex pattern to search for in resources (e.g., 'encrypt\|kms') |
-| `--resource-types strings` | comma-separated list of resource types to filter (e.g., aws_iam_role,aws_security_group) |
-| `--use-cache` | use cached scan results when available (default true) |
+| `--pattern string` | only resources whose type, name or source matches this regular expression, ignoring case (e.g., 'encrypt\|kms') |
+| `--resource-types strings` | only these resource types, comma-separated; * matches any text (e.g., aws_iam_role,aws_s3_*) |
+| `--use-cache` | accepted for older scripts; every run reads the files (default true) |
 
 <a id="tool-terraform-hcl-parser"></a>
 
 #### grctool tool terraform-hcl-parser
 
-Parse Terraform files.
+Parse Terraform files and run a fixed list of security checks. The report names the checks, the values it could not decide, and what it could not read.
 
 | Flag | Meaning |
 |---|---|
-| `--analyze-ha` | Analyze high availability and multi-AZ configurations (default true) |
-| `--analyze-security` | Perform security analysis and generate findings (default true) |
-| `--control-mapping strings` | Specific SOC2 control codes to map resources to (e.g., CC6.1,CC6.8) |
-| `--include-diagnostics` | Include HCL parsing diagnostics in output |
-| `--include-modules` | Include module dependencies in analysis (default true) |
+| `--analyze-ha` | Say which resources are set up more than once (default true) |
+| `--analyze-security` | Run the security checks (default true) |
+| `--control-mapping strings` | Only the checks and relations of these SOC 2 controls (e.g., CC6.1,CC6.8) |
+| `--include-diagnostics` | List the errors and warnings of the HCL parser for each file (detailed format) |
+| `--include-modules` | List module calls, and what depends on them (default true) |
 | `--output-format string` | Output format: detailed, summary, or security-only (default "summary") |
-| `--scan-paths strings` | Paths to scan for Terraform files (supports globs) |
+| `--scan-paths strings` | Files or folders to read; * and ** match names |
 
 <a id="tool-terraform-hcl-parser-analyze"></a>
 
@@ -1660,8 +1660,8 @@ grctool tool terraform-hcl-parser analyze ./tf
 | Flag | Meaning |
 |---|---|
 | `--format string` | Output format: detailed, summary, security-only (default "summary") |
-| `--high-availability` | Enable high availability analysis (default true) |
-| `--security` | Enable security analysis (default true) |
+| `--high-availability` | Say which resources are set up more than once (default true) |
+| `--security` | Run the security checks (default true) |
 
 <a id="tool-terraform-hcl-parser-security"></a>
 
@@ -1677,7 +1677,7 @@ grctool tool terraform-hcl-parser security ./tf
 
 | Flag | Meaning |
 |---|---|
-| `--controls strings` | Specific security controls to focus on (e.g., CC6.8,CC7.1) |
+| `--controls strings` | Only the checks of these controls (e.g., CC6.8,CC7.1) |
 
 <a id="tool-terraform-hcl-parser-topology"></a>
 
@@ -1693,7 +1693,7 @@ grctool tool terraform-hcl-parser topology ./tf
 
 | Flag | Meaning |
 |---|---|
-| `--format string` | Output format for topology analysis (default "summary") |
+| `--format string` | Output format: detailed or summary (default "summary") |
 
 <a id="tool-terraform-hcl-parser-validate"></a>
 
@@ -1709,13 +1709,13 @@ grctool tool terraform-hcl-parser validate ./tf
 
 | Flag | Meaning |
 |---|---|
-| `--include-warnings` | Include warnings in diagnostic output |
+| `--include-warnings` | Also list the warnings of the HCL parser |
 
 <a id="tool-atmos-stack-analyzer"></a>
 
 #### grctool tool atmos-stack-analyzer
 
-Analyze Atmos stacks.
+Read the Atmos stack files below the Terraform scan paths, compare environments, and check the Terraform code of the components. Imports are not followed, and nothing is read from a cloud account. Secrets are left out. Without any stack the command fails.
 
 ```bash
 grctool tool atmos-stack-analyzer
@@ -1723,18 +1723,18 @@ grctool tool atmos-stack-analyzer
 
 | Flag | Meaning |
 |---|---|
-| `--compliance-frameworks strings` | Compliance frameworks to check against (e.g., SOC2,ISO27001,PCI) |
+| `--compliance-frameworks strings` | Frameworks to list controls for (only SOC2 is mapped) |
 | `--environments strings` | Specific environments to analyze (e.g., dev,staging,prod). Leave empty for all environments |
-| `--include-drift-analysis` | Include configuration drift analysis between environments (default true) |
+| `--include-drift-analysis` | Compare the stack files between environments (default true) |
 | `--output-format string` | Output format: detailed_json, summary_markdown, compliance_csv, drift_report (default "detailed_json") |
-| `--security-focus string` | Security domain to focus on: encryption, network, iam, monitoring, backup, all (default "all") |
+| `--security-focus string` | Only findings of this kind: encryption, network, iam, monitoring, backup (no check covers it), all (default "all") |
 | `--stack-names strings` | Specific stack names to analyze (e.g., vpc,app,db). Leave empty for all stacks |
 
 <a id="tool-atmos-stack-analyzer-compliance"></a>
 
 ##### grctool tool atmos-stack-analyzer compliance
 
-Compliance view. `--compliance-frameworks` is required.
+How many findings each stack has, and the SOC 2 controls they belong to. No other framework is mapped, and there is no score. `--compliance-frameworks` is required.
 
 ```bash
 grctool tool atmos-stack-analyzer compliance --compliance-frameworks SOC2
@@ -1742,14 +1742,14 @@ grctool tool atmos-stack-analyzer compliance --compliance-frameworks SOC2
 
 | Flag | Meaning |
 |---|---|
-| `--compliance-frameworks strings` | Compliance frameworks to analyze (required) |
+| `--compliance-frameworks strings` | Frameworks to list controls for (required; only SOC2 is mapped) |
 | `--output-format string` | Output format for compliance report (default "compliance_csv") |
 
 <a id="tool-atmos-stack-analyzer-drift"></a>
 
 ##### grctool tool atmos-stack-analyzer drift
 
-Differences between environments.
+Differences between the stack files of the environments. What is deployed is not read.
 
 ```bash
 grctool tool atmos-stack-analyzer drift
@@ -1764,7 +1764,7 @@ grctool tool atmos-stack-analyzer drift
 
 ##### grctool tool atmos-stack-analyzer security
 
-Security view.
+Findings in the stacks and in their Terraform code.
 
 ```bash
 grctool tool atmos-stack-analyzer security
@@ -1787,10 +1787,10 @@ grctool tool github-permissions --repository owner/repo
 
 | Flag | Meaning |
 |---|---|
-| `--include-org-members` | include organization member information if available (default true) |
-| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--include-org-members` | include the members of the organization that owns the repository (default true) |
+| `--output-format string` | output format (detailed, matrix: tables only, summary: counts only) (default "detailed") |
 | `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
-| `--use-cache` | use cached API results when available (default true) |
+| `--use-cache` | use GitHub answers kept for up to 30 minutes (default true) |
 
 <a id="tool-github-deployment-access"></a>
 
@@ -1804,9 +1804,9 @@ grctool tool github-deployment-access --repository owner/repo
 
 | Flag | Meaning |
 |---|---|
-| `--environment string` | specific environment name to analyze (optional) |
-| `--include-branch-rules` | include branch protection rules that affect deployments (default true) |
-| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--environment string` | only this environment |
+| `--include-branch-rules` | include the protection of the default and protected branches (default true) |
+| `--output-format string` | output format (detailed, matrix: tables only, summary: counts only) (default "detailed") |
 | `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
 
 <a id="tool-github-security-features"></a>
@@ -1821,9 +1821,9 @@ grctool tool github-security-features --repository owner/repo
 
 | Flag | Meaning |
 |---|---|
-| `--include-compliance-mapping` | include SOC2/compliance framework mapping |
-| `--include-policy-analysis` | include security policy analysis (default true) |
-| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--include-compliance-mapping` | list the SOC 2 criteria each feature relates to |
+| `--include-policy-analysis` | include the security policy file (SECURITY.md) (default true) |
+| `--output-format string` | output format (detailed, matrix: tables only, summary: counts only) (default "detailed") |
 | `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
 
 <a id="tool-github-workflow-analyzer"></a>
@@ -1839,10 +1839,11 @@ grctool tool github-workflow-analyzer
 | Flag | Meaning |
 |---|---|
 | `--analysis-type string` | type of workflow analysis (security, deployment, approval, full) (default "full") |
-| `--check-branch-protection` | check branch protection rules and approval requirements (default true) |
-| `--filter-workflows stringArray` | filter workflows by name patterns (e.g., '*security*', '*deploy*') |
-| `--include-content` | include full workflow file content in results |
-| `--use-cache` | use cached results when available (default true) |
+| `--check-branch-protection` | include the protection of the default and protected branches (default true) |
+| `--filter-workflows stringArray` | only workflows whose name or file matches this pattern (e.g., '*deploy*'); repeat for more |
+| `--include-content` | add the content of each workflow file |
+| `--repository string` | repository in format 'owner/repo' (default: evidence.tools.github.repository) |
+| `--use-cache` | use GitHub answers kept for up to 30 minutes (default true) |
 
 <a id="tool-github-review-analyzer"></a>
 
@@ -1856,13 +1857,14 @@ grctool tool github-review-analyzer --analysis-period 90d
 
 | Flag | Meaning |
 |---|---|
-| `--analysis-period string` | time period for analysis (30d, 90d, 180d, 1y) (default "90d") |
-| `--check-compliance` | check compliance with review policies (default true) |
-| `--detailed-metrics` | include detailed reviewer statistics and patterns (default true) |
-| `--include-security-prs` | focus on security-related pull requests (default true) |
-| `--max-prs int` | maximum number of PRs to analyze (default 200) |
+| `--analysis-period string` | period in which a pull request was opened, closed or merged (30d, 90d, 180d, 1y) (default "90d") |
+| `--check-compliance` | compare merged pull requests with the review rules of their branch (default true) |
+| `--detailed-metrics` | include figures for each reviewer and the time to the first review (default true) |
+| `--include-security-prs` | list security-related pull requests in a section of their own (default true) |
+| `--max-prs int` | maximum number of pull requests to read, newest change first (1 to 1000) (default 200) |
+| `--repository string` | repository in format 'owner/repo' (default: evidence.tools.github.repository) |
 | `--state string` | PR state to analyze (open, closed, merged, all) (default "all") |
-| `--use-cache` | use cached results when available (default true) |
+| `--use-cache` | use GitHub answers kept for up to 30 minutes (default true) |
 
 <a id="tool-github-searcher"></a>
 
@@ -1876,12 +1878,13 @@ grctool tool github-searcher --query security
 
 | Flag | Meaning |
 |---|---|
-| `--labels strings` | filter by GitHub labels |
-| `--limit int` | maximum number of results to return (default 50) |
+| `--labels strings` | only issues and pull requests with all of these labels |
+| `--limit int` | maximum number of results to return in total (1 to 500) (default 50) |
 | `--query string` | search query for GitHub content |
+| `--repository string` | repository in format 'owner/repo' (default: evidence.tools.github.repository) |
 | `--search-type string` | search type (commit, workflow, issue, pr, all) (default "all") |
-| `--since string` | date filter - only results since this date (YYYY-MM-DD) |
-| `--use-cache` | use cached API results when available (default true) |
+| `--since string` | only commits, workflow changes, and issues or pull requests opened since this date (YYYY-MM-DD) |
+| `--use-cache` | use GitHub answers kept for up to 30 minutes (default true) |
 
 <a id="tool-google-workspace"></a>
 
@@ -1898,10 +1901,10 @@ grctool tool google-workspace --document-id YOUR_DOCUMENT_ID --document-type doc
 | `--credentials-path string` | Path to Google service account credentials JSON file |
 | `--document-id string` | Google document ID (from URL or share link) |
 | `--document-type string` | Type of Google document: drive, docs, sheets, forms (default "drive") |
-| `--include-metadata` | Include document metadata (created, modified, editors) (default true) |
-| `--include-revisions` | Include revision history |
-| `--max-results int` | Maximum number of results to return (default 20) |
-| `--search-query string` | Search query for Drive folder content |
+| `--include-metadata` | Include what Google returned about the document, such as owner and times (drive) or the revision ID (docs) (default true) |
+| `--include-revisions` | No effect: revision history is not read, and the report says so |
+| `--max-results int` | For a Drive folder: how many files to list (1 to 1000) (default 20) |
+| `--search-query string` | For a Drive folder: only files whose text contains this |
 | `--sheet-range string` | For sheets: range to extract (e.g., 'A1:D10', 'Sheet1!A:Z') |
 
 <a id="tool-context"></a>
@@ -1982,7 +1985,7 @@ Helper commands.
 
 #### grctool tool-management evidence-generator
 
-Gather evidence for a task with sub-tools.
+Run evidence tools for a task and join their reports; no model is called. `terraform` runs `terraform-scanner`, `github` runs `github-permissions`, and `docs` runs `docs-reader` with the task's name as the query. A tool that fails is listed under `not_collected`, and the command then ends with an error.
 
 ```bash
 grctool tool-management evidence-generator --task-ref ET-0001 --tools terraform
@@ -1994,16 +1997,16 @@ grctool tool-management evidence-generator --task-ref ET-0001 --tools terraform
 | `--output-dir string` | directory to save generated evidence |
 | `--prompt-file string` | path to prompt file |
 | `--task-ref string` | evidence task reference (e.g., ET1, ET42) |
-| `--tools strings` | sub-tools to coordinate (default [terraform,github,docs]) |
+| `--tools strings` | tools to run (default [terraform,github,docs]) |
 
 <a id="tool-management-evidence-validator"></a>
 
 #### grctool tool-management evidence-validator
 
-Check one evidence file. The file must be inside the data directory.
+Check the text of one evidence file, or of every file in the newest window of a task. A file must be inside the data directory. The scores come from the issues found; they do not say whether the evidence is sufficient.
 
 ```bash
-grctool tool-management evidence-validator --task-ref ET-0001 --evidence-file data/evidence/ET-0001/2026/01_user_list.csv
+grctool tool-management evidence-validator --task-ref ET-0001
 ```
 
 | Flag | Meaning |
@@ -2069,10 +2072,10 @@ grctool tool-management grctool-run --command evidence --args list
 
 #### grctool tool-management tugboat-sync
 
-Run a Tugboat sync and print JSON.
+Run the same sync as `grctool sync` and print its result as JSON. A sync that is not complete ends with an error.
 
 | Flag | Meaning |
 |---|---|
 | `--json-output` | return JSON output (default true) |
-| `--resources strings` | resources to sync (default [policies,controls,evidence_tasks]) |
+| `--resources strings` | what to sync: policies, controls, evidence_tasks, relationships (part of the last two) or all (default [policies,controls,evidence_tasks]) |
 | `--stats-only` | return only sync statistics |

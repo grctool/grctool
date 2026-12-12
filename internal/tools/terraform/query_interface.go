@@ -19,6 +19,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -281,6 +283,9 @@ func (cqi *ClaudeQueryInterface) processEvidenceQuery(ctx context.Context, query
 	}
 }
 
+// controlCode is a SOC 2 criterion, or SO2, which is the code of an own control.
+var controlCode = regexp.MustCompile(`(?i)\b(CC\d+\.\d+|SO2)\b`)
+
 // parseNaturalLanguageQuery extracts information from natural language queries
 func (cqi *ClaudeQueryInterface) parseNaturalLanguageQuery(query string) QueryContext {
 	context := QueryContext{
@@ -294,18 +299,10 @@ func (cqi *ClaudeQueryInterface) parseNaturalLanguageQuery(query string) QueryCo
 	queryLower := strings.ToLower(query)
 
 	// Extract control codes (CC6.1, CC6.8, etc.)
-	// Simplified extraction - in a real implementation, would use regexp
-	if strings.Contains(queryLower, "cc6.1") {
-		context.ExtractedControls = append(context.ExtractedControls, "CC6.1")
-	}
-	if strings.Contains(queryLower, "cc6.8") {
-		context.ExtractedControls = append(context.ExtractedControls, "CC6.8")
-	}
-	if strings.Contains(queryLower, "cc7.2") {
-		context.ExtractedControls = append(context.ExtractedControls, "CC7.2")
-	}
-	if strings.Contains(queryLower, "so2") {
-		context.ExtractedControls = append(context.ExtractedControls, "SO2")
+	for _, control := range controlCode.FindAllString(query, -1) {
+		if control = strings.ToUpper(control); !slices.Contains(context.ExtractedControls, control) {
+			context.ExtractedControls = append(context.ExtractedControls, control)
+		}
 	}
 
 	// Extract frameworks

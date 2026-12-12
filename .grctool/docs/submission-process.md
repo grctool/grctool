@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2026-12-12 06:35:01 EST
+**Generated**: 2026-12-12 17:09:34 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -40,6 +40,8 @@ For each evidence task:
 Add to `.grctool.yaml`:
 ```yaml
 tugboat:
+  base_url: "https://app.tugboatlogic.com"
+  org_id: "your-org-id"
   username: "your-username"
   password: "your-password"
   collector_urls:
@@ -47,6 +49,9 @@ tugboat:
     "ET-0047": "https://openapi.tugboatlogic.com/api/v0/evidence/collector/806/"
     # Add more task -> URL mappings
 ```
+
+Upload is a preview: it has only been tested against fake servers. Check the
+collector after each upload.
 
 ### 4. Set API Key Environment Variable
 

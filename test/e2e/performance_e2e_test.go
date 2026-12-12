@@ -76,13 +76,12 @@ func TestLargeRepository_Performance(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-workflow-analyzer")
 
 	ctx, cancel := context.WithTimeout(context.Background(), MaxLargeRepoTime)
 	defer cancel()
 
 	result, source, err := tool.Execute(ctx, map[string]interface{}{
-		"analysis_type": "basic",
 		"output_format": "summary",
 		"max_items":     10, // Limit output for performance
 	})
@@ -153,13 +152,12 @@ func TestConcurrentOperations_Performance(t *testing.T) {
 			repoConfig := *cfg
 			repoConfig.Evidence.Tools.GitHub.Repository = repository
 
-			tool := tools.NewGitHubTool(&repoConfig, log)
+			tool := githubTool(&repoConfig, log, "github-workflow-analyzer")
 
 			// Add delay to avoid rate limits
 			time.Sleep(RateLimitWaitTime)
 
 			_, _, err := tool.Execute(context.Background(), map[string]interface{}{
-				"analysis_type": "basic",
 				"output_format": "summary",
 			})
 
@@ -280,15 +278,15 @@ func TestMemoryUsage_Performance(t *testing.T) {
 	}{
 		{
 			name:   "basic_analysis",
-			params: map[string]interface{}{"analysis_type": "basic"},
+			params: map[string]interface{}{"analysis_type": "full"},
 		},
 		{
 			name:   "permissions_analysis",
-			params: map[string]interface{}{"analysis_type": "permissions"},
+			params: map[string]interface{}{"analysis_type": "approval"},
 		},
 		{
 			name:   "security_analysis",
-			params: map[string]interface{}{"analysis_type": "security_features"},
+			params: map[string]interface{}{"analysis_type": "security"},
 		},
 	}
 
@@ -296,7 +294,7 @@ func TestMemoryUsage_Performance(t *testing.T) {
 		t.Run(string(rune('A'+i)), func(t *testing.T) {
 			for _, op := range operations {
 				t.Run(op.name, func(t *testing.T) {
-					tool := tools.NewGitHubTool(cfg, log)
+					tool := githubTool(cfg, log, "github-workflow-analyzer")
 
 					start := time.Now()
 					result, source, err := tool.Execute(context.Background(), op.params)
@@ -343,7 +341,7 @@ func TestRateLimitHandling_Performance(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-workflow-analyzer")
 
 	t.Log("Testing rate limit handling performance...")
 
@@ -356,7 +354,6 @@ func TestRateLimitHandling_Performance(t *testing.T) {
 		start := time.Now()
 
 		result, source, err := tool.Execute(context.Background(), map[string]interface{}{
-			"analysis_type": "basic",
 			"output_format": "summary",
 		})
 

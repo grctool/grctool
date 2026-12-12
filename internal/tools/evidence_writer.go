@@ -250,17 +250,13 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 
 	// Parse controls array
-	controls := []string{}
-	if controlsParam, ok := params["controls"].([]interface{}); ok {
-		for _, c := range controlsParam {
-			if controlStr, ok := c.(string); ok {
-				controls = append(controls, controlStr)
-			}
-		}
+	controls, err := stringList(params, "controls")
+	if err != nil {
+		return "", nil, err
 	}
 
 	// Check context cancellation before resolving task
-	if err := ctx.Err(); err != nil {
+	if err = ctx.Err(); err != nil {
 		return "", nil, fmt.Errorf("operation cancelled before task resolution: %w", err)
 	}
 

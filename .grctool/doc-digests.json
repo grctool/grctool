@@ -1,9 +1,9 @@
 {
-  "bulk-operations.md": "6fe5f3403a40edd3a2a062142448468f67a8f45f1c0185669e70466b84ed8d79",
-  "commands.md": "f7f97260452707c8f3f7f285723e89391f8d6db8bbde64f26b6a3f49ed832a43",
-  "directory-structure.md": "c77aebb753903f50a2aa86539df4710e39c6a8a28c929bfe0ad6fc951dd47b75",
-  "evidence-workflow.md": "ba2342d973806f8c05b2be132c8846604e8989247fd9690709a4a43e2f247168",
-  "status-commands.md": "869c126308ddc88589fb24f0afc68b47dddf418bfa0cdb625192d2c6d04baa03",
-  "submission-process.md": "e221cf5803d37894a36965649f3ab2ea22d2aaa64cb5a1ea022d48808b969419",
-  "tool-capabilities.md": "34cb75351e800974e5a290ffa3275b96ae032f9b673cd98fc2cd64cd0ebbea56"
+  "bulk-operations.md": "6979d82186df1ffd465b2156a8e3235072b342e5358a41c8a71aba1c07e0b8b6",
+  "commands.md": "09fb2bb50fb3176071259dd68054123c9cdaf515b7d28ebc3b37a031ddbe1da1",
+  "directory-structure.md": "2d683f4b64635d7864cebfd58c8d03969f30bb2d0221a4ab796f7667eab896e0",
+  "evidence-workflow.md": "11589e69ebd461802f763e8e5cbdd51ac514411f481d829057aec2f7484d62e7",
+  "status-commands.md": "433d6e8629aa7bba0fdc720bbd951f410423809df4a63cabd6b664f4390aa582",
+  "submission-process.md": "70f72c510931e6f51a1b5f9b2017c0f7416cdf254e079f7306df31d899cada36",
+  "tool-capabilities.md": "3f8ad74e8c123f5cfd81419b5d8324fc211add24f167f3d96f406ce99aa0c4a0"
 }

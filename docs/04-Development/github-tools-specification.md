@@ -5,6 +5,11 @@
 **Purpose:** Evidence collection for GitHub repository security, change management, and access controls
 **Tool Count:** 6 tools
 
+> This is a design text from 2025. Its schemas, sample reports and capability
+> lists include things that were never built. What the tools do today is in
+> `grctool tool <name> --help` and in the
+> [CLI reference](../reference/cli-commands.md).
+
 ## Overview
 
 This specification defines the GitHub analysis toolchain for automated compliance evidence collection. These tools analyze GitHub repositories, workflows, permissions, and security features to extract evidence for SOC2/ISO27001 compliance requirements related to change management, access control, and security scanning.
@@ -53,13 +58,19 @@ github:
 - `read:org` - Read organization membership (for org-level analysis)
 - `workflow` - Update GitHub Action workflows (for workflow analysis)
 
+### Testing without GitHub
+
+`GRCTOOL_GITHUB_API_URL` sends the tools' requests to a fake GitHub. It is for
+tests only: the program refuses any address that is not a loopback IP, so the
+token cannot be sent to another host.
+
 ## Tool 1: GitHub Searcher (`github-searcher`)
 
 ### Purpose
 Search GitHub repositories for security-related evidence including commits, workflows, issues, and pull requests. Provides filtered search with date ranges and result limiting.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_searcher.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/searcher.go`
 
 ### Claude Tool Definition
 
@@ -197,7 +208,7 @@ Search for security-related issues and pull requests:
 Extract comprehensive repository access controls and permissions for SOC2 audit evidence. Analyzes collaborators, team access, branch protection, and deployment environment controls.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_permissions.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/permissions.go`
 
 ### Claude Tool Definition
 
@@ -372,7 +383,7 @@ Consolidated view of all access:
 Extract deployment environment access controls and protection rules for SOC2 audit evidence. Analyzes environment-specific protections, required reviewers, and deployment authorization.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_deployment_access.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/deployment.go`
 
 ### Claude Tool Definition
 
@@ -539,7 +550,7 @@ Analyze which environments have adequate protection:
 Extract repository security feature configuration for SOC2 audit evidence. Analyzes vulnerability alerts, secret scanning, code scanning, and security policy presence.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_security_features.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/security.go`
 
 ### Claude Tool Definition
 
@@ -682,7 +693,7 @@ Extract and analyze SECURITY.md content:
 Analyze GitHub Actions workflows for comprehensive SOC2 evidence of CI/CD security, security scanning workflows, deployment controls, and compliance with security requirements.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_workflows.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/workflows.go`
 
 ### Claude Tool Definition
 
@@ -865,7 +876,7 @@ Identify security issues in workflows:
 Analyze GitHub pull request reviews for comprehensive SOC2 evidence of change management processes, code review compliance, and security-related PR handling.
 
 ### Implementation Status
-✅ **COMPLETE & REGISTERED** in `internal/tools/github_reviews.go`
+✅ **COMPLETE & REGISTERED** in `internal/tools/github/reviews.go`
 
 ### Claude Tool Definition
 

@@ -111,6 +111,7 @@ func (r *Registry) List() []ToolInfo {
 	for name, tool := range r.tools {
 		info := ToolInfo{
 			Name:        name,
+			Command:     CommandFor(name),
 			Description: tool.Description(),
 			Enabled:     true, // For now, all registered tools are considered enabled
 		}

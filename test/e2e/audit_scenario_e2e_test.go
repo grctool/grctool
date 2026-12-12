@@ -102,9 +102,8 @@ func TestCompleteSOC2Audit_E2E(t *testing.T) {
 		}
 
 		log, _ := logger.NewTestLogger()
-		githubTool := tools.NewGitHubTool(cfg, log)
-		result, source, toolErr := githubTool.Execute(context.Background(), map[string]interface{}{
-			"analysis_type": "permissions",
+		permissions := githubTool(cfg, log, "github-permissions")
+		result, source, toolErr := permissions.Execute(context.Background(), map[string]interface{}{
 			"output_format": "detailed",
 		})
 
@@ -124,7 +123,7 @@ func TestCompleteSOC2Audit_E2E(t *testing.T) {
 	}
 
 	t.Log("Step 3: Analyzing Terraform infrastructure...")
-	terraformCmd := exec.Command("../../bin/grctool", "tool", "terraform-security-analyzer",
+	terraformCmd := exec.Command("../../bin/grctool", "tool", "terraform-hcl-parser",
 		"--scan-paths="+terraformPath)
 	terraformOutput, err := terraformCmd.CombinedOutput()
 
@@ -134,7 +133,7 @@ func TestCompleteSOC2Audit_E2E(t *testing.T) {
 		cfg := helpers.SetupE2ETest(t)
 
 		log, _ := logger.NewTestLogger()
-		terraformTool := tools.NewTerraformSecurityAnalyzerAdapter(cfg, log)
+		terraformTool := tools.NewTerraformHCLParserAdapter(cfg, log)
 		if terraformTool != nil {
 			result, source, toolErr := terraformTool.Execute(context.Background(), map[string]interface{}{
 				"scan_paths":    []string{terraformPath},

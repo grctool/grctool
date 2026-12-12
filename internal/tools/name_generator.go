@@ -207,13 +207,60 @@ func (ngt *NameGeneratorTool) processSingle(ctx context.Context, docType, refID 
 
 // processBatch generates names for all documents of a type
 func (ngt *NameGeneratorTool) processBatch(ctx context.Context, docType string) (string, *models.EvidenceSource, error) {
-	// This would implement batch processing of all documents
-	// For now, return a placeholder
-	return fmt.Sprintf("Batch processing for %s documents not yet implemented", docType), nil, nil
+	documents, err := ngt.allDocuments(docType)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to read the %s documents: %w", docType, err)
+	}
+	names := make([]map[string]string, 0, len(documents))
+	for i := range documents {
+		name, nameErr := ngt.generateShortName(ctx, &documents[i])
+		if nameErr != nil {
+			return "", nil, fmt.Errorf("failed to name %s: %w", documents[i].ReferenceID, nameErr)
+		}
+		names = append(names, map[string]string{
+			"reference_id": documents[i].ReferenceID, "current_name": documents[i].CurrentName, "generated_name": name,
+		})
+	}
+	result, err := json.MarshalIndent(map[string]interface{}{"document_type": docType, "count": len(names), "names": names}, "", "  ")
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to marshal result: %w", err)
+	}
+	return string(result), &models.EvidenceSource{Type: "name_generator", Resource: docType + ": all documents", Content: string(result), Relevance: 1}, nil
+}
+
+// allDocuments reads every stored document of a type.
+func (ngt *NameGeneratorTool) allDocuments(docType string) ([]DocumentDetails, error) {
+	var documents []DocumentDetails
+	add := func(id, reference, name, description, category, framework string) {
+		if reference == "" {
+			reference = id
+		}
+		documents = append(documents, DocumentDetails{id: id, Type: docType, ReferenceID: reference, CurrentName: name, Description: description, Category: category, Framework: framework})
+	}
+	switch docType {
+	case "evidence":
+		tasks, err := ngt.dataStore.GetAllEvidenceTasks()
+		for _, task := range tasks {
+			add(task.ID, task.ReferenceID, task.Name, task.Description, task.Category, task.Framework)
+		}
+		return documents, err
+	case "control":
+		controls, err := ngt.dataStore.GetAllControls()
+		for _, control := range controls {
+			add(control.ID, control.ReferenceID, control.Name, control.Description, control.Category, control.Framework)
+		}
+		return documents, err
+	}
+	policies, err := ngt.dataStore.GetAllPolicies()
+	for _, policy := range policies {
+		add(policy.ID, policy.ReferenceID, policy.Name, policy.Description, "", policy.Framework)
+	}
+	return documents, err
 }
 
 // DocumentDetails holds information about a document
 type DocumentDetails struct {
+	id          string
 	Type        string
 	ReferenceID string
 	CurrentName string
@@ -227,10 +274,25 @@ func (ngt *NameGeneratorTool) getDocumentDetails(docType, refID string) (*Docume
 	switch docType {
 	case "evidence":
 		return ngt.getEvidenceTaskDetails(refID)
-	case "control":
-		return ngt.getControlDetails(refID)
-	case "policy":
-		return ngt.getPolicyDetails(refID)
+	case "control", "policy":
+		// References are stored as they came, or with the dashes and zeros of
+		// the normalized form.
+		references := []string{refID}
+		if normalized, err := ngt.validator.NormalizeReferenceID(refID, docType); err == nil {
+			references = append(references, normalized)
+		}
+		documents, err := ngt.allDocuments(docType)
+		if err != nil {
+			return nil, err
+		}
+		for _, document := range documents {
+			for _, reference := range references {
+				if strings.EqualFold(document.ReferenceID, reference) || document.id == reference {
+					return &document, nil
+				}
+			}
+		}
+		return nil, fmt.Errorf("%s not found: %s", docType, refID)
 	default:
 		return nil, fmt.Errorf("unsupported document type: %s", docType)
 	}
@@ -263,33 +325,8 @@ func (ngt *NameGeneratorTool) getEvidenceTaskDetails(refID string) (*DocumentDet
 	}, nil
 }
 
-// getControlDetails retrieves control details
-func (ngt *NameGeneratorTool) getControlDetails(refID string) (*DocumentDetails, error) {
-	// This would implement control detail retrieval
-	// For now, return a placeholder
-	return &DocumentDetails{
-		Type:        "control",
-		ReferenceID: refID,
-		CurrentName: fmt.Sprintf("Control %s", refID),
-		Description: "Control description would be loaded from file",
-	}, nil
-}
-
-// getPolicyDetails retrieves policy details
-func (ngt *NameGeneratorTool) getPolicyDetails(refID string) (*DocumentDetails, error) {
-	// This would implement policy detail retrieval
-	// For now, return a placeholder
-	return &DocumentDetails{
-		Type:        "policy",
-		ReferenceID: refID,
-		CurrentName: fmt.Sprintf("Policy %s", refID),
-		Description: "Policy description would be loaded from file",
-	}, nil
-}
-
 // generateShortName makes a concise name from the document's current name
 func (ngt *NameGeneratorTool) generateShortName(ctx context.Context, details *DocumentDetails) (string, error) {
-	// Basic name generation logic as placeholder
 	name := strings.ToLower(details.CurrentName)
 
 	// Remove common words

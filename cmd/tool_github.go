@@ -20,18 +20,38 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// repositoryRule is the form of a --repository value.
+var repositoryRule = tools.ValidationRule{
+	Type:      "string",
+	Pattern:   `^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`,
+	MinLength: 3,
+	MaxLength: 140,
+}
+
+const (
+	repositoryHelp        = "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')"
+	optionalRepository    = "repository in format 'owner/repo' (default: evidence.tools.github.repository)"
+	githubReportFormats   = "output format (detailed, matrix: tables only, summary: counts only)"
+	githubCacheHelp       = "use GitHub answers kept for up to 30 minutes"
+	githubRefusalHelpText = `
+
+What GitHub does not let the token read is listed in the report as not readable,
+never as none. The command fails when GitHub cannot be read at all.`
+)
+
 // githubPermissionsCmd handles the github-permissions tool
 var githubPermissionsCmd = &cobra.Command{
 	Use:   "github-permissions",
 	Short: "Extract comprehensive repository access controls and permissions for SOC2 audit evidence",
-	Long: `Extract comprehensive repository access controls and permissions including:
-- Direct repository collaborators with permission levels
-- Team-based access with member lists
-- Branch protection rules and restrictions
-- Deployment environment protection rules
-- Security feature enablement status
-- Organization member information (if applicable)
-- Consolidated permission matrices for audit review`,
+	Long: `Read who has access to a repository:
+- People with access, their role, and whether it is direct or through a team
+- Teams with their role and members
+- Protection of the default branch and of every protected branch, with rulesets
+- Deployment environments with their reviewers and branch policy
+- Which security features are on
+- Members and owners of the organization, if one owns the repository
+
+The token needs push access to the repository.` + githubRefusalHelpText,
 	RunE: runGitHubPermissions,
 }
 
@@ -39,13 +59,11 @@ var githubPermissionsCmd = &cobra.Command{
 var githubDeploymentAccessCmd = &cobra.Command{
 	Use:   "github-deployment-access",
 	Short: "Extract deployment environment access controls and protection rules for SOC2 audit evidence",
-	Long: `Extract deployment environment access controls including:
-- Deployment environment protection rules
-- Required reviewers for environment deployments  
-- Wait timers and approval workflows
-- Branch protection rules affecting deployments
-- User and team deployment authorization
-- Environment protection coverage analysis`,
+	Long: `Read who may deploy to the environments of a repository:
+- Required reviewers, people and teams, with the members of each team
+- Wait timers, self-review and administrator bypass
+- The branches and tags each environment deploys from
+- Protection of the default branch and of every protected branch` + githubRefusalHelpText,
 	RunE: runGitHubDeploymentAccess,
 }
 
@@ -53,13 +71,14 @@ var githubDeploymentAccessCmd = &cobra.Command{
 var githubSecurityFeaturesCmd = &cobra.Command{
 	Use:   "github-security-features",
 	Short: "Extract repository security feature configuration for SOC2 audit evidence",
-	Long: `Extract repository security feature configuration including:
-- Vulnerability alerts and automated security fixes
-- Secret scanning and code scanning status
-- Dependency graph and security advisories
-- Security policy configuration
-- Branch protection security requirements
-- Security feature enablement matrix`,
+	Long: `Read which security features of a repository are on:
+- Dependabot alerts and security updates
+- Secret scanning, push protection and code scanning
+- Dependency graph, private vulnerability reporting and security advisories
+- The security policy file with its last change
+- Protection of the default branch and of every protected branch
+
+Most settings need a token with admin access to the repository.` + githubRefusalHelpText,
 	RunE: runGitHubSecurityFeatures,
 }
 
@@ -67,13 +86,12 @@ var githubSecurityFeaturesCmd = &cobra.Command{
 var githubWorkflowAnalyzerCmd = &cobra.Command{
 	Use:   "github-workflow-analyzer",
 	Short: "Analyze GitHub Actions workflows for CI/CD security evidence and deployment controls",
-	Long: `Analyze GitHub Actions workflows for comprehensive SOC2 evidence including:
-- Security scanning workflows (CodeQL, Dependabot, secret scanning)
-- Deployment approval and environment protection controls
-- CI/CD pipeline security configurations
-- Workflow compliance with security requirements
-- Branch protection rules and required status checks
-- Security tool integration and reporting`,
+	Long: `Read the GitHub Actions workflow files on the default branch:
+- Steps that run a known security tool, and whether they can fail the job
+- Dependabot configuration
+- Token permissions, actions not fixed to a commit, and names of secrets in use
+- Jobs that deploy, with the reviewers of their environment
+- Protection of the default branch and of every protected branch` + githubRefusalHelpText,
 	RunE: runGitHubWorkflowAnalyzer,
 }
 
@@ -81,13 +99,12 @@ var githubWorkflowAnalyzerCmd = &cobra.Command{
 var githubReviewAnalyzerCmd = &cobra.Command{
 	Use:   "github-review-analyzer",
 	Short: "Analyze GitHub pull request reviews and approval processes for change management evidence",
-	Long: `Analyze GitHub pull request reviews for comprehensive SOC2 evidence including:
-- Pull request review history and approval metrics
-- Code review participation and compliance rates
-- Security-related PR identification and review requirements
-- Approval timeline analysis and reviewer statistics
-- Change management process compliance assessment
-- Review quality metrics and improvement recommendations`,
+	Long: `Read the pull requests that were opened, closed or merged in a period:
+- Author, state, who merged and who approved each one
+- Security-related pull requests, found by label and title
+- Merged pull requests compared with the review rules of their branch
+- The checks that ran on the last commit
+- Figures for each reviewer and the time to the first review` + githubRefusalHelpText,
 	RunE: runGitHubReviewAnalyzer,
 }
 
@@ -100,41 +117,43 @@ func init() {
 	toolCmd.AddCommand(githubReviewAnalyzerCmd)
 
 	// GitHub Permissions flags
-	githubPermissionsCmd.Flags().String("repository", "", "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')")
-	githubPermissionsCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
-	githubPermissionsCmd.Flags().Bool("include-org-members", true, "include organization member information if available")
-	githubPermissionsCmd.Flags().Bool("use-cache", true, "use cached API results when available")
+	githubPermissionsCmd.Flags().String("repository", "", repositoryHelp)
+	githubPermissionsCmd.Flags().String("output-format", "detailed", githubReportFormats)
+	githubPermissionsCmd.Flags().Bool("include-org-members", true, "include the members of the organization that owns the repository")
+	githubPermissionsCmd.Flags().Bool("use-cache", true, githubCacheHelp)
 	_ = githubPermissionsCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Deployment Access flags
-	githubDeploymentAccessCmd.Flags().String("repository", "", "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')")
-	githubDeploymentAccessCmd.Flags().String("environment", "", "specific environment name to analyze (optional)")
-	githubDeploymentAccessCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
-	githubDeploymentAccessCmd.Flags().Bool("include-branch-rules", true, "include branch protection rules that affect deployments")
+	githubDeploymentAccessCmd.Flags().String("repository", "", repositoryHelp)
+	githubDeploymentAccessCmd.Flags().String("environment", "", "only this environment")
+	githubDeploymentAccessCmd.Flags().String("output-format", "detailed", githubReportFormats)
+	githubDeploymentAccessCmd.Flags().Bool("include-branch-rules", true, "include the protection of the default and protected branches")
 	_ = githubDeploymentAccessCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Security Features flags
-	githubSecurityFeaturesCmd.Flags().String("repository", "", "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')")
-	githubSecurityFeaturesCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
-	githubSecurityFeaturesCmd.Flags().Bool("include-policy-analysis", true, "include security policy analysis")
-	githubSecurityFeaturesCmd.Flags().Bool("include-compliance-mapping", false, "include SOC2/compliance framework mapping")
+	githubSecurityFeaturesCmd.Flags().String("repository", "", repositoryHelp)
+	githubSecurityFeaturesCmd.Flags().String("output-format", "detailed", githubReportFormats)
+	githubSecurityFeaturesCmd.Flags().Bool("include-policy-analysis", true, "include the security policy file (SECURITY.md)")
+	githubSecurityFeaturesCmd.Flags().Bool("include-compliance-mapping", false, "list the SOC 2 criteria each feature relates to")
 	_ = githubSecurityFeaturesCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Workflow Analyzer flags
+	githubWorkflowAnalyzerCmd.Flags().String("repository", "", optionalRepository)
 	githubWorkflowAnalyzerCmd.Flags().String("analysis-type", "full", "type of workflow analysis (security, deployment, approval, full)")
-	githubWorkflowAnalyzerCmd.Flags().Bool("include-content", false, "include full workflow file content in results")
-	githubWorkflowAnalyzerCmd.Flags().StringArray("filter-workflows", []string{}, "filter workflows by name patterns (e.g., '*security*', '*deploy*')")
-	githubWorkflowAnalyzerCmd.Flags().Bool("check-branch-protection", true, "check branch protection rules and approval requirements")
-	githubWorkflowAnalyzerCmd.Flags().Bool("use-cache", true, "use cached results when available")
+	githubWorkflowAnalyzerCmd.Flags().Bool("include-content", false, "add the content of each workflow file")
+	githubWorkflowAnalyzerCmd.Flags().StringArray("filter-workflows", []string{}, "only workflows whose name or file matches this pattern (e.g., '*deploy*'); repeat for more")
+	githubWorkflowAnalyzerCmd.Flags().Bool("check-branch-protection", true, "include the protection of the default and protected branches")
+	githubWorkflowAnalyzerCmd.Flags().Bool("use-cache", true, githubCacheHelp)
 
 	// GitHub Review Analyzer flags
-	githubReviewAnalyzerCmd.Flags().String("analysis-period", "90d", "time period for analysis (30d, 90d, 180d, 1y)")
+	githubReviewAnalyzerCmd.Flags().String("repository", "", optionalRepository)
+	githubReviewAnalyzerCmd.Flags().String("analysis-period", "90d", "period in which a pull request was opened, closed or merged (30d, 90d, 180d, 1y)")
 	githubReviewAnalyzerCmd.Flags().String("state", "all", "PR state to analyze (open, closed, merged, all)")
-	githubReviewAnalyzerCmd.Flags().Bool("include-security-prs", true, "focus on security-related pull requests")
-	githubReviewAnalyzerCmd.Flags().Bool("detailed-metrics", true, "include detailed reviewer statistics and patterns")
-	githubReviewAnalyzerCmd.Flags().Bool("check-compliance", true, "check compliance with review policies")
-	githubReviewAnalyzerCmd.Flags().Int("max-prs", 200, "maximum number of PRs to analyze")
-	githubReviewAnalyzerCmd.Flags().Bool("use-cache", true, "use cached results when available")
+	githubReviewAnalyzerCmd.Flags().Bool("include-security-prs", true, "list security-related pull requests in a section of their own")
+	githubReviewAnalyzerCmd.Flags().Bool("detailed-metrics", true, "include figures for each reviewer and the time to the first review")
+	githubReviewAnalyzerCmd.Flags().Bool("check-compliance", true, "compare merged pull requests with the review rules of their branch")
+	githubReviewAnalyzerCmd.Flags().Int("max-prs", 200, "maximum number of pull requests to read, newest change first (1 to 1000)")
+	githubReviewAnalyzerCmd.Flags().Bool("use-cache", true, githubCacheHelp)
 }
 
 // runGitHubPermissions executes the github-permissions tool
@@ -160,13 +179,7 @@ func runGitHubPermissions(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
-		"repository": {
-			Required:  true,
-			Type:      "string",
-			Pattern:   `^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`,
-			MinLength: 3,
-			MaxLength: 100,
-		},
+		"repository": repositoryRule,
 		"output_format": {
 			Required:      false,
 			Type:          "string",
@@ -203,13 +216,7 @@ func runGitHubDeploymentAccess(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
-		"repository": {
-			Required:  true,
-			Type:      "string",
-			Pattern:   `^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`,
-			MinLength: 3,
-			MaxLength: 100,
-		},
+		"repository":  repositoryRule,
 		"environment": OptionalStringRule,
 		"output_format": {
 			Required:      false,
@@ -246,13 +253,7 @@ func runGitHubSecurityFeatures(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
-		"repository": {
-			Required:  true,
-			Type:      "string",
-			Pattern:   `^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`,
-			MinLength: 3,
-			MaxLength: 100,
-		},
+		"repository": repositoryRule,
 		"output_format": {
 			Required:      false,
 			Type:          "string",
@@ -270,6 +271,10 @@ func runGitHubSecurityFeatures(cmd *cobra.Command, args []string) error {
 func runGitHubWorkflowAnalyzer(cmd *cobra.Command, args []string) error {
 	// Get parameters from flags
 	params := make(map[string]interface{})
+
+	if repository, _ := cmd.Flags().GetString("repository"); repository != "" {
+		params["repository"] = repository
+	}
 
 	if analysisType, _ := cmd.Flags().GetString("analysis-type"); analysisType != "" {
 		params["analysis_type"] = analysisType
@@ -293,6 +298,7 @@ func runGitHubWorkflowAnalyzer(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
+		"repository": repositoryRule,
 		"analysis_type": {
 			Required:      false,
 			Type:          "string",
@@ -312,6 +318,10 @@ func runGitHubWorkflowAnalyzer(cmd *cobra.Command, args []string) error {
 func runGitHubReviewAnalyzer(cmd *cobra.Command, args []string) error {
 	// Get parameters from flags
 	params := make(map[string]interface{})
+
+	if repository, _ := cmd.Flags().GetString("repository"); repository != "" {
+		params["repository"] = repository
+	}
 
 	if analysisPeriod, _ := cmd.Flags().GetString("analysis-period"); analysisPeriod != "" {
 		params["analysis_period"] = analysisPeriod
@@ -343,6 +353,7 @@ func runGitHubReviewAnalyzer(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
+		"repository": repositoryRule,
 		"analysis_period": {
 			Required:      false,
 			Type:          "string",
@@ -357,8 +368,8 @@ func runGitHubReviewAnalyzer(cmd *cobra.Command, args []string) error {
 		"detailed_metrics":     BoolRule,
 		"check_compliance":     BoolRule,
 		"max_prs": {
-			Required: false,
-			Type:     "int",
+			Type:  "int",
+			Range: &tools.NumberRange{Min: 1, Max: 1000},
 		},
 		"use_cache": BoolRule,
 	}

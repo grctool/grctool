@@ -332,8 +332,8 @@ func GetAllClaudeToolDefinitions() []models.ClaudeTool
 | Category | Tools | Auth Required |
 |----------|-------|---------------|
 | Evidence Analysis | evidence-task-list, evidence-task-details, evidence-relationships, prompt-assembler | No (local data) |
-| Terraform | terraform-security-indexer, terraform-security-analyzer, terraform-hcl-parser, terraform-evidence-query, terraform_analyzer, terraform_snippets | No (local files) |
-| GitHub | github-permissions, github-workflow-analyzer, github-review-analyzer, github-security-features, github-enhanced, github-searcher | Yes (GitHub token) |
+| Terraform | terraform-scanner, terraform-hcl-parser, atmos-stack-analyzer; by registry name only: terraform-security-indexer, terraform-security-analyzer, terraform-evidence-query, terraform_analyzer, terraform_snippets | No (local files) |
+| GitHub | github-permissions, github-workflow-analyzer, github-review-analyzer, github-security-features, github-deployment-access, github-searcher; by registry name only: github-enhanced | Yes (GitHub token) |
 | Google Workspace | google-workspace | Yes (Google credentials) |
 | Evidence Management | evidence-generator, evidence-validator, evidence-writer, storage-read, storage-write | Varies |
 

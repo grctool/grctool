@@ -22,6 +22,7 @@ import (
 // ToolInfo contains metadata about a registered tool
 type ToolInfo struct {
 	Name        string `json:"name"`
+	Command     string `json:"command,omitempty"` // runs the tool; empty if none does
 	Description string `json:"description"`
 	Version     string `json:"version,omitempty"`
 	Category    string `json:"category,omitempty"`
@@ -273,25 +274,6 @@ type TerraformScanResult struct {
 	LineStart         int                    `json:"line_start"`
 	LineEnd           int                    `json:"line_end"`
 	SecurityRelevance []string               `json:"security_relevance"` // Which controls this relates to
-}
-
-// GitHubIssueResult represents a GitHub issue relevant to security evidence
-type GitHubLabel struct {
-	Name  string `json:"name"`
-	Color string `json:"color"`
-}
-
-type GitHubIssueResult struct {
-	Number    int           `json:"number"`
-	Title     string        `json:"title"`
-	Body      string        `json:"body"`
-	State     string        `json:"state"`
-	Labels    []GitHubLabel `json:"labels"`
-	CreatedAt time.Time     `json:"created_at"`
-	UpdatedAt time.Time     `json:"updated_at"`
-	ClosedAt  *time.Time    `json:"closed_at,omitempty"`
-	URL       string        `json:"url"`
-	Relevance float64       `json:"relevance"` // Calculated relevance score
 }
 
 // EvidenceGenerationRequest represents a request to generate evidence

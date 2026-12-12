@@ -380,13 +380,13 @@ func (s *EvidenceServiceSimple) buildSuggestedTools(task *domain.EvidenceTask, c
 	category := task.GetCategory()
 	switch category {
 	case "Infrastructure":
-		tools = append(tools, "terraform-security-analyzer", "terraform-snippets")
+		tools = append(tools, "terraform-scanner", "terraform-hcl-parser")
 	case "Personnel":
 		tools = append(tools, "github-permissions")
 	case "Process":
 		// Evidence relationships already added
 	case "Monitoring":
-		tools = append(tools, "terraform-security-analyzer")
+		tools = append(tools, "terraform-hcl-parser")
 	}
 
 	// Add based on control framework codes for SOC2
@@ -397,14 +397,14 @@ func (s *EvidenceServiceSimple) buildSuggestedTools(task *domain.EvidenceTask, c
 				if !s.containsString(tools, "github-permissions") {
 					tools = append(tools, "github-permissions")
 				}
-				if !s.containsString(tools, "terraform-security-analyzer") {
-					tools = append(tools, "terraform-security-analyzer")
+				if !s.containsString(tools, "terraform-hcl-parser") {
+					tools = append(tools, "terraform-hcl-parser")
 				}
 			}
 			// SOC2 CC7.x = System Operations
 			if strings.HasPrefix(fc.Code, "CC7") {
-				if !s.containsString(tools, "terraform-security-analyzer") {
-					tools = append(tools, "terraform-security-analyzer")
+				if !s.containsString(tools, "terraform-hcl-parser") {
+					tools = append(tools, "terraform-hcl-parser")
 				}
 			}
 			// SOC2 CC8.x = Change Management

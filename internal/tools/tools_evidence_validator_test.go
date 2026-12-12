@@ -366,14 +366,14 @@ func TestEvidenceValidator_ValidateCompliance(t *testing.T) {
 	t.Run("content with framework reference", func(t *testing.T) {
 		t.Parallel()
 		result := &EvidenceValidationResult{Issues: []ValidationIssue{}}
-		evt.validateCompliance(context.Background(), "This evidence addresses SOC2 CC6.1 requirements", result)
+		evt.validateCompliance("This evidence addresses SOC2 CC6.1 requirements", result)
 		assert.Empty(t, result.Issues)
 	})
 
 	t.Run("content without framework reference", func(t *testing.T) {
 		t.Parallel()
 		result := &EvidenceValidationResult{Issues: []ValidationIssue{}}
-		evt.validateCompliance(context.Background(), "Generic evidence without framework context", result)
+		evt.validateCompliance("Generic evidence without framework context", result)
 		require.NotEmpty(t, result.Issues)
 		assert.Equal(t, "info", result.Issues[0].Type)
 		assert.Equal(t, "compliance", result.Issues[0].Category)
@@ -589,17 +589,4 @@ Author: grctool
 		}
 		assert.True(t, hasFormatError, "should detect JSON format error")
 	})
-}
-
-// ---------------------------------------------------------------------------
-// parseIntSafe
-// ---------------------------------------------------------------------------
-
-func TestParseIntSafe(t *testing.T) {
-	t.Parallel()
-
-	assert.Equal(t, 42, parseIntSafe("42"))
-	assert.Equal(t, 0, parseIntSafe("not-a-number"))
-	assert.Equal(t, 0, parseIntSafe(""))
-	assert.Equal(t, -5, parseIntSafe("-5"))
 }

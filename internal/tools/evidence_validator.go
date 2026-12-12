@@ -23,14 +23,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/tools/github"
 )
 
 // EvidenceValidatorTool performs validation checks on evidence files
@@ -63,7 +66,7 @@ func NewEvidenceValidatorTool(cfg *config.Config, log logger.Logger) (*EvidenceV
 func (e *EvidenceValidatorTool) GetClaudeToolDefinition() models.ClaudeTool {
 	return models.ClaudeTool{
 		Name:        "evidence-validator",
-		Description: "Validate evidence completeness and quality. Performs local validation checks, calculates scores, and provides recommendations.",
+		Description: "Check the text of an evidence file, or of every file in a task's newest window: format, length, placeholders, sensitive data, sources. Scores start at 100 and fall with each error and warning.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -250,19 +253,7 @@ func (e *EvidenceValidatorTool) validateEvidenceFile(ctx context.Context, filePa
 		ValidatedAt: time.Now(),
 	}
 
-	// Perform validation checks based on level
-	e.validateFormat(string(content), format, result)
-	e.validateCompleteness(string(content), result)
-
-	if validationLevel == "standard" || validationLevel == "comprehensive" {
-		e.validateContent(string(content), result)
-		e.validateSources(string(content), result)
-	}
-
-	if validationLevel == "comprehensive" {
-		e.validateCompliance(ctx, string(content), result)
-		e.validateMetadata(string(content), result)
-	}
+	e.checkContent(string(content), format, validationLevel, result)
 
 	// Calculate scores
 	e.calculateScores(result)
@@ -284,46 +275,36 @@ func (e *EvidenceValidatorTool) validateTaskEvidence(ctx context.Context, taskRe
 	}
 	taskID := task.ID
 
-	// Get evidence records for the task
-	records, err := e.dataService.GetEvidenceRecords(ctx, taskID)
+	window, files, err := e.latestWindow(task.ReferenceID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get evidence records: %w", err)
+		return nil, err
 	}
-
-	if len(records) == 0 {
-		return nil, fmt.Errorf("no evidence records found for task %s", taskRef)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no evidence found for task %s", taskRef)
 	}
-
-	e.logger.Info("Validating task evidence",
-		logger.Field{Key: "task_ref", Value: taskRef},
-		logger.Field{Key: "task_id", Value: taskID},
-		logger.Field{Key: "records", Value: len(records)})
-
-	// Create validation result
-	result := &EvidenceValidationResult{
-		Issues:          []ValidationIssue{},
-		Recommendations: []string{},
-		Details: map[string]interface{}{
-			"task_ref":      taskRef,
-			"task_id":       taskID,
-			"records_count": len(records),
-			"records":       records,
-		},
-		ValidatedAt: time.Now(),
+	names := []string{}
+	result := &EvidenceValidationResult{Issues: []ValidationIssue{}, Recommendations: []string{}, ValidatedAt: time.Now()}
+	for _, file := range files {
+		names = append(names, file.Name)
+		start := len(result.Issues)
+		content, readErr := naming.ReadRegularFile(file.Path)
+		if readErr != nil {
+			result.Issues = append(result.Issues, ValidationIssue{
+				Type: "error", Category: "format", Severity: "high",
+				Description: "The file cannot be read: " + readErr.Error(),
+			})
+		} else {
+			e.checkContent(string(content), e.detectFormat(file.Path, string(content)), validationLevel, result)
+		}
+		for k := start; k < len(result.Issues); k++ {
+			result.Issues[k].Location = file.Name
+		}
 	}
-
-	// Validate each evidence record
-	for i, record := range records {
-		e.validateEvidenceRecord(record, i, result)
+	result.Details = map[string]interface{}{
+		"task_ref": taskRef, "task_id": taskID, "window": window, "files_count": len(files), "files": names,
 	}
-
-	// Perform additional validation based on level
-	if validationLevel == "standard" || validationLevel == "comprehensive" {
-		e.validateTaskCompleteness(ctx, taskID, len(records), result)
-	}
-
-	if validationLevel == "comprehensive" {
-		e.validateTaskCompliance(ctx, taskID, len(records), result)
+	if task.Framework != "" {
+		result.Details["framework"] = task.Framework
 	}
 
 	// Calculate scores
@@ -335,7 +316,62 @@ func (e *EvidenceValidatorTool) validateTaskEvidence(ctx context.Context, taskRe
 	return result, nil
 }
 
+// latestWindow returns the files of the task's newest window that has any.
+func (e *EvidenceValidatorTool) latestWindow(reference string) (string, []naming.WindowFile, error) {
+	root := e.config.Storage.Paths.WithDefaults().ResolveRelativeTo(e.config.Storage.DataDir).Evidence
+	folders, err := naming.ReadFolders(root)
+	if err != nil {
+		return "", nil, err
+	}
+	windows := map[string]bool{}
+	for _, dir := range folders.TaskDirs(reference) {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			return "", nil, readErr
+		}
+		for _, entry := range entries {
+			if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+				windows[entry.Name()] = true
+			}
+		}
+	}
+	names := make([]string, 0, len(windows))
+	for name := range windows {
+		names = append(names, name)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	for _, name := range names {
+		files, err := folders.WindowFiles(reference, name)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(files) > 0 {
+			return name, files, nil
+		}
+	}
+	return "", nil, nil
+}
+
 // Validation methods
+
+// checkContent runs the checks of a validation level on one text.
+func (e *EvidenceValidatorTool) checkContent(content, format, level string, result *EvidenceValidationResult) {
+	if github.IsPlaceholder([]byte(content)) {
+		result.Issues = append(result.Issues, ValidationIssue{
+			Type: "error", Category: "content", Severity: "high", Description: github.PlaceholderAdvice, Suggestion: "Run the GitHub tool again",
+		})
+	}
+	e.validateFormat(content, format, result)
+	e.validateCompleteness(content, result)
+	if level == "standard" || level == "comprehensive" {
+		e.validateContent(content, result)
+		e.validateSources(content, result)
+	}
+	if level == "comprehensive" {
+		e.validateCompliance(content, result)
+		e.validateMetadata(content, result)
+	}
+}
 
 func (e *EvidenceValidatorTool) validateFormat(content, format string, result *EvidenceValidationResult) {
 	// Check if content matches expected format
@@ -474,7 +510,7 @@ func (e *EvidenceValidatorTool) validateSources(content string, result *Evidence
 	}
 }
 
-func (e *EvidenceValidatorTool) validateCompliance(ctx context.Context, content string, result *EvidenceValidationResult) {
+func (e *EvidenceValidatorTool) validateCompliance(content string, result *EvidenceValidationResult) {
 	// Check for compliance framework references
 	frameworks := []string{"soc2", "iso27001", "gdpr", "hipaa", "pci", "sox"}
 	hasFrameworkRef := false
@@ -521,88 +557,29 @@ func (e *EvidenceValidatorTool) validateMetadata(content string, result *Evidenc
 	}
 }
 
-func (e *EvidenceValidatorTool) validateEvidenceRecord(record interface{}, index int, result *EvidenceValidationResult) {
-	// Add record-specific validation logic here
-	// This would check the evidence record structure, content, metadata, etc.
-
-	// For now, add a basic validation check
-	result.Issues = append(result.Issues, ValidationIssue{
-		Type:        "info",
-		Category:    "completeness",
-		Description: fmt.Sprintf("Evidence record %d validated", index+1),
-		Severity:    "low",
-		Location:    fmt.Sprintf("record[%d]", index),
-	})
-}
-
-func (e *EvidenceValidatorTool) validateTaskCompleteness(ctx context.Context, taskID string, recordCount int, result *EvidenceValidationResult) {
-	// Get task details to check completeness requirements
-	task, err := e.dataService.GetEvidenceTask(ctx, taskID)
-	if err != nil {
-		result.Issues = append(result.Issues, ValidationIssue{
-			Type:        "error",
-			Category:    "completeness",
-			Description: fmt.Sprintf("Failed to get task details: %s", err.Error()),
-			Severity:    "high",
-		})
-		return
-	}
-
-	// Check if evidence matches task requirements
-	if task.Framework != "" {
-		result.Details["framework"] = task.Framework
-		result.Recommendations = append(result.Recommendations,
-			fmt.Sprintf("Ensure evidence addresses %s framework requirements", task.Framework))
-	}
-
-	if recordCount == 0 {
-		result.Issues = append(result.Issues, ValidationIssue{
-			Type:        "error",
-			Category:    "completeness",
-			Description: "No evidence records found for task",
-			Severity:    "high",
-			Suggestion:  "Generate evidence for this task",
-		})
-	}
-}
-
-func (e *EvidenceValidatorTool) validateTaskCompliance(ctx context.Context, taskID string, recordCount int, result *EvidenceValidationResult) {
-	// Perform comprehensive compliance validation
-	result.Recommendations = append(result.Recommendations,
-		"Perform manual compliance review for comprehensive validation",
-		"Verify evidence against specific compliance requirements",
-		"Consider third-party compliance assessment",
-	)
-}
-
+// calculateScores takes 20 points for an error and 10 for a warning: from the
+// completeness score for what is missing, and from the quality score for the rest.
 func (e *EvidenceValidatorTool) calculateScores(result *EvidenceValidationResult) {
-	totalIssues := len(result.Issues)
-	errorCount := 0
-	warningCount := 0
-
+	errorCount, warningCount := 0, 0
+	result.CompletenessScore, result.QualityScore = 100, 100
 	for _, issue := range result.Issues {
+		points := 0.0
 		switch issue.Type {
 		case "error":
 			errorCount++
+			points = 50
 		case "warning":
 			warningCount++
+			points = 10
 		}
-	}
-
-	// Calculate completeness score (0-100)
-	if totalIssues == 0 {
-		result.CompletenessScore = 100.0
-	} else {
-		// Deduct points based on issue severity
-		deduction := float64(errorCount*20 + warningCount*10)
-		result.CompletenessScore = max(0, 100.0-deduction)
-	}
-
-	// Calculate quality score (0-100)
-	if errorCount == 0 {
-		result.QualityScore = max(60, 100.0-float64(warningCount*5))
-	} else {
-		result.QualityScore = max(0, 60.0-float64(errorCount*15))
+		if issue.Category == "completeness" {
+			result.CompletenessScore = max(0, result.CompletenessScore-points)
+		} else {
+			result.QualityScore = max(0, result.QualityScore-points)
+		}
+		if issue.Suggestion != "" && !slices.Contains(result.Recommendations, issue.Suggestion) {
+			result.Recommendations = append(result.Recommendations, issue.Suggestion)
+		}
 	}
 
 	// Determine overall status
@@ -719,10 +696,3 @@ func (e *EvidenceValidatorTool) extractTaskIDFromContent(ctx context.Context, co
 }
 
 // Helper functions
-
-func parseIntSafe(s string) int {
-	if val, err := strconv.Atoi(s); err == nil {
-		return val
-	}
-	return 0
-}

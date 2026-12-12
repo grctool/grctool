@@ -17,6 +17,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/requests"
+	"github.com/grctool/grctool/internal/tools/github"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -130,6 +131,9 @@ func displayEvidenceContent(cmd *cobra.Command, files []naming.WindowFile) {
 		cmd.Printf("--- %s [%s, %s, %s]\n", file.Name, file.State,
 			file.ModTime.UTC().Format("2006-01-02"), requests.FileFormat(file.Name))
 		cmd.Println(excerpt(data))
+		if github.IsPlaceholder(data) {
+			cmd.Printf("  ⚠️  %s: %s.\n", file.Name, github.PlaceholderAdvice)
+		}
 	}
 	if shown == 0 {
 		cmd.Println("  No evidence files to show")

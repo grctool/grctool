@@ -216,7 +216,6 @@ func TestGoogleWorkspaceEdgeCases(t *testing.T) {
 			DocumentName: "Complete Document",
 			DocumentType: "sheets",
 			Owner:        "Test Owner",
-			Editors:      []string{"Editor1", "Editor2"},
 			CreatedAt:    time.Date(2023, 1, 1, 10, 0, 0, 0, time.UTC),
 			ModifiedAt:   time.Date(2023, 6, 1, 15, 30, 0, 0, time.UTC),
 			MimeType:     "application/vnd.google-apps.spreadsheet",
@@ -253,7 +252,6 @@ func TestGoogleWorkspaceEdgeCases(t *testing.T) {
 		assert.Contains(t, report, "## Sheet Data Summary")
 		assert.Contains(t, report, "## Document Content")
 		assert.Contains(t, report, "## Additional Metadata")
-		assert.Contains(t, report, "- **Editors**: Editor1, Editor2")
 		assert.Contains(t, report, "- **Total Rows**: 2")
 		assert.Contains(t, report, "- **custom_field**: custom_value")
 	})

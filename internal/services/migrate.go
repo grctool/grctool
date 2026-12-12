@@ -18,11 +18,12 @@ package services
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/grctool/grctool/internal/config"
-	"github.com/grctool/grctool/internal/events"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 )
 
 // idFields are the JSON field names that should be string-typed IDs.

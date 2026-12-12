@@ -183,10 +183,6 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 		assert.Equal(t, "327992", taskInfo["id"])
 		assert.Equal(t, "ET-0001", taskInfo["reference_id"])
 
-		// Check recommendations
-		recs := graph["recommendations"].([]string)
-		assert.NotEmpty(t, recs)
-
 		// Check suggested tools
 		tools := graph["suggested_tools"].([]string)
 		assert.NotEmpty(t, tools)

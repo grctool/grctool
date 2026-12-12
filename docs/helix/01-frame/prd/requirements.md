@@ -389,7 +389,7 @@ see Current Product Boundary.
 | FEAT-005 | CLI Framework & Configuration Management | P0 | Implemented |
 | FEAT-006 | Browser-Based Authentication | P0 | Implemented |
 | FEAT-007 | Tugboat Logic Data Synchronization | P0 | Implemented |
-| FEAT-008 | Evidence Collection Tool Framework | P0 | Implemented |
+| FEAT-008 | Evidence Collection Tool Framework (31 tools, 25 with a command) | P0 | Implemented |
 | FEAT-009 | Evidence Prompt and Context Assembly | P0 | Partially Implemented (prompt assembly; evidence is written outside the program) |
 | FEAT-010 | Evidence Submission & Lifecycle Management | P0 | Implemented; upload is a preview. It needs the Tugboat base URL, organization ID, username, password, a collector URL for the task, and `TUGBOAT_API_KEY` |
 | FEAT-011 | Evidence Retrieval & Archive | P1 | Implemented; download is a preview |

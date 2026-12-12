@@ -17,7 +17,6 @@ package integration_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -25,7 +24,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -338,121 +336,6 @@ func TestTerraformScannerCLI(t *testing.T) {
 
 			err := cmd.Run()
 			assert.NoError(t, err, "Command failed: %s", stderr.String())
-
-			// Extract JSON from stdout (stripping any log messages)
-			jsonOutput := extractJSON(stdout.String())
-			assert.NotEmpty(t, jsonOutput, "Should produce output")
-
-			if tt.validate != nil {
-				tt.validate(t, jsonOutput)
-			}
-		})
-	}
-}
-
-func TestGitHubSearcherCLI(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping GitHub searcher CLI tests in short mode")
-	}
-
-	// Build the grctool binary
-	tempDir := t.TempDir()
-	binaryPath := filepath.Join(tempDir, "grctool")
-
-	cmd := exec.Command("go", "build", "-o", binaryPath, ".")
-	cmd.Dir = filepath.Join("..", "..")
-	err := cmd.Run()
-	require.NoError(t, err)
-
-	// Setup test environment
-	testDataDir := setupTestEnvironment(t)
-	defer cleanup(testDataDir)
-
-	// Skip if no GitHub token is available
-	githubToken := os.Getenv("GITHUB_TOKEN")
-	if githubToken == "" {
-		t.Skip("No GITHUB_TOKEN environment variable set, skipping GitHub CLI tests")
-	}
-
-	tests := []struct {
-		name     string
-		args     []string
-		validate func(t *testing.T, output string)
-		timeout  time.Duration
-	}{
-		{
-			name: "Basic GitHub Search",
-			args: []string{
-				"tool", "github_searcher",
-				"--query", "security",
-			},
-			timeout: 30 * time.Second,
-			validate: func(t *testing.T, output string) {
-				// Should have GitHub report structure
-				assert.Contains(t, output, "GitHub Security Evidence")
-				assert.Contains(t, output, "Repository:")
-			},
-		},
-		{
-			name: "GitHub Search with Labels",
-			args: []string{
-				"tool", "github_searcher",
-				"--query", "security vulnerability",
-				"--labels", "security,vulnerability",
-			},
-			timeout: 30 * time.Second,
-			validate: func(t *testing.T, output string) {
-				assert.Contains(t, output, "security")
-			},
-		},
-		{
-			name: "GitHub Search Include Closed",
-			args: []string{
-				"tool", "github_searcher",
-				"--query", "compliance",
-				"--include-closed=true",
-			},
-			timeout: 30 * time.Second,
-			validate: func(t *testing.T, output string) {
-				// Should include both open and closed issues
-				assert.Contains(t, output, "GitHub Security Evidence")
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Add --config flag to specify config file location
-			configPath := filepath.Join(testDataDir, ".grctool.yaml")
-			args := append([]string{"--config", configPath}, tt.args...)
-
-			var cmd *exec.Cmd
-			var stdout, stderr bytes.Buffer
-
-			// Set timeout for GitHub API calls
-			if tt.timeout > 0 {
-				ctx, cancel := context.WithTimeout(context.Background(), tt.timeout)
-				defer cancel()
-				cmd = exec.CommandContext(ctx, binaryPath, args...)
-			} else {
-				cmd = exec.Command(binaryPath, args...)
-			}
-
-			cmd.Env = append(os.Environ(),
-				"GRCTOOL_DATA_DIR="+testDataDir,
-				"GRCTOOL_LOG_LEVEL=error",
-				"GITHUB_TOKEN="+githubToken,
-			)
-			cmd.Stdout = &stdout
-			cmd.Stderr = &stderr
-
-			err := cmd.Run()
-			if err != nil {
-				// GitHub API might be unavailable or rate limited
-				t.Logf("GitHub search command failed (possibly due to API limits): %v", err)
-				t.Logf("Stderr: %s", stderr.String())
-				return
-			}
 
 			// Extract JSON from stdout (stripping any log messages)
 			jsonOutput := extractJSON(stdout.String())

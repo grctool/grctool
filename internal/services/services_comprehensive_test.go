@@ -1666,7 +1666,7 @@ func TestEvidenceServiceSimple_BuildSuggestedTools(t *testing.T) {
 			Category:    "Infrastructure",
 		}
 		tools := svc.buildSuggestedTools(task, nil)
-		assert.Contains(t, tools, "terraform-security-analyzer")
+		assert.Contains(t, tools, "terraform-hcl-parser")
 	})
 
 	t.Run("CC6 controls add github-permissions", func(t *testing.T) {
@@ -1676,7 +1676,7 @@ func TestEvidenceServiceSimple_BuildSuggestedTools(t *testing.T) {
 		}
 		tools := svc.buildSuggestedTools(task, controls)
 		assert.Contains(t, tools, "github-permissions")
-		assert.Contains(t, tools, "terraform-security-analyzer")
+		assert.Contains(t, tools, "terraform-hcl-parser")
 	})
 
 	t.Run("CC8 controls add workflow analyzer", func(t *testing.T) {
@@ -1903,7 +1903,7 @@ func TestEvidenceGenerationRequest_Fields(t *testing.T) {
 		Title:       "Test",
 		Description: "Desc",
 		Format:      "csv",
-		Tools:       []string{"terraform-security-analyzer"},
+		Tools:       []string{"terraform-hcl-parser"},
 		Context:     map[string]interface{}{"key": "val"},
 	}
 	assert.Equal(t, "42", req.TaskID)
@@ -2120,7 +2120,7 @@ func TestDetectApplicableTools(t *testing.T) {
 			Description: "Terraform IAM security configuration",
 		}
 		tools := scanner.detectApplicableTools(task, nil)
-		assert.Contains(t, tools, "terraform-security-analyzer")
+		assert.Contains(t, tools, "terraform-hcl-parser")
 	})
 
 	t.Run("google workspace task", func(t *testing.T) {

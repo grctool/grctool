@@ -123,7 +123,7 @@ func (tst *SnippetsTool) Execute(ctx context.Context, params map[string]interfac
 		Type:        "terraform_snippets",
 		Resource:    fmt.Sprintf("Generated %d Terraform snippets", len(snippets)),
 		Content:     tst.formatSnippets(snippets),
-		Relevance:   0.8,
+		Relevance:   0, // suggestions prove nothing
 		ExtractedAt: time.Now(),
 		Metadata: map[string]interface{}{
 			"snippet_count":    len(snippets),
@@ -592,6 +592,7 @@ func (tst *SnippetsTool) formatSnippets(snippets []TerraformSnippet) string {
 
 	var output strings.Builder
 	output.WriteString("# Terraform Configuration Snippets\n\n")
+	output.WriteString("These are suggestions for new code. They are not evidence: only a snippet named Example comes from your files.\n\n")
 
 	for i, snippet := range snippets {
 		output.WriteString(fmt.Sprintf("## %d. %s\n\n", i+1, snippet.Name))

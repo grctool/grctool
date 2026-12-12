@@ -141,7 +141,7 @@ Example: "ET-0047 - GitHub Repository Access Controls - Show team permissions"
 Automated scanners and analyzers that collect evidence from infrastructure:
 - **Terraform Tools** - Infrastructure as Code security
 - **GitHub Tools** - Repository access, workflows, security features
-- **Google Workspace Tools** - User access, groups, drive permissions
+- **Google Workspace Tool** (preview) - Drive listings and the text of Docs, Sheets and Forms
 - **Atmos Tools** - Multi-environment stack analysis
 
 ## 🔍 COMMON USER QUESTIONS
@@ -206,9 +206,9 @@ grctool auth status
 # Logout (clears credentials)
 grctool auth logout
 ` + "```" + `
-
+{{if .AuthCacheDir}}
 **Note**: Authentication caches are stored in {{.AuthCacheDir}}/ and are automatically refreshed.
-
+{{end}}
 ## 🎯 HELPING USERS WITH EVIDENCE
 
 When a user asks for help with evidence collection:
@@ -294,25 +294,6 @@ type ToolInfo struct {
 	Description string
 }
 
-// toolCommands maps a registry name to the command that runs that tool. A
-// registry name that is not here has no command, so the guide does not list it.
-var toolCommands = func() map[string]string {
-	commands := map[string]string{"tugboat-sync-wrapper": "grctool tool-management tugboat-sync"}
-	for _, name := range []string{"evidence-generator", "evidence-validator", "grctool-run", "storage-read", "storage-write"} {
-		commands[name] = "grctool tool-management " + name
-	}
-	for _, name := range []string{
-		"atmos-stack-analyzer", "control-summary-generator", "docs-reader", "evidence-relationships",
-		"evidence-task-details", "evidence-task-list", "evidence-writer", "github-deployment-access",
-		"github-permissions", "github-review-analyzer", "github-searcher", "github-security-features",
-		"github-workflow-analyzer", "google-workspace", "name-generator", "policy-summary-generator",
-		"prompt-assembler", "terraform-hcl-parser", "terraform-scanner",
-	} {
-		commands[name] = "grctool tool " + name
-	}
-	return commands
-}()
-
 // getToolListings queries the tool registry and organizes tools by category
 func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 	allTools := tools.GlobalRegistry.List()
@@ -329,8 +310,8 @@ func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 	// Categorize tools
 	listed := 0
 	for _, registryTool := range allTools {
-		command, runnable := toolCommands[registryTool.Name]
-		if !runnable {
+		command := registryTool.Command
+		if command == "" {
 			continue
 		}
 		listed++
@@ -403,22 +384,6 @@ func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 
 // getShortDescription extracts a short description for display
 func getShortDescription(desc string) string {
-	// Map tool names to short descriptions for examples
-	shortDescriptions := map[string]string{
-		"terraform-security-indexer": "Infrastructure security",
-		"github-permissions":         "Access controls",
-		"github-workflow-analyzer":   "CI/CD security",
-		"terraform-atmos":            "Multi-env analysis",
-	}
-
-	// Check if description starts with a known keyword
-	for key, value := range shortDescriptions {
-		if strings.Contains(strings.ToLower(desc), key) {
-			return value
-		}
-	}
-
-	// If no match, return first 50 chars
 	if len(desc) > 50 {
 		return desc[:47] + "..."
 	}

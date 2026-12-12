@@ -212,7 +212,7 @@ func TestGoogleWorkspaceTool(t *testing.T) {
 
 	t.Run("Tool Properties", func(t *testing.T) {
 		assert.Equal(t, "google-workspace", tool.Name())
-		assert.Contains(t, tool.Description(), "Google Workspace documents")
+		assert.Contains(t, tool.Description(), "Google Doc, Sheet or Form (preview)")
 
 		definition := tool.GetClaudeToolDefinition()
 		assert.Equal(t, "google-workspace", definition.Name)

@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -502,7 +503,7 @@ func (s *evidenceScannerImpl) detectApplicableTools(task *domain.EvidenceTask, w
 		// Terraform tools
 		if strings.Contains(taskText, "terraform") || strings.Contains(taskText, "infrastructure") ||
 			strings.Contains(taskText, "iam") || strings.Contains(taskText, "security") {
-			toolsMap["terraform-security-analyzer"] = true
+			toolsMap["terraform-hcl-parser"] = true
 		}
 
 		// Google Workspace tools
@@ -523,6 +524,7 @@ func (s *evidenceScannerImpl) detectApplicableTools(task *domain.EvidenceTask, w
 	for tool := range toolsMap {
 		tools = append(tools, tool)
 	}
+	sort.Strings(tools)
 
 	return tools
 }

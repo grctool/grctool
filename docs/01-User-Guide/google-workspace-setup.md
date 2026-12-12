@@ -11,7 +11,8 @@
 
 ---
 
-This guide is about reading Drive for evidence. Drive **sync**
+This guide is about reading Google documents for evidence. That is a **preview**:
+it has only run against a fake server, never against real Google. Drive **sync**
 (`sync provider gdrive`) is separate: see
 [sync provider](../reference/cli-commands.md#sync-provider).
 
@@ -377,26 +378,23 @@ grctool tool google-workspace \
   --document-type docs
 ```
 
-**Expected Output:**
-```json
-{
-  "tool": "google-workspace",
-  "document_type": "docs",
-  "document_id": "1K2L3M4N5O6P7Q8R9S0T",
-  "title": "Test Document",
-  "extracted_at": "2025-10-23T14:30:00Z",
-  "content": {
-    "text": "This is a test document...",
-    "word_count": 42
-  },
-  "metadata": {
-    "title": "Test Document",
-    "created_time": "2025-10-20T10:00:00Z",
-    "modified_time": "2025-10-23T12:00:00Z",
-    "web_view_link": "https://docs.google.com/document/d/1K2L3M4N5O6P7Q8R9S0T/view"
-  }
-}
-```
+The command prints JSON. `data.result` is the report: the title, the revision ID
+and the text of the paragraphs, and a list of what was not read. The owner and
+the times are only known when you read the document with `--document-type drive`.
+
+### What is read
+
+| Type | Read | Not read |
+|---|---|---|
+| `drive`, a folder | Name, type, ID, owner, size and modification time of up to `--max-results` files (the report says when there are more) | The files themselves, the files in subfolders |
+| `drive`, a file | Name, type, owner, size, creation and modification time; for a Google Doc, Sheet or Form also its content | The content of any other file |
+| `docs` | Title, revision ID, text of the paragraphs | Tables, comments |
+| `sheets` | The values of one range | Other sheets |
+| `forms` | Questions and their kind, the number of responses, ID and times of up to five | The answers |
+
+Permissions, sharing settings, editors and the revision history are never read.
+`--include-revisions` has no effect. For access evidence, export the sharing
+settings from the Google Admin console.
 
 ### 7.3 Test with Different Document Types
 
@@ -702,7 +700,7 @@ grctool tool google-workspace \
   --sheet-range "Q3 2025!A1:F500" \
   > evidence/access-review-q3-2025.json
 
-# 4. Extract training quiz responses
+# 4. Training form: its questions and the number of responses, not the answers
 grctool tool google-workspace \
   --document-id 1E2F3G4H5I6J7K8L9M0N \
   --document-type forms \
@@ -713,7 +711,6 @@ grctool tool google-workspace \
 
 - **Technical Specification:** `docs/04-Development/google-workspace-tools-specification.md`
 - **CLI Reference:** `docs/reference/cli-commands.md` (Google Workspace section)
-- **Evidence Mapping:** Configure `google_evidence_mappings.yaml` for automatic evidence collection
 - **API Documentation:** https://developers.google.com/workspace
 
 ### Support

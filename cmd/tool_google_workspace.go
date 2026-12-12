@@ -23,15 +23,22 @@ import (
 // googleWorkspaceCmd handles the google-workspace tool
 var googleWorkspaceCmd = &cobra.Command{
 	Use:   "google-workspace",
-	Short: "Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms",
-	Long: `Extract evidence from Google Workspace documents for SOC2 audit evidence including:
-- Google Drive folder contents and permissions
-- Google Docs text content and revision history
-- Google Sheets data and metadata
-- Google Forms responses and configuration
-- Document metadata (created, modified, editors)
-- Sharing and permission settings
-- Revision history and change tracking`,
+	Short: "Read a Google Drive file or folder listing, or the text of a Google Doc, Sheet or Form (preview)",
+	Long: `Preview: this has only run against a fake server, never against real Google.
+
+Read one Google document with a service account. By document type:
+- drive, a folder: name, type, ID, owner, size and modification time of its
+  files, up to --max-results. Subfolders are listed but not opened.
+- drive, a file: name, type, owner, size, creation and modification time. For a
+  Google Doc, Sheet or Form also its content, as below.
+- docs: the title, the revision ID and the text of the paragraphs, not of tables
+- sheets: the values of one range; without --sheet-range columns A to Z of the
+  first sheet
+- forms: the questions and their kind, how many responses there are, and the ID
+  and times of up to five. The answers are not read.
+
+Permissions, sharing settings, editors and the revision history are not read.
+The report lists what it left out.`,
 	RunE: runGoogleWorkspace,
 }
 
@@ -42,11 +49,11 @@ func init() {
 	// Google Workspace direct access flags
 	googleWorkspaceCmd.Flags().String("document-id", "", "Google document ID (from URL or share link)")
 	googleWorkspaceCmd.Flags().String("document-type", "drive", "Type of Google document: drive, docs, sheets, forms")
-	googleWorkspaceCmd.Flags().Bool("include-metadata", true, "Include document metadata (created, modified, editors)")
-	googleWorkspaceCmd.Flags().Bool("include-revisions", false, "Include revision history")
+	googleWorkspaceCmd.Flags().Bool("include-metadata", true, "Include what Google returned about the document, such as owner and times (drive) or the revision ID (docs)")
+	googleWorkspaceCmd.Flags().Bool("include-revisions", false, "No effect: revision history is not read, and the report says so")
 	googleWorkspaceCmd.Flags().String("sheet-range", "", "For sheets: range to extract (e.g., 'A1:D10', 'Sheet1!A:Z')")
-	googleWorkspaceCmd.Flags().String("search-query", "", "Search query for Drive folder content")
-	googleWorkspaceCmd.Flags().Int("max-results", 20, "Maximum number of results to return")
+	googleWorkspaceCmd.Flags().String("search-query", "", "For a Drive folder: only files whose text contains this")
+	googleWorkspaceCmd.Flags().Int("max-results", 20, "For a Drive folder: how many files to list (1 to 1000)")
 	googleWorkspaceCmd.Flags().String("credentials-path", "", "Path to Google service account credentials JSON file")
 	_ = googleWorkspaceCmd.MarkFlagRequired("document-id") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }

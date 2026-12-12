@@ -82,7 +82,7 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 
 - [x] Terraform tool paths, include/exclude patterns are configurable
 - [x] GitHub token, repository, rate limits are configurable
-- [x] The Google credentials file is configurable for the Google Docs tool. `google-workspace` takes `--credentials-path`, then the standard places, then `GOOGLE_APPLICATION_CREDENTIALS`. `shared_drive_id` is read from the configuration but no tool uses it
+- [x] The Google Workspace tool (preview) takes its credentials from `--credentials-path`, a standard file or `GOOGLE_APPLICATION_CREDENTIALS`. The `credentials_file` and `shared_drive_id` settings do not affect it
 - [ ] Tools can be individually enabled/disabled (there are switches for the Terraform, GitHub and Google families only)
 - [x] Sensitive values support `${ENV_VAR}` substitution. An optional token whose variable is not set is taken as not configured, without a message
 

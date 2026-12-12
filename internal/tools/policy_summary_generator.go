@@ -185,51 +185,50 @@ func (psgt *PolicySummaryGeneratorTool) Execute(ctx context.Context, params map[
 	if saveToFile {
 		filePath, err = psgt.saveSummaryToFile(summaryText, task, policy)
 		if err != nil {
-			psgt.logger.Warn("Failed to save summary to file",
-				logger.Field{Key: "error", Value: err})
+			return "", nil, err
 		}
 	}
 
 	// Generate structured summary data for JSON output
-	structuredSummary := psgt.extractStructuredSummary(summaryText, task, policy)
+	structuredSummary := psgt.structuredSummary(task, policy)
 
 	// Generate JSON response
 	responseJSON := fmt.Sprintf(`{
 	"success": true,
-	"summary_text": %q,
+	"summary_text": %s,
 	"structured_summary": {
-		"policy_id": %q,
-		"policy_name": %q,
-		"task_id": %q,
-		"task_name": %q,
-		"summary": %q,
+		"policy_id": %s,
+		"policy_name": %s,
+		"task_id": %s,
+		"task_name": %s,
+		"summary": %s,
 		"key_requirements": %s,
 		"relevant_sections": %s
 	},
 	"summary_metadata": {
-		"task_id": %q,
-		"task_reference_id": %q,
-		"policy_id": %q,
-		"output_format": %q,
-		"generated_at": %q,
+		"task_id": %s,
+		"task_reference_id": %s,
+		"policy_id": %s,
+		"output_format": %s,
+		"generated_at": %s,
 		"generation_mode": "template-based"
 	},
-	"file_path": %q
+	"file_path": %s
 }`,
-		summaryText,
-		policy.ID,
-		policy.Name,
-		task.ID,
-		task.Name,
-		structuredSummary.Summary,
-		psgt.toJSONArray(structuredSummary.KeyRequirements),
-		psgt.toJSONArray(structuredSummary.RelevantSections),
-		task.ID,
-		task.ReferenceID,
-		policy.ID,
-		outputFormat,
-		time.Now().Format(time.RFC3339),
-		filePath)
+		asJSON(summaryText),
+		asJSON(policy.ID),
+		asJSON(policy.Name),
+		asJSON(task.ID),
+		asJSON(task.Name),
+		asJSON(structuredSummary.Summary),
+		asJSON(structuredSummary.KeyRequirements),
+		asJSON(structuredSummary.RelevantSections),
+		asJSON(task.ID),
+		asJSON(task.ReferenceID),
+		asJSON(policy.ID),
+		asJSON(outputFormat),
+		asJSON(time.Now().Format(time.RFC3339)),
+		asJSON(filePath))
 
 	// Create evidence source
 	source := &models.EvidenceSource{
@@ -326,58 +325,28 @@ func (psgt *PolicySummaryGeneratorTool) generateBasicSummary(context *models.Pol
 		summary.WriteString("\n\n")
 	}
 
-	summary.WriteString("## Key Requirements\n")
-	summary.WriteString("• Review policy compliance documentation\n")
-	summary.WriteString("• Verify implementation of policy controls\n")
-	summary.WriteString("• Collect evidence of policy enforcement\n\n")
-
-	summary.WriteString("## Relevant Sections\n")
-	summary.WriteString("• Implementation procedures\n")
-	summary.WriteString("• Monitoring and review processes\n")
-	summary.WriteString("• Compliance verification methods\n\n")
-
 	summary.WriteString("---\n")
-	summary.WriteString("*This summary was generated using template-based analysis to focus on evidence collection requirements.*\n")
+	summary.WriteString("*Written from the stored records. No model was used.*\n")
 
 	return summary.String()
 }
 
-// extractStructuredSummary extracts structured data from the generated summary text
-func (psgt *PolicySummaryGeneratorTool) extractStructuredSummary(summaryText string, task *domain.EvidenceTask, policy *domain.Policy) models.AIPolicySummary {
-	// This is a simplified extraction - in a real implementation, you might use
-	// more sophisticated parsing or generate structured data directly from the template
-
-	// Extract summary (first paragraph or sentence)
-	lines := strings.Split(summaryText, "\n")
-	var summary string
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "**") {
-			summary = line
-			break
-		}
+// structuredSummary takes its fields from the stored records. What the records
+// do not say stays empty.
+func (psgt *PolicySummaryGeneratorTool) structuredSummary(task *domain.EvidenceTask, policy *domain.Policy) models.AIPolicySummary {
+	text := policy.Description
+	if policy.Content != "" {
+		text = policy.Content
 	}
-
-	// Default key requirements
-	keyRequirements := []string{
-		"Review policy compliance documentation",
-		"Verify implementation of policy controls",
-		"Collect evidence of policy enforcement",
+	interpolated, err := interpolation.NewStandardInterpolator(interpolation.InterpolatorConfig{
+		Variables: psgt.config.Interpolation.GetFlatVariables(), Enabled: psgt.config.Interpolation.Enabled, OnMissingVariable: interpolation.MissingVariableIgnore,
+	}).Interpolate(text)
+	if err == nil {
+		text = interpolated
 	}
-
-	// Default relevant sections
-	relevantSections := []string{
-		"Implementation procedures",
-		"Monitoring and review processes",
-		"Compliance verification methods",
-	}
-
 	return models.AIPolicySummary{
-		PolicyID:         policy.ID,
-		PolicyName:       policy.Name,
-		Summary:          summary,
-		KeyRequirements:  keyRequirements,
-		RelevantSections: relevantSections,
+		PolicyID: policy.ID, PolicyName: policy.Name, Summary: firstParagraph(text),
+		KeyRequirements: listItems(text), RelevantSections: headings(text),
 	}
 }
 
@@ -439,23 +408,6 @@ func (psgt *PolicySummaryGeneratorTool) calculateRelevance(task *domain.Evidence
 	}
 
 	return base
-}
-
-func (psgt *PolicySummaryGeneratorTool) toJSONArray(items []string) string {
-	if len(items) == 0 {
-		return "[]"
-	}
-
-	var result strings.Builder
-	result.WriteString("[")
-	for i, item := range items {
-		if i > 0 {
-			result.WriteString(", ")
-		}
-		result.WriteString(fmt.Sprintf("%q", item))
-	}
-	result.WriteString("]")
-	return result.String()
 }
 
 func (psgt *PolicySummaryGeneratorTool) Category() string {

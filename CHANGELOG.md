@@ -47,6 +47,35 @@ if you have a workspace from v0.0.5.
   marker lines. A guide written by v0.0.5 is copied aside and replaced. A guide
   file you edited is left alone unless you pass `--force`, which backs it up.
 
+**Evidence to collect again**
+
+- Evidence from `github-permissions`, `github-deployment-access`,
+  `github-security-features`, `github-workflow-analyzer` and
+  `github-review-analyzer` holds no data. Before this version these tools wrote
+  a fixed line such as "Detailed permissions report" and nothing from GitHub.
+  `evidence review` names such files, and `evidence evaluate` fails the window.
+  Delete the files and run the tool or `evidence update` again.
+- `terraform-scanner` ignored `--resource-types`, `--pattern`, `--control-hint`
+  and `--max-results`, so a report made with them lists every resource. Run it
+  again. Scan paths with `**`, which the default has, matched no file; they work
+  now. A scan that can read no file fails instead of reporting no resources.
+  Its reports also held passwords and keys that are written in the Terraform
+  code. These are now left out: check stored reports before you share them.
+- `terraform-hcl-parser` reported "No security findings" whatever the code said.
+  It now runs a fixed list of checks and names them.
+- `atmos-stack-analyzer` showed a compliance score that meant nothing, ignored
+  `--environments`, `--stack-names` and `--compliance-frameworks`, and said
+  there was no drift when it had found no stack. The score is gone. Its reports
+  could hold passwords from stack variables: check stored ones before you share
+  them.
+- `tool-management evidence-generator` and `tugboat-sync` could report success
+  for tools that had failed and for a sync that had not run. They now fail.
+  `evidence-validator --task-ref` gave a fixed score; it now reads the files.
+- `google-workspace` gave the time of the run as the creation and modification
+  time of a Doc, Sheet or Form. It now gives the times Drive reports, or none.
+- The GitHub tools now need a GitHub token, and fail when GitHub cannot be
+  read. What the token may not read is listed in the report as not readable.
+
 **Evidence folders**
 
 - New evidence goes to `evidence/<ref>/<window>/`, for example

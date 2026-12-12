@@ -287,9 +287,9 @@ type Storage interface {
 Evidence collection tools implement a common interface.
 
 **Tool Categories:**
-- **Terraform Tools** (7 tools) - Infrastructure security analysis
-- **GitHub Tools** (6 tools) - Repository access and security
-- **Google Workspace Tools** - User and access management
+- **Terraform Tools** (8 tools) - Infrastructure security analysis
+- **GitHub Tools** (7 tools) - Repository access and security
+- **Google Workspace Tool** (preview) - Drive listings and the text of Docs, Sheets and Forms
 - **Utility Tools** - Evidence assembly, validation
 
 **Tool Interface:**
@@ -308,7 +308,7 @@ Adapters implement integrations with external systems.
 **Key Adapters:**
 - **Tugboat Client** - Tugboat Logic REST API
 - **GitHub Client** - GitHub REST and GraphQL APIs
-- **Google Workspace Client** - Google Admin SDK
+- **Google Workspace Client** - Drive, Docs, Sheets and Forms APIs, read only
 - **Prompt files** - assembled for a human or external agent; GRCTool does not call a model API
 
 ## Design Patterns

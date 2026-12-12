@@ -443,19 +443,12 @@ func createToolRequestForEvidence(task *domain.EvidenceTask, toolName string, cf
 
 	// Tool-specific request customization
 	switch toolName {
-	case "terraform-security-indexer":
-		baseRequest["query_type"] = "control_mapping"
-	case "terraform-security-analyzer":
-		baseRequest["security_domain"] = "all"
-	case "github-permissions":
-		if cfg.Evidence.Tools.GitHub.Repository != "" {
-			baseRequest["repository"] = cfg.Evidence.Tools.GitHub.Repository
-		}
-	case "github-security-features":
-		if cfg.Evidence.Tools.GitHub.Repository != "" {
-			baseRequest["repository"] = cfg.Evidence.Tools.GitHub.Repository
-		}
-	case "github-workflow-analyzer":
+	case "docs-reader", "github-searcher", "github-enhanced":
+		baseRequest["query"] = task.Name
+	case "terraform-hcl-parser":
+		baseRequest["scan_paths"] = cfg.Evidence.Tools.Terraform.ScanPaths
+	}
+	if strings.HasPrefix(toolName, "github-") {
 		if cfg.Evidence.Tools.GitHub.Repository != "" {
 			baseRequest["repository"] = cfg.Evidence.Tools.GitHub.Repository
 		}
@@ -512,7 +505,7 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 		cmd.Println("  1. Ask Claude: 'Help me generate evidence for " + task.ReferenceID + "'")
 		cmd.Println("  2. Claude will read the assembly prompt and guide you through:")
 		cmd.Println("     - Running applicable tools")
-		cmd.Println("     - Using evidence-generator for synthesis")
+		cmd.Println("     - Joining their reports with grctool tool-management evidence-generator")
 		cmd.Println("     - Creating comprehensive report")
 	}
 
@@ -633,7 +626,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		cmd.Println("  1. Ask Claude Code to help with evidence generation")
 		cmd.Println("  2. Claude will read assembly prompts and guide you through:")
 		cmd.Println("     - Running applicable tools")
-		cmd.Println("     - Using evidence-generator for synthesis")
+		cmd.Println("     - Joining their reports with grctool tool-management evidence-generator")
 		cmd.Println("     - Creating comprehensive reports")
 		cmd.Println("\n  Example: 'Help me generate all pending evidence'")
 	}
@@ -1148,58 +1141,6 @@ func getCurrentQuarter() string {
 	return fmt.Sprintf("%d-Q%d", now.Year(), quarter)
 }
 
-func identifyApplicableTools(task *domain.EvidenceTask) []string {
-	var tools []string
-
-	// Combine task name and description for keyword matching
-	searchText := strings.ToLower(task.Name + " " + task.Description)
-
-	// Tool patterns - map keywords to tool names
-	toolPatterns := map[string][]string{
-		"github-permissions":          {"github", "repository", "access control", "permissions", "team"},
-		"github-repo-analyzer":        {"github", "repository", "branch protection", "security"},
-		"github-workflow-analyzer":    {"github", "ci/cd", "workflow", "pipeline", "actions"},
-		"terraform-security-indexer":  {"terraform", "infrastructure", "iac", "security"},
-		"terraform-security-analyzer": {"terraform", "cloud", "aws", "gcp", "azure"},
-		"google-workspace":            {"google", "drive", "docs", "sheets", "forms", "workspace"},
-		"atmos-stack-analyzer":        {"atmos", "stack", "environment"},
-	}
-
-	// Check each tool pattern
-	for tool, keywords := range toolPatterns {
-		for _, keyword := range keywords {
-			if strings.Contains(searchText, keyword) {
-				tools = append(tools, tool)
-				break
-			}
-		}
-	}
-
-	return tools
-}
-
-func saveEvidenceContext(task *domain.EvidenceTask, window string, contextMarkdown string, dataDir string) (string, error) {
-	// Create evidence directory structure
-	windowDir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window)
-	if err != nil {
-		return "", err
-	}
-	contextDir := filepath.Join(windowDir, ".context")
-
-	// Create .context directory
-	if err := os.MkdirAll(contextDir, 0700); err != nil {
-		return "", fmt.Errorf("failed to create context directory: %w", err)
-	}
-
-	// Write context file
-	contextPath := filepath.Join(contextDir, "generation-context.md")
-	if err := os.WriteFile(contextPath, []byte(contextMarkdown), 0600); err != nil {
-		return "", fmt.Errorf("failed to write context file: %w", err)
-	}
-
-	return contextPath, nil
-}
-
 // isTugboatManagedTask checks if a task is managed by Tugboat (AEC enabled + Hybrid collection)
 func isTugboatManagedTask(task *domain.EvidenceTask) bool {
 	// Check if AEC (Automated Evidence Collection) is enabled
@@ -1404,7 +1345,7 @@ func identifyApplicableToolsForAssembly(task *domain.EvidenceTask, tools []strin
 
 	// Infrastructure tools
 	if strings.Contains(taskText, "terraform") || strings.Contains(taskText, "infrastructure") {
-		applicableTools = append(applicableTools, "terraform-security-indexer", "terraform-security-analyzer")
+		applicableTools = append(applicableTools, "terraform-scanner", "terraform-hcl-parser")
 	}
 
 	// GitHub tools

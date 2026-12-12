@@ -41,18 +41,18 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 - FR-002: Wait for user to complete authentication (with configurable timeout, default 5 minutes)
 - FR-003: Extract authentication cookies from Safari via JavaScript execution
 - FR-004: Extract bearer token from authentication cookies
-- FR-005: Validate extracted credentials via API test call before persisting
-- FR-006: Detect organization ID from authenticated API response
+- FR-005: Try the extracted credentials with an API call. Without a bearer token the login fails and nothing is saved. If the call fails for another reason, login warns "Credentials saved anyway" and saves them
+- FR-006: Detect the organization ID from the API response, and show it if it was found
 - FR-007: Store credentials (cookie header, bearer token, expiration, org ID) in `.grctool.yaml`
 - FR-008: Display authentication status via `grctool auth status`
 - FR-009: Clear stored credentials via `grctool auth logout`
-- FR-010: Support manual cookie extraction as fallback when automation fails
+- FR-010: Without Safari automation the login fails with an error. There is no guided manual flow; a cookie can be set by hand as `tugboat.cookie_header` in the configuration
 
 ### Non-Functional Requirements
 
 - **Performance**: Authentication flow completes within the user's login time + 5 seconds of extraction
 - **Security**: Credentials stored in `.grctool.yaml` with restricted file permissions; never logged or displayed in plaintext, also with request logging on at trace level (SEC-015); redacted in `config show` output
-- **Reliability**: Credential validation before storage prevents saving expired or invalid tokens
+- **Reliability**: Credentials without a bearer token are not saved; a failed test call is reported at login
 - **Usability**: Single command (`grctool auth login`) handles the entire flow; status messages guide the user through browser interaction
 
 ---
@@ -70,8 +70,8 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 - [x] `grctool auth login` opens Safari to the Tugboat Logic login page
 - [x] User completes authentication using any browser-supported method
 - [x] GRCTool automatically captures cookies and extracts bearer token
-- [x] Credentials are validated via an API call before being stored
-- [x] Success message displays authenticated username and organization
+- [x] Credentials are tried with an API call. Login reports the result. It saves them after a failed call too, with a warning, unless there is no bearer token
+- [x] The success message shows where the credentials were saved, the session expiry, and the organization ID if it is known. It does not show a username
 
 ### US-062: Check Authentication Status [FEAT-006]
 
@@ -81,9 +81,9 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 
 **Acceptance Criteria:**
 
-- [x] `grctool auth status` shows current authentication state (authenticated/expired/not authenticated)
-- [x] Displays organization ID and username when authenticated
-- [x] Shows credential expiration time when available
+- [x] `grctool auth status` shows the state of each provider (authenticated, not validated, expired or not authenticated)
+- [x] Shows whether a token is present and where it comes from. It shows no organization ID and no username
+- [x] Shows an expiry time only when the provider reports one. The `auth_expires` value that login stores is not shown
 - [x] Provides actionable guidance when not authenticated
 
 ### US-063: Logout and Clear Credentials [FEAT-006]
@@ -96,7 +96,7 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 
 - [x] `grctool auth logout` removes cookie header, bearer token, and expiration from config
 - [x] Confirms successful logout
-- [x] Subsequent commands requiring auth fail with a clear re-authentication message
+- [x] Subsequent commands that need Tugboat fail. `sync` reports "authentication failed"; the advice to run `auth login` is given by `auth status` only
 
 ### US-064: GitHub Authentication Fallback [FEAT-006]
 
@@ -108,18 +108,18 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 
 - [x] GitHub tools check for API token in config first
 - [x] Fall back to `gh` CLI authentication if no token configured
-- [x] Fall back to `GITHUB_TOKEN` environment variable as last resort
+- [x] Fall back to the `GITHUB_TOKEN` environment variable as last resort, also without `gh` on `PATH`
 - [x] Zero-configuration GitHub access when `gh` is already authenticated
 
 ---
 
 ## Edge Cases and Error Handling
 
-- Safari not available (non-macOS): Clear error message suggesting manual cookie extraction
+- Safari not available (non-macOS): login fails with "safari automation is only supported on macOS"
 - User closes browser before completing login: Timeout after configurable duration with retry instructions
-- Tugboat session expires during long operation: API calls fail with clear re-authentication message
-- Invalid or expired cookies captured: Validation step rejects credentials before storage
-- Organization ID cannot be detected: Prompt user to configure `tugboat.org_id` manually
+- Tugboat session expires during long operation: API calls fail with an authentication error
+- Cookies without a bearer token: login fails and saves nothing. Other credentials that the API refuses are saved with a warning
+- Organization ID cannot be detected: login leaves it out and does not ask for it. The user sets `tugboat.org_id` in the configuration
 
 ---
 
@@ -128,9 +128,9 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 | Metric | Target | Status |
 |--------|--------|--------|
 | Auth flow completion | Single command, < 2 minutes typical | Met |
-| Credential validation | 100% of stored credentials verified before persistence | Met |
+| Credential validation | Login tries the credentials and reports a failure | Met |
 | Platform support | macOS with Safari (primary) | Met |
-| Fallback coverage | Manual extraction documented | Met |
+| Fallback coverage | A cookie can be set in the configuration by hand; there is no guided flow | Met |
 
 ---
 

@@ -23,7 +23,6 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/zclconf/go-cty/cty"
 )
 
 // Test Evidence model JSON marshaling/unmarshaling
@@ -240,66 +239,6 @@ func TestIntOrString_ToInt(t *testing.T) {
 	}
 }
 
-// Test GitHubAccessControlMatrix model
-func TestGitHubAccessControlMatrix_JSONMarshaling(t *testing.T) {
-	now := time.Now().UTC().Truncate(time.Second)
-	matrix := GitHubAccessControlMatrix{
-		Repository: GitHubRepositoryInfo{
-			Name:          "test-repo",
-			FullName:      "org/test-repo",
-			Owner:         "org",
-			Private:       true,
-			DefaultBranch: "main",
-			CreatedAt:     now,
-			UpdatedAt:     now,
-		},
-		Collaborators: []GitHubCollaborator{
-			{
-				Login: "user1",
-				ID:    123,
-				Type:  "User",
-				Permissions: GitHubPermissions{
-					Permission: "admin",
-					Admin:      true,
-					Push:       true,
-					Pull:       true,
-				},
-			},
-		},
-		Teams: []GitHubTeam{
-			{
-				ID:   456,
-				Name: "Engineering",
-				Slug: "engineering",
-			},
-		},
-		SecuritySettings: GitHubSecuritySettings{
-			VulnerabilityAlertsEnabled: true,
-			SecretScanningEnabled:      true,
-		},
-		ExtractedAt: now,
-		AccessSummary: GitHubAccessSummary{
-			TotalCollaborators: 1,
-			TotalTeams:         1,
-			AdminUsers:         []string{"user1"},
-		},
-	}
-
-	data, err := json.Marshal(matrix)
-	require.NoError(t, err)
-
-	var decoded GitHubAccessControlMatrix
-	err = json.Unmarshal(data, &decoded)
-	require.NoError(t, err)
-
-	assert.Equal(t, matrix.Repository.Name, decoded.Repository.Name)
-	assert.Equal(t, matrix.Repository.FullName, decoded.Repository.FullName)
-	assert.Equal(t, len(matrix.Collaborators), len(decoded.Collaborators))
-	assert.Equal(t, matrix.Collaborators[0].Login, decoded.Collaborators[0].Login)
-	assert.Equal(t, len(matrix.Teams), len(decoded.Teams))
-	assert.True(t, decoded.SecuritySettings.VulnerabilityAlertsEnabled)
-}
-
 // Test GeneratedEvidence model
 func TestGeneratedEvidence_JSONMarshaling(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
@@ -353,7 +292,7 @@ func TestGeneratedEvidence_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, len(evidence.Conversation), len(decoded.Conversation))
 }
 
-// Test TerraformResource model with MultiAZ and HA config
+// Test TerraformResource model
 func TestTerraformResource_JSONMarshaling(t *testing.T) {
 	resource := TerraformResource{
 		Type: "aws_rds_instance",
@@ -368,17 +307,6 @@ func TestTerraformResource_JSONMarshaling(t *testing.T) {
 		},
 		FilePath:          "/path/to/database.tf",
 		SecurityRelevance: []string{"CC6.6", "CC7.2"},
-		MultiAZConfig: &MultiAZConfiguration{
-			IsMultiAZ:         true,
-			AvailabilityZones: []string{"us-east-1a", "us-east-1b"},
-		},
-		HAConfig: &HighAvailabilityConfig{
-			HasFailover:        true,
-			HasLoadBalancing:   false,
-			HasAutoScaling:     false,
-			HasBackup:          true,
-			ReplicationEnabled: true,
-		},
 	}
 
 	data, err := json.Marshal(resource)
@@ -391,11 +319,6 @@ func TestTerraformResource_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, resource.Type, decoded.Type)
 	assert.Equal(t, resource.Name, decoded.Name)
 	assert.Equal(t, resource.FilePath, decoded.FilePath)
-	assert.NotNil(t, decoded.MultiAZConfig)
-	assert.True(t, decoded.MultiAZConfig.IsMultiAZ)
-	assert.Equal(t, 2, len(decoded.MultiAZConfig.AvailabilityZones))
-	assert.NotNil(t, decoded.HAConfig)
-	assert.True(t, decoded.HAConfig.HasFailover)
 }
 
 // Test ConvertHCLRange function
@@ -458,43 +381,6 @@ func TestConvertHCLDiagnostics(t *testing.T) {
 	assert.Equal(t, "warning", result[1].Severity)
 	assert.Equal(t, "Test warning", result[1].Summary)
 	assert.Nil(t, result[1].Subject)
-}
-
-// Test GetCTYTypeString function
-func TestGetCTYTypeString(t *testing.T) {
-	tests := []struct {
-		name     string
-		input    cty.Type
-		expected string
-	}{
-		{
-			name:     "string type",
-			input:    cty.String,
-			expected: "string",
-		},
-		{
-			name:     "number type",
-			input:    cty.Number,
-			expected: "number",
-		},
-		{
-			name:     "bool type",
-			input:    cty.Bool,
-			expected: "bool",
-		},
-		{
-			name:     "nil type",
-			input:    cty.NilType,
-			expected: "unknown",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := GetCTYTypeString(tt.input)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
 }
 
 // Test EvidenceSource with metadata
@@ -612,7 +498,6 @@ func TestSecurityFinding_JSONMarshaling(t *testing.T) {
 		Description:    "The S3 bucket does not have server-side encryption enabled",
 		Recommendation: "Enable AES256 or KMS encryption",
 		ControlCodes:   []string{"CC6.6", "CC6.7"},
-		CVSSScore:      7.5,
 		Evidence: map[string]interface{}{
 			"bucket_name":       "data-bucket",
 			"encryption_status": "disabled",
@@ -630,66 +515,7 @@ func TestSecurityFinding_JSONMarshaling(t *testing.T) {
 	assert.Equal(t, finding.Severity, decoded.Severity)
 	assert.Equal(t, finding.Title, decoded.Title)
 	assert.Equal(t, finding.Resource.Kind, decoded.Resource.Kind)
-	assert.Equal(t, finding.CVSSScore, decoded.CVSSScore)
 	assert.Equal(t, len(finding.ControlCodes), len(decoded.ControlCodes))
-}
-
-// Test InfrastructureTopology with comprehensive data
-func TestInfrastructureTopology_JSONMarshaling(t *testing.T) {
-	topology := InfrastructureTopology{
-		Regions: []RegionTopology{
-			{
-				Region:            "us-east-1",
-				AvailabilityZones: []string{"us-east-1a", "us-east-1b"},
-				VPCs:              []string{"vpc-123"},
-				ResourceCounts: map[string]int{
-					"aws_instance": 5,
-					"aws_rds":      2,
-				},
-			},
-		},
-		Databases: []DatabaseInfo{
-			{
-				Name:              "main-db",
-				Engine:            "postgres",
-				MultiAZ:           true,
-				BackupRetention:   7,
-				EncryptionEnabled: true,
-				MonitoringEnabled: true,
-			},
-		},
-		EncryptionSummary: &EncryptionSummary{
-			AtRestEncryption: &EncryptionStatus{
-				Enabled:   true,
-				Coverage:  85.5,
-				Resources: []string{"aws_rds", "aws_s3_bucket"},
-			},
-			KeyManagement: &KeyManagementInfo{
-				CustomerManaged: true,
-				KeyRotation:     true,
-			},
-		},
-		HAAnalysis: &HAAnalysis{
-			MultiAZCoverage:      75.0,
-			LoadBalancedServices: 3,
-			AutoScalingGroups:    2,
-			DatabaseReplication:  1,
-		},
-	}
-
-	data, err := json.Marshal(topology)
-	require.NoError(t, err)
-
-	var decoded InfrastructureTopology
-	err = json.Unmarshal(data, &decoded)
-	require.NoError(t, err)
-
-	assert.Equal(t, len(topology.Regions), len(decoded.Regions))
-	assert.Equal(t, topology.Regions[0].Region, decoded.Regions[0].Region)
-	assert.NotNil(t, decoded.EncryptionSummary)
-	assert.True(t, decoded.EncryptionSummary.AtRestEncryption.Enabled)
-	assert.NotNil(t, decoded.HAAnalysis)
-	assert.Equal(t, topology.HAAnalysis.MultiAZCoverage, decoded.HAAnalysis.MultiAZCoverage)
 }
 
 // Test EvidenceDataPackage model (prompt-as-data pattern)

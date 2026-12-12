@@ -104,10 +104,10 @@ Use these tools to collect evidence. Run them and include their output in your e
 
 {{- if .AvailableTools}}
 {{- range .AvailableTools}}
-- **`grctool tool {{.Name}}`** - {{.Description}}
+- **`{{.Command}}`** - {{.Description}}
 {{- end}}
 
-**Tool Usage Format**: `grctool tool [tool-name] --task-ref {{.Task.ReferenceID}} --output json`
+Each command has its own flags. Run it with `--help` first to see them. Reports are JSON by default.
 {{- else}}
 No specific tools configured for this task. Use manual evidence collection.
 {{- end}}

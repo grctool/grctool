@@ -562,7 +562,6 @@ func (wts *WorkflowTestSuite) RegisterTools(t *testing.T) {
 	// Terraform tools
 	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformTool(wts.Config, wts.Logger)))
 	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformHCLParserAdapter(wts.Config, wts.Logger)))
-	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformSecurityAnalyzerAdapter(wts.Config, wts.Logger)))
 }
 
 // TestFullWorkflow tests the complete evidence collection workflow including prompt-as-data patterns
@@ -615,30 +614,18 @@ func TestFullWorkflow(t *testing.T) {
 		assert.NotNil(t, storageReadSource)
 		assert.Contains(t, storageReadResult, "evidence")
 
-		// Test 4: Terraform Security Analysis
-		securityResult, securitySource, err := suite.ToolRegistry.Execute(ctx, "terraform-security-analyzer", map[string]interface{}{
-			"security_domain": "encryption",
-			"soc2_controls":   []interface{}{"CC6.1", "CC6.8"},
-			"output_format":   "detailed_json",
-		})
-		require.NoError(t, err)
-		assert.NotEmpty(t, securityResult)
-		assert.NotNil(t, securitySource)
-
-		// Test 5: Terraform HCL Parser
+		// Test 4: Terraform HCL Parser
 		hclResult, hclSource, err := suite.ToolRegistry.Execute(ctx, "terraform-hcl-parser", map[string]interface{}{
-			"analysis_type":  "modules",
-			"resource_types": []interface{}{"aws_instance", "aws_s3_bucket"},
-			"output_format":  "markdown",
+			"output_format": "summary",
 		})
 		require.NoError(t, err)
-		assert.NotEmpty(t, hclResult)
+		assert.Contains(t, hclResult, "## Checks")
 		assert.NotNil(t, hclSource)
 
 		// Verify all sources have proper metadata
 		sources := []*models.EvidenceSource{
 			terraformSource, docsSource, storageWriteSource, storageReadSource,
-			securitySource, hclSource,
+			hclSource,
 		}
 		for _, source := range sources {
 			assert.NotEmpty(t, source.Type)

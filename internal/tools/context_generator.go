@@ -30,7 +30,6 @@ import (
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
-	"github.com/grctool/grctool/internal/tools/types"
 )
 
 // ContextGenerator generates AI-friendly context about the codebase
@@ -659,13 +658,6 @@ func (t *ContextGeneratorTool) GetClaudeToolDefinition() models.ClaudeTool {
 			"required": []string{},
 		},
 	}
-}
-
-// ExecuteTyped implements the TypedTool interface
-func (t *ContextGeneratorTool) ExecuteTyped(ctx context.Context, req types.Request) (types.Response, error) {
-	// For now, delegate to the legacy Execute method
-	adapter := types.NewToolAdapter(t)
-	return adapter.ExecuteTyped(ctx, req)
 }
 
 // Helper function for maxInt (Go 1.21+)

@@ -18,7 +18,9 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
@@ -48,24 +50,30 @@ var toolMgmtCmd = &cobra.Command{
 var evidenceGeneratorCmd = &cobra.Command{
 	Use:   "evidence-generator",
 	Short: "Generate evidence from multiple data sources",
-	Long: `Generate compliance evidence using AI coordination with sub-tools (terraform, github, docs).
-Outputs evidence in multiple formats with source tracking and metadata.`,
+	Long: `Run evidence tools for a task and join their reports in one document. No model
+is used. terraform runs terraform-scanner, github runs github-permissions, and
+docs runs docs-reader with the task's name as the query; other tool names are
+used as they are. A tool that fails is listed under not_collected, and the
+command then ends with an error.`,
 	RunE: runEvidenceGenerator,
 }
 
 var evidenceValidatorCmd = &cobra.Command{
 	Use:   "evidence-validator",
 	Short: "Validate evidence completeness and quality",
-	Long: `Perform validation checks on evidence files, calculate completeness scores,
-and provide recommendations for improvement.`,
+	Long: `Check the text of an evidence file, or of every file in a task's newest window:
+format, length, placeholders, sensitive data and sources. The completeness and
+quality scores start at 100 and lose 20 points for each error and 10 for each
+warning. The checks do not judge whether the evidence proves a control.`,
 	RunE: runEvidenceValidator,
 }
 
 var tugboatSyncCmd = &cobra.Command{
 	Use:   "tugboat-sync",
 	Short: "Wrapper for tugboat sync with JSON output",
-	Long: `Wrap existing sync functionality with structured JSON output and
-selective resource syncing capabilities.`,
+	Long: `Run the same sync of policies, controls and evidence tasks as grctool sync,
+and print the counts as JSON. The command fails when the sync is not complete.
+It does not download submitted files; grctool sync does.`,
 	RunE: runTugboatSync,
 }
 
@@ -104,7 +112,7 @@ func init() {
 	// Evidence generator flags
 	evidenceGeneratorCmd.Flags().String("prompt-file", "", "path to prompt file")
 	evidenceGeneratorCmd.Flags().String("task-ref", "", "evidence task reference (e.g., ET1, ET42)")
-	evidenceGeneratorCmd.Flags().StringSlice("tools", []string{"terraform", "github", "docs"}, "sub-tools to coordinate")
+	evidenceGeneratorCmd.Flags().StringSlice("tools", []string{"terraform", "github", "docs"}, "tools to run")
 	evidenceGeneratorCmd.Flags().String("format", "markdown", "output format (markdown, csv, json)")
 	evidenceGeneratorCmd.Flags().String("output-dir", "", "directory to save generated evidence")
 
@@ -114,7 +122,7 @@ func init() {
 	evidenceValidatorCmd.Flags().String("validation-level", "standard", "validation level (basic, standard, comprehensive)")
 
 	// Tugboat sync flags
-	tugboatSyncCmd.Flags().StringSlice("resources", []string{"policies", "controls", "evidence_tasks"}, "resources to sync")
+	tugboatSyncCmd.Flags().StringSlice("resources", []string{"policies", "controls", "evidence_tasks"}, "what to sync: policies, controls, evidence_tasks, relationships (part of the last two) or all")
 	tugboatSyncCmd.Flags().Bool("json-output", true, "return JSON output")
 	tugboatSyncCmd.Flags().Bool("stats-only", false, "return only sync statistics")
 
@@ -205,14 +213,22 @@ func runEvidenceGenerator(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("evidence generation failed: %w", err)
 	}
 
+	var outcome struct {
+		Success bool `json:"success"`
+	}
+	if err = json.Unmarshal([]byte(result), &outcome); err != nil {
+		return fmt.Errorf("the tool's answer is not JSON: %w", err)
+	}
+	succeeded := outcome.Success
+
 	// Create response envelope
 	response := map[string]interface{}{
-		"success":    true,
+		"success":    succeeded,
 		"result":     result,
 		"source":     source,
 		"format":     format,
 		"tools_used": toolsList,
-		"timestamp":  cmd.Context().Value("start_time"),
+		"timestamp":  time.Now().Format(time.RFC3339),
 	}
 
 	// Output JSON response
@@ -222,6 +238,10 @@ func runEvidenceGenerator(cmd *cobra.Command, args []string) error {
 	}
 
 	cmd.Println(string(responseJSON))
+	if !succeeded {
+		cmd.SilenceUsage = true
+		return errors.New("some of the evidence was not collected; see not_collected")
+	}
 
 	log.Info("Evidence generation completed",
 		logger.Field{Key: "task_ref", Value: taskRef},
@@ -250,8 +270,9 @@ func runEvidenceValidator(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
+		// One of the two; the tool says so if both are missing.
 		"task_ref":      TaskRefRule,
-		"evidence_file": StringRule,
+		"evidence_file": OptionalStringRule,
 		"validation_level": {
 			Required:      false,
 			Type:          "string",
@@ -305,7 +326,7 @@ func runTugboatSync(cmd *cobra.Command, args []string) error {
 		"sync_result": result,
 		"source":      source,
 		"resources":   resources,
-		"timestamp":   cmd.Context().Value("start_time"),
+		"timestamp":   time.Now().Format(time.RFC3339),
 	}
 
 	// Output JSON response if requested, otherwise pass through result
@@ -367,7 +388,7 @@ func runStorageRead(cmd *cobra.Command, args []string) error {
 		"content":   result,
 		"source":    source,
 		"path":      path,
-		"timestamp": cmd.Context().Value("start_time"),
+		"timestamp": time.Now().Format(time.RFC3339),
 	}
 
 	// Output JSON response
@@ -428,7 +449,7 @@ func runStorageWrite(cmd *cobra.Command, args []string) error {
 		"result":    result,
 		"source":    source,
 		"path":      path,
-		"timestamp": cmd.Context().Value("start_time"),
+		"timestamp": time.Now().Format(time.RFC3339),
 	}
 
 	// Output JSON response
@@ -483,14 +504,22 @@ func runGrctoolRun(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("grctool command execution failed: %w", err)
 	}
 
+	var outcome struct {
+		Success bool `json:"success"`
+	}
+	if err = json.Unmarshal([]byte(result), &outcome); err != nil {
+		return fmt.Errorf("the tool's answer is not JSON: %w", err)
+	}
+	succeeded := outcome.Success
+
 	// Create response envelope
 	response := map[string]interface{}{
-		"success":   true,
+		"success":   succeeded,
 		"result":    result,
 		"source":    source,
 		"command":   command,
 		"args":      cmdArgs,
-		"timestamp": cmd.Context().Value("start_time"),
+		"timestamp": time.Now().Format(time.RFC3339),
 	}
 
 	// Output JSON response
@@ -500,6 +529,10 @@ func runGrctoolRun(cmd *cobra.Command, args []string) error {
 	}
 
 	cmd.Println(string(responseJSON))
+	if !succeeded {
+		cmd.SilenceUsage = true
+		return errors.New("the command failed; see exit_code and stderr")
+	}
 
 	log.Info("Grctool command execution completed",
 		logger.Field{Key: "command", Value: command},

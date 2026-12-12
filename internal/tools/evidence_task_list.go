@@ -171,11 +171,13 @@ func (e *EvidenceTaskListTool) Execute(ctx context.Context, params map[string]in
 	filteredTasks := e.applyFilters(allTasks, filter, params)
 
 	// Apply limit if specified
-	if limit, ok := params["limit"].(float64); ok && limit > 0 {
-		limitInt := int(limit)
-		if len(filteredTasks) > limitInt {
-			filteredTasks = filteredTasks[:limitInt]
-		}
+	matching := len(filteredTasks)
+	limit, _ := params["limit"].(int)
+	if number, ok := params["limit"].(float64); ok {
+		limit = int(number)
+	}
+	if limit > 0 && matching > limit {
+		filteredTasks = filteredTasks[:limit]
 	}
 
 	// Enrich tasks with Tugboat web URLs
@@ -184,6 +186,7 @@ func (e *EvidenceTaskListTool) Execute(ctx context.Context, params map[string]in
 	// Prepare response data
 	response := map[string]interface{}{
 		"total_tasks":    len(allTasks),
+		"matching_tasks": matching,
 		"filtered_tasks": len(filteredTasks),
 		"filter_applied": filter,
 		"tasks":          filteredTasks,
@@ -418,16 +421,19 @@ func (e *EvidenceTaskListTool) getTaskStatus(task domain.EvidenceTask) string {
 	return "pending"
 }
 
+// isTaskOverdue reports whether the next collection is past due. A task without
+// a due date is overdue only if its status says so.
 func (e *EvidenceTaskListTool) isTaskOverdue(task domain.EvidenceTask) bool {
-	// This is a simplified check - in reality, you'd parse the due date properly
-	// For now, we'll use a basic heuristic
-	return strings.Contains(task.Status, "overdue") || strings.Contains(task.Status, "⚠️")
+	if strings.Contains(strings.ToLower(task.Status), "overdue") {
+		return true
+	}
+	return task.NextDue != nil && !task.NextDue.IsZero() && task.NextDue.Before(time.Now())
 }
 
+// isTaskDueSoon reports whether the next collection is due within 7 days.
 func (e *EvidenceTaskListTool) isTaskDueSoon(task domain.EvidenceTask) bool {
-	// This is a simplified check - in reality, you'd parse the due date and check if it's within 7 days
-	// For now, we'll return false since we don't have proper date parsing
-	return false
+	now := time.Now()
+	return task.NextDue != nil && !task.NextDue.Before(now) && !task.NextDue.After(now.AddDate(0, 0, 7))
 }
 
 // enrichTasksWithURLs adds Tugboat web UI URLs to each task

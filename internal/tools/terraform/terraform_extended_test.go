@@ -230,60 +230,6 @@ func TestAnalyzer_EscapeCSV(t *testing.T) {
 	}
 }
 
-// ---- calculateRelevance tests ----
-
-func TestAnalyzer_CalculateRelevance(t *testing.T) {
-	t.Parallel()
-	a := newTestAnalyzer(t)
-
-	t.Run("empty results", func(t *testing.T) {
-		t.Parallel()
-		result := a.calculateRelevance(nil)
-		assert.Equal(t, 0.0, result)
-	})
-
-	t.Run("single result no high value", func(t *testing.T) {
-		t.Parallel()
-		results := []models.TerraformScanResult{
-			{ResourceType: "aws_instance"},
-		}
-		result := a.calculateRelevance(results)
-		assert.Equal(t, 0.5, result)
-	})
-
-	t.Run("many results with high value types", func(t *testing.T) {
-		t.Parallel()
-		var results []models.TerraformScanResult
-		for i := 0; i < 12; i++ {
-			results = append(results, models.TerraformScanResult{ResourceType: "aws_iam_role"})
-		}
-		result := a.calculateRelevance(results)
-		assert.Equal(t, 1.0, result) // capped at 1.0
-	})
-
-	t.Run("5 results with 2 high value", func(t *testing.T) {
-		t.Parallel()
-		results := []models.TerraformScanResult{
-			{ResourceType: "aws_iam_role"},
-			{ResourceType: "aws_s3_bucket"},
-			{ResourceType: "aws_instance"},
-			{ResourceType: "aws_instance"},
-			{ResourceType: "aws_instance"},
-		}
-		result := a.calculateRelevance(results)
-		assert.True(t, result >= 0.7) // 0.5 + 0.1 (5 results) + 0.2 (2 high-value)
-	})
-
-	t.Run("1 high value type", func(t *testing.T) {
-		t.Parallel()
-		results := []models.TerraformScanResult{
-			{ResourceType: "aws_kms_key"},
-		}
-		result := a.calculateRelevance(results)
-		assert.Equal(t, 0.6, result) // 0.5 + 0.1 (1 high-value)
-	})
-}
-
 // ---- GenerateEvidenceReport tests ----
 
 func TestAnalyzer_GenerateEvidenceReport_Empty(t *testing.T) {
@@ -391,21 +337,6 @@ func TestAnalyzer_ExtractSecurityConfiguration_Empty(t *testing.T) {
 	summary, ok := secConfig["_summary"].(map[string]interface{})
 	require.True(t, ok)
 	assert.Equal(t, 0, summary["total_resources"])
-}
-
-// ---- BaseAnalysisStrategy tests ----
-
-func TestBaseAnalysisStrategy_Analyze(t *testing.T) {
-	t.Parallel()
-	bas := &BaseAnalysisStrategy{}
-
-	results := []models.TerraformScanResult{
-		{ResourceType: "aws_instance", ResourceName: "web"},
-	}
-
-	analyzed, err := bas.Analyze(results)
-	require.NoError(t, err)
-	assert.Equal(t, results, analyzed)
 }
 
 // ---- CSV report with _content field (should be excluded) ----

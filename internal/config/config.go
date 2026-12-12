@@ -695,16 +695,6 @@ func processEnvVars(config *Config) error {
 		}
 	}
 
-	// Populate GitHub token from gh CLI if not configured
-	// This ensures all GitHub tools have access to the token
-	if config.Auth.GitHub.Token == "" && config.Evidence.Tools.GitHub.APIToken == "" {
-		if token := getGitHubTokenFromCLI(); token != "" {
-			// Populate both locations for backwards compatibility
-			config.Auth.GitHub.Token = token
-			config.Evidence.Tools.GitHub.APIToken = token
-		}
-	}
-
 	// Process Google Docs credentials file (optional)
 	if strings.HasPrefix(config.Evidence.Tools.GoogleDocs.CredentialsFile, "${") && strings.HasSuffix(config.Evidence.Tools.GoogleDocs.CredentialsFile, "}") {
 		envVar := strings.TrimSuffix(strings.TrimPrefix(config.Evidence.Tools.GoogleDocs.CredentialsFile, "${"), "}")
@@ -726,6 +716,17 @@ func processEnvVars(config *Config) error {
 			// GitHub token is optional - clear it if env var not set
 			config.Auth.GitHub.Token = ""
 		}
+	}
+
+	// Without a token in the configuration, use the one of the gh command, then
+	// GITHUB_TOKEN. This comes after the placeholders above, which may be empty.
+	if config.Auth.GitHub.Token == "" && config.Evidence.Tools.GitHub.APIToken == "" {
+		token := getGitHubTokenFromCLI()
+		if token == "" {
+			token = strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
+		}
+		config.Auth.GitHub.Token = token
+		config.Evidence.Tools.GitHub.APIToken = token
 	}
 
 	// Tugboat bearer token (optional)

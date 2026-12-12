@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2026-12-12 06:35:01 EST
+**Generated**: 2026-12-12 17:09:34 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -174,7 +174,7 @@ claude
 # Claude will help you run commands like:
 grctool tool github-permissions \
   --repository org/repo \
-  --output-format csv > /tmp/permissions.csv
+  > /tmp/permissions.json
 
 grctool tool github-security-features \
   --repository org/repo > /tmp/security.json
@@ -196,7 +196,7 @@ grctool tool github-security-features \
 grctool tool evidence-writer \
   --task-ref ET-0047 \
   --title "GitHub Permissions" \
-  --file /tmp/permissions.csv
+  --file /tmp/permissions.json
 
 grctool tool evidence-writer \
   --task-ref ET-0047 \

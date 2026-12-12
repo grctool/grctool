@@ -185,33 +185,6 @@ func (iq *IndexQuery) ByRiskLevel(riskLevels ...string) *QueryResult {
 	}
 }
 
-// ByComplianceStatus queries resources by compliance status (compliant, partially_compliant, non_compliant)
-func (iq *IndexQuery) ByComplianceStatus(statuses ...string) *QueryResult {
-	start := time.Now()
-	var resources []IndexedResource
-	statusSet := make(map[string]bool)
-
-	for _, status := range statuses {
-		statusSet[status] = true
-	}
-
-	for _, resource := range iq.index.Index.IndexedResources {
-		if statusSet[resource.ComplianceStatus] {
-			resources = append(resources, resource)
-		}
-	}
-
-	return &QueryResult{
-		Resources: resources,
-		Count:     len(resources),
-		QueryTime: time.Since(start),
-		Metadata: map[string]interface{}{
-			"query_type":        "by_compliance_status",
-			"compliance_status": statuses,
-		},
-	}
-}
-
 // ByEvidenceTask queries resources relevant to a specific evidence task
 // This maps evidence tasks to their required controls and attributes
 func (iq *IndexQuery) ByEvidenceTask(evidenceTaskRef string) *QueryResult {
@@ -308,60 +281,6 @@ func (iq *IndexQuery) ByEvidenceTask(evidenceTaskRef string) *QueryResult {
 	}
 }
 
-// Intersect returns resources that appear in all query results (AND operation)
-func Intersect(results ...*QueryResult) *QueryResult {
-	start := time.Now()
-
-	if len(results) == 0 {
-		return &QueryResult{
-			Resources: []IndexedResource{},
-			Count:     0,
-			QueryTime: time.Since(start),
-		}
-	}
-
-	if len(results) == 1 {
-		return results[0]
-	}
-
-	// Build set from first result
-	resourceSet := make(map[string]IndexedResource)
-	for _, res := range results[0].Resources {
-		resourceSet[res.ResourceID] = res
-	}
-
-	// Intersect with remaining results
-	for i := 1; i < len(results); i++ {
-		nextSet := make(map[string]bool)
-		for _, res := range results[i].Resources {
-			nextSet[res.ResourceID] = true
-		}
-
-		// Remove resources not in next set
-		for id := range resourceSet {
-			if !nextSet[id] {
-				delete(resourceSet, id)
-			}
-		}
-	}
-
-	// Convert to slice
-	var resources []IndexedResource
-	for _, res := range resourceSet {
-		resources = append(resources, res)
-	}
-
-	return &QueryResult{
-		Resources: resources,
-		Count:     len(resources),
-		QueryTime: time.Since(start),
-		Metadata: map[string]interface{}{
-			"query_type":   "intersect",
-			"input_counts": extractCounts(results),
-		},
-	}
-}
-
 // Union returns resources that appear in any query result (OR operation)
 func Union(results ...*QueryResult) *QueryResult {
 	start := time.Now()
@@ -385,34 +304,6 @@ func Union(results ...*QueryResult) *QueryResult {
 		Metadata: map[string]interface{}{
 			"query_type":   "union",
 			"input_counts": extractCounts(results),
-		},
-	}
-}
-
-// Exclude returns resources in the first result that are not in the second (A - B)
-func Exclude(base *QueryResult, exclude *QueryResult) *QueryResult {
-	start := time.Now()
-
-	excludeSet := make(map[string]bool)
-	for _, res := range exclude.Resources {
-		excludeSet[res.ResourceID] = true
-	}
-
-	var resources []IndexedResource
-	for _, res := range base.Resources {
-		if !excludeSet[res.ResourceID] {
-			resources = append(resources, res)
-		}
-	}
-
-	return &QueryResult{
-		Resources: resources,
-		Count:     len(resources),
-		QueryTime: time.Since(start),
-		Metadata: map[string]interface{}{
-			"query_type":    "exclude",
-			"base_count":    base.Count,
-			"exclude_count": exclude.Count,
 		},
 	}
 }

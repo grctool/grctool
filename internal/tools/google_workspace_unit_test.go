@@ -58,7 +58,6 @@ func TestGoogleWorkspaceUnitFunctions(t *testing.T) {
 			DocumentName: "Complete Test Document",
 			DocumentType: "sheets",
 			Owner:        "Test Owner",
-			Editors:      []string{"Editor1", "Editor2", "Editor3"},
 			CreatedAt:    time.Date(2023, 1, 15, 9, 30, 0, 0, time.UTC),
 			ModifiedAt:   time.Date(2023, 6, 20, 14, 45, 30, 0, time.UTC),
 			MimeType:     "application/vnd.google-apps.spreadsheet",
@@ -119,7 +118,6 @@ func TestGoogleWorkspaceUnitFunctions(t *testing.T) {
 		assert.Contains(t, report, "- **Created**: 2023-01-15 09:30:00")
 		assert.Contains(t, report, "- **Last Modified**: 2023-06-20 14:45:30")
 		assert.Contains(t, report, "- **MIME Type**: application/vnd.google-apps.spreadsheet")
-		assert.Contains(t, report, "- **Editors**: Editor1, Editor2, Editor3")
 
 		// Check folder contents section
 		assert.Contains(t, report, "## Folder Contents")

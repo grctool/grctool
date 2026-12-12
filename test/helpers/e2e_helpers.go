@@ -209,21 +209,6 @@ evidence:
 	return tempDir
 }
 
-// Real API integration helpers
-func TestRealGitHubIntegration(t *testing.T, repo string) {
-	t.Helper()
-
-	SkipIfNoGitHubAuth(t)
-
-	// Test real GitHub API calls
-	cmd := exec.Command("./bin/grctool", "tool", "github-enhanced", "--repo", repo)
-	cmd.Env = append(os.Environ(), "GITHUB_TOKEN="+os.Getenv("GITHUB_TOKEN"))
-
-	output, err := cmd.Output()
-	require.NoError(t, err, "GitHub tool should succeed with real API")
-	require.NotEmpty(t, output, "GitHub tool should return data")
-}
-
 func TestRealTugboatIntegration(t *testing.T) {
 	t.Helper()
 

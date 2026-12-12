@@ -27,14 +27,14 @@ Generated from the grctool command tree. Each line is a command `grctool <path> 
 - `grctool evidence collections` — List stored collections for a request or a task
 - `grctool evidence download` — Download evidence submissions from a configured provider
 - `grctool evidence evaluate` — Evaluate evidence against task requirements
-- `grctool evidence generate` — Generate evidence using coordinated tools
+- `grctool evidence generate` — Build the prompt and context a person or agent writes evidence from
 - `grctool evidence list` — List evidence tasks
 - `grctool evidence map` — Map relationships between evidence tasks, controls, and policies
 - `grctool evidence migrate` — Migrate evidence directories from old naming format to new format
 - `grctool evidence package` — Answer an auditor request list with an annotated list and a zip
 - `grctool evidence review` — Review generated evidence
 - `grctool evidence setup` — Configure collector URL for evidence submission
-- `grctool evidence submit` — Submit evidence to Tugboat Logic
+- `grctool evidence submit` — Upload evidence to Tugboat Logic (preview)
 - `grctool evidence update` — Capture and evaluate evidence missing from the current window
 - `grctool evidence verify-downloads` — Verify checksums for retrieved evidence
 - `grctool evidence view` — View an evidence task in markdown format
@@ -55,7 +55,7 @@ Generated from the grctool command tree. Each line is a command `grctool <path> 
 - `grctool provider status` — Show registered providers with capabilities and health
 - `grctool request` — Maintain auditor requests and the local evidence-task set
 - `grctool request add` — Add an auditor request without creating an evidence task
-- `grctool request coverage` — Show uncovered requests, covered requests, and unused tasks
+- `grctool request coverage` — Show which requests have a task and evidence, and unused tasks
 - `grctool request edit` — Correct a request statement or notes
 - `grctool request list` — List auditor requests for a period
 - `grctool request map` — Map an existing evidence task onto a request
@@ -85,10 +85,10 @@ Generated from the grctool command tree. Each line is a command `grctool <path> 
 - `grctool terraform-index status` — Show Terraform index status and health
 - `grctool terraform-index validate` — Validate Terraform index integrity
 - `grctool tool` — Evidence assembly tools with standardized JSON output
-- `grctool tool atmos-stack-analyzer` — Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance
-- `grctool tool atmos-stack-analyzer compliance` — Analyze Atmos stacks for compliance framework alignment
-- `grctool tool atmos-stack-analyzer drift` — Analyze configuration drift between Atmos environments
-- `grctool tool atmos-stack-analyzer security` — Security-focused analysis of Atmos stack configurations
+- `grctool tool atmos-stack-analyzer` — Read Atmos stack files, compare environments, and check their Terraform code
+- `grctool tool atmos-stack-analyzer compliance` — List the SOC 2 controls that findings in Atmos stacks belong to
+- `grctool tool atmos-stack-analyzer drift` — Compare the Atmos stack files of the environments
+- `grctool tool atmos-stack-analyzer security` — List security findings in Atmos stacks
 - `grctool tool context` — AI context generation tools
 - `grctool tool context all` — Generate all context types
 - `grctool tool context deps` — Generate dependency relationship graph
@@ -106,7 +106,7 @@ Generated from the grctool command tree. Each line is a command `grctool <path> 
 - `grctool tool github-searcher` — Search GitHub repositories for security evidence
 - `grctool tool github-security-features` — Extract repository security feature configuration for SOC2 audit evidence
 - `grctool tool github-workflow-analyzer` — Analyze GitHub Actions workflows for CI/CD security evidence and deployment controls
-- `grctool tool google-workspace` — Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms
+- `grctool tool google-workspace` — Read a Google Drive file or folder listing, or the text of a Google Doc, Sheet or Form (preview)
 - `grctool tool list` — List available evidence assembly tools
 - `grctool tool name-generator` — Generate concise, filesystem-friendly names for documents
 - `grctool tool policy-summary-generator` — Generate focused policy summaries for evidence tasks
@@ -128,5 +128,5 @@ Generated from the grctool command tree. Each line is a command `grctool <path> 
 - `grctool update` — Check for and install grctool updates
 - `grctool update check` — Check for available updates
 - `grctool update install` — Install the latest version
-- `grctool validate-data` — Validate the completeness and quality of synchronized data
+- `grctool validate-data` — Check the stored policies, controls and evidence tasks
 - `grctool version` — Display version information

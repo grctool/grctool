@@ -55,9 +55,7 @@ func NewGrctoolRunTool(cfg *config.Config, log logger.Logger) *GrctoolRunTool {
 			Name:        "sync",
 			Description: "Sync data from Tugboat Logic",
 			AllowedFlags: []string{
-				"--policies", "--controls", "--evidence", "--relationships",
-				"--all", "--force", "--cache-only", "--no-cache",
-				"--output", "--json", "--verbose",
+				"--policies", "--controls", "--evidence", "--force", "--dry-run",
 			},
 			MaxTimeout:   300, // 5 minutes
 			RequiresAuth: true,
@@ -66,7 +64,7 @@ func NewGrctoolRunTool(cfg *config.Config, log logger.Logger) *GrctoolRunTool {
 			Name:        "evidence",
 			Description: "Evidence management operations",
 			AllowedFlags: []string{
-				"list", "analyze", "generate", "review", "submit",
+				"list", "view", "generate", "review", "evaluate", "submit",
 				"--status", "--framework", "--priority", "--assignee",
 				"--overdue", "--due-soon", "--category", "--all",
 				"--output", "--markdown", "--tools", "--format",
@@ -79,7 +77,7 @@ func NewGrctoolRunTool(cfg *config.Config, log logger.Logger) *GrctoolRunTool {
 			Name:        "policy",
 			Description: "Policy management operations",
 			AllowedFlags: []string{
-				"list", "show", "search",
+				"list", "view",
 				"--framework", "--status", "--category",
 				"--output", "--json", "--verbose",
 			},
@@ -90,7 +88,7 @@ func NewGrctoolRunTool(cfg *config.Config, log logger.Logger) *GrctoolRunTool {
 			Name:        "control",
 			Description: "Control management operations",
 			AllowedFlags: []string{
-				"list", "show", "search",
+				"list", "view",
 				"--framework", "--status", "--category",
 				"--output", "--json", "--verbose",
 			},
@@ -101,7 +99,7 @@ func NewGrctoolRunTool(cfg *config.Config, log logger.Logger) *GrctoolRunTool {
 			Name:        "config",
 			Description: "Configuration management",
 			AllowedFlags: []string{
-				"show", "validate", "test-connection",
+				"show", "validate",
 				"--output", "--json",
 			},
 			MaxTimeout:   60, // 1 minute

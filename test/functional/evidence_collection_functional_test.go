@@ -112,27 +112,19 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 	})
 
 	t.Run("Evidence Generator", func(t *testing.T) {
-		// Test evidence generation
+		// The workspace names no GitHub repository, so that part cannot be
+		// collected. The command must say so and fail.
 		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "evidence-generator",
 			"--task-ref", "ET-101")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			// Check if it's a missing data error or tool parameter issue
-			if strings.Contains(outputStr, "task not found") ||
-				strings.Contains(outputStr, "no such file") ||
-				strings.Contains(outputStr, "parameter") {
-				t.Fatalf("Skipping test - requires synced evidence data or tool parameter fix")
-			}
-			require.NoError(t, err, "Evidence generator should succeed, output: %s", outputStr)
-		}
-
-		// Validate output contains evidence information
-		if len(outputStr) > 0 && strings.Contains(outputStr, "{") {
-			assert.Contains(t, outputStr, "evidence", "Should generate evidence content")
-		}
+		require.Error(t, err, outputStr)
+		assert.Contains(t, outputStr, `"success": false`)
+		assert.Contains(t, outputStr, "not_collected")
+		assert.Contains(t, outputStr, "no repository: pass --repository owner/repo")
+		assert.Contains(t, outputStr, "some of the evidence was not collected")
 
 		t.Logf("Evidence generator output length: %d characters", len(outputStr))
 	})

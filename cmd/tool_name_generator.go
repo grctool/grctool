@@ -27,9 +27,8 @@ var nameGeneratorCmd = &cobra.Command{
 	Long: `Generates concise, filesystem-friendly names by fixed rules. It calls no model.
 Names are under 40 characters and use underscores for word separation.
 
-An evidence task's name is made from the task's stored name. A control or policy
-name is made from its reference only; the stored document is not read.
---batch-mode is not implemented yet.`,
+The name is made from the name of the stored task, control or policy.
+--batch-mode names every stored document of the type.`,
 	RunE: runNameGenerator,
 }
 
@@ -40,7 +39,7 @@ func init() {
 	// Name generator flags
 	nameGeneratorCmd.Flags().String("document-type", "", "document type: evidence, control, or policy")
 	nameGeneratorCmd.Flags().String("reference-id", "", "document reference ID (ET-101, AC-1, POL-001, etc.)")
-	nameGeneratorCmd.Flags().Bool("batch-mode", false, "process all documents of the specified type (not implemented)")
+	nameGeneratorCmd.Flags().Bool("batch-mode", false, "name every stored document of the type; --reference-id is not needed")
 
 	// Mark document-type as required
 	_ = nameGeneratorCmd.MarkFlagRequired("document-type") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.

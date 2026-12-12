@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2026-12-12 06:35:01 EST
+**Generated**: 2026-12-12 17:09:34 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -144,7 +144,7 @@ done
 # Run github-permissions once for the main repository
 grctool tool github-permissions \
   --repository org/main-repo \
-  --output-format csv > /tmp/github-permissions.csv
+  > /tmp/github-permissions.json
 
 # Run github-security-features once
 grctool tool github-security-features \
@@ -161,7 +161,7 @@ grctool tool github-workflow-analyzer \
 grctool tool evidence-writer \
   --task-ref ET-0047 \
   --title "Repository Permissions" \
-  --file /tmp/github-permissions.csv
+  --file /tmp/github-permissions.json
 
 # ET-0048 needs workflows
 grctool tool evidence-writer \
@@ -186,11 +186,11 @@ grctool tool evidence-writer \
 
 **Run Terraform tools once**:
 ```bash
-# Security indexer (fast, comprehensive)
+# List the resources and their configuration
 grctool tool terraform-scanner \
-  > /tmp/tf-security-index.csv
+  > /tmp/tf-security-index.json
 
-# Deep security analysis
+# Run the security checks
 grctool tool terraform-hcl-parser \
   security ./terraform/ > /tmp/tf-security-analysis.json
 
@@ -203,13 +203,13 @@ grctool tool atmos-stack-analyzer \
 ```bash
 # ET-0023: Infrastructure Security
 grctool tool evidence-writer --task-ref ET-0023 \
-  --title "Security Index" --file /tmp/tf-security-index.csv
+  --title "Security Index" --file /tmp/tf-security-index.json
 grctool tool evidence-writer --task-ref ET-0023 \
   --title "Security Analysis" --file /tmp/tf-security-analysis.json
 
 # ET-0024: Configuration Management
 grctool tool evidence-writer --task-ref ET-0024 \
-  --title "Security Index" --file /tmp/tf-security-index.csv
+  --title "Security Index" --file /tmp/tf-security-index.json
 grctool tool evidence-writer --task-ref ET-0024 \
   --title "Atmos Stacks" --file /tmp/tf-atmos-stacks.json
 
@@ -301,17 +301,17 @@ grctool evidence generate ET-0023 --window 2025-Q4  # Infrastructure
 grctool evidence generate ET-0024 --window 2025-Q4  # Config Mgmt
 
 # Step 3: Execute GitHub tools (run once)
-grctool tool github-permissions --repository org/repo > /tmp/gh-perms.csv
+grctool tool github-permissions --repository org/repo > /tmp/gh-perms.json
 grctool tool github-workflow-analyzer --repository org/repo > /tmp/gh-workflows.json
 grctool tool github-security-features --repository org/repo > /tmp/gh-security.json
 
 # Step 4: Execute Terraform tools (run once)
-grctool tool terraform-scanner > /tmp/tf-index.csv
+grctool tool terraform-scanner > /tmp/tf-index.json
 grctool tool terraform-hcl-parser security ./terraform/ > /tmp/tf-analysis.json
 
 # Step 5: Save evidence to all applicable tasks
 # GitHub tasks
-grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file /tmp/gh-perms.csv
+grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file /tmp/gh-perms.json
 grctool tool evidence-writer --task-ref ET-0047 --title "Security" --file /tmp/gh-security.json
 
 grctool tool evidence-writer --task-ref ET-0048 --title "Workflows" --file /tmp/gh-workflows.json
@@ -319,10 +319,10 @@ grctool tool evidence-writer --task-ref ET-0048 --title "Workflows" --file /tmp/
 grctool tool evidence-writer --task-ref ET-0049 --title "Security" --file /tmp/gh-security.json
 
 # Terraform tasks
-grctool tool evidence-writer --task-ref ET-0023 --title "Security" --file /tmp/tf-index.csv
+grctool tool evidence-writer --task-ref ET-0023 --title "Security" --file /tmp/tf-index.json
 grctool tool evidence-writer --task-ref ET-0023 --title "Analysis" --file /tmp/tf-analysis.json
 
-grctool tool evidence-writer --task-ref ET-0024 --title "Security" --file /tmp/tf-index.csv
+grctool tool evidence-writer --task-ref ET-0024 --title "Security" --file /tmp/tf-index.json
 
 # Step 6: Verify completion
 grctool status
@@ -345,7 +345,7 @@ grctool status
 > **Next Steps**:
 > 1. Review evidence with: `grctool status task ET-XXXX`
 > 2. Validate all: `grctool evidence evaluate --all`
-> 3. Submit when ready: `grctool evidence submit --all`"
+> 3. Submit each task when ready: `grctool evidence submit ET-XXXX --window 2025-Q4`"
 
 ---
 
@@ -377,20 +377,20 @@ grctool status
 
 **❌ Inefficient** (10 tool executions):
 ```bash
-grctool tool github-permissions ... > ET-0001.csv
-grctool tool github-permissions ... > ET-0002.csv
+grctool tool github-permissions ... > ET-0001.json
+grctool tool github-permissions ... > ET-0002.json
 # ... 10 times!
 ```
 
 **✅ Efficient** (1 tool execution):
 ```bash
 # Run once
-grctool tool github-permissions ... > /tmp/permissions.csv
+grctool tool github-permissions ... > /tmp/permissions.json
 
 # Save to all 10 tasks
 for task in ET-0001 ET-0002 ... ET-0010; do
   grctool tool evidence-writer --task-ref $task \
-    --title "Permissions" --file /tmp/permissions.csv
+    --title "Permissions" --file /tmp/permissions.json
 done
 ```
 
@@ -399,8 +399,8 @@ done
 **Tools can run in parallel** if they're independent:
 ```bash
 # Run these concurrently
-grctool tool github-permissions ... > /tmp/gh-perms.csv &
-grctool tool terraform-scanner > /tmp/tf-index.csv &
+grctool tool github-permissions ... > /tmp/gh-perms.json &
+grctool tool terraform-scanner > /tmp/tf-index.json &
 wait  # Wait for both to finish
 ```
 

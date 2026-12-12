@@ -116,7 +116,7 @@ func TestGrctoolRunTool_ValidateArguments(t *testing.T) {
 	t.Run("flag=value format", func(t *testing.T) {
 		t.Parallel()
 		cmdConfig := tool.allowedCommands["sync"]
-		err := tool.validateArguments("sync", []string{"--output=json"}, cmdConfig)
+		err := tool.validateArguments("sync", []string{"--dry-run=true"}, cmdConfig)
 		assert.NoError(t, err)
 	})
 

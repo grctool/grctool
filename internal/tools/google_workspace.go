@@ -18,9 +18,11 @@ package tools
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -57,7 +59,7 @@ func (gwt *GoogleWorkspaceTool) Name() string {
 
 // Description returns the tool description
 func (gwt *GoogleWorkspaceTool) Description() string {
-	return "Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms"
+	return "Read a Google Drive file or folder listing, or the text of a Google Doc, Sheet or Form (preview)"
 }
 
 // GetClaudeToolDefinition returns the tool definition for Claude
@@ -84,12 +86,12 @@ func (gwt *GoogleWorkspaceTool) GetClaudeToolDefinition() models.ClaudeTool {
 					"properties": map[string]interface{}{
 						"include_metadata": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Include document metadata (created, modified, editors)",
+							"description": "Include what the API returned about the document, such as the owner and times of a Drive file, or the revision ID of a Doc",
 							"default":     true,
 						},
 						"include_revisions": map[string]interface{}{
 							"type":        "boolean",
-							"description": "Include revision history",
+							"description": "No effect: revision history is not read, and the report says so",
 							"default":     false,
 						},
 						"sheet_range": map[string]interface{}{
@@ -98,13 +100,13 @@ func (gwt *GoogleWorkspaceTool) GetClaudeToolDefinition() models.ClaudeTool {
 						},
 						"search_query": map[string]interface{}{
 							"type":        "string",
-							"description": "Search query for Drive folder content",
+							"description": "For a Drive folder: only files whose text contains this",
 						},
 						"max_results": map[string]interface{}{
 							"type":        "integer",
-							"description": "Maximum number of results to return",
+							"description": "For a Drive folder: how many files to list; the report says when there are more",
 							"minimum":     1,
-							"maximum":     100,
+							"maximum":     1000,
 							"default":     20,
 						},
 					},
@@ -157,6 +159,10 @@ func (gwt *GoogleWorkspaceTool) Execute(ctx context.Context, params map[string]i
 		if maxResults, ok := rules["max_results"].(int); ok {
 			extractionRules.MaxResults = maxResults
 		}
+	}
+
+	if extractionRules.MaxResults < 1 || extractionRules.MaxResults > 1000 {
+		return "", nil, fmt.Errorf("max_results must be from 1 to 1000")
 	}
 
 	// Get credentials path
@@ -228,12 +234,18 @@ func (gwt *GoogleWorkspaceTool) Execute(ctx context.Context, params map[string]i
 			"document_id":   documentID,
 			"document_type": documentType,
 			"document_name": result.DocumentName,
-			"owner":         result.Owner,
-			"created_at":    result.CreatedAt,
-			"modified_at":   result.ModifiedAt,
-			"editors":       result.Editors,
 			"content_size":  len(result.Content),
 		},
+	}
+	// Only Drive gives these.
+	if result.Owner != "" {
+		source.Metadata["owner"] = result.Owner
+	}
+	if !result.CreatedAt.IsZero() {
+		source.Metadata["created_at"] = result.CreatedAt
+	}
+	if !result.ModifiedAt.IsZero() {
+		source.Metadata["modified_at"] = result.ModifiedAt
 	}
 
 	return report, source, nil
@@ -318,20 +330,27 @@ func (gwt *GoogleWorkspaceTool) extractFromDocs(ctx context.Context, client *htt
 		DocumentID:   documentID,
 		DocumentName: doc.Title,
 		DocumentType: "docs",
-		CreatedAt:    time.Now(), // Docs API doesn't provide creation time directly
-		ModifiedAt:   time.Now(), // Would need Drive API for accurate timestamps
 	}
 
 	// Extract text content
 	var content strings.Builder
-	for _, element := range doc.Body.Content {
-		if element.Paragraph != nil {
-			for _, textElement := range element.Paragraph.Elements {
-				if textElement.TextRun != nil {
-					content.WriteString(textElement.TextRun.Content)
+	tables := 0
+	if doc.Body != nil {
+		for _, element := range doc.Body.Content {
+			if element.Table != nil {
+				tables++
+			}
+			if element.Paragraph != nil {
+				for _, textElement := range element.Paragraph.Elements {
+					if textElement.TextRun != nil {
+						content.WriteString(textElement.TextRun.Content)
+					}
 				}
 			}
 		}
+	}
+	if tables > 0 {
+		result.NotRead = append(result.NotRead, fmt.Sprintf("text in tables (%d in this document)", tables))
 	}
 
 	result.Content = content.String()
@@ -364,8 +383,6 @@ func (gwt *GoogleWorkspaceTool) extractFromSheets(ctx context.Context, client *h
 		DocumentID:   documentID,
 		DocumentName: spreadsheet.Properties.Title,
 		DocumentType: "sheets",
-		CreatedAt:    time.Now(), // Would need Drive API for accurate timestamps
-		ModifiedAt:   time.Now(),
 	}
 
 	// Extract sheet data
@@ -373,8 +390,11 @@ func (gwt *GoogleWorkspaceTool) extractFromSheets(ctx context.Context, client *h
 	if sheetRange == "" {
 		// Default to first sheet, all data
 		if len(spreadsheet.Sheets) > 0 {
+			if others := len(spreadsheet.Sheets) - 1; others > 0 {
+				result.NotRead = append(result.NotRead, fmt.Sprintf("other sheets (%d in this file); choose one with --sheet-range", others))
+			}
 			sheetName := spreadsheet.Sheets[0].Properties.Title
-			sheetRange = fmt.Sprintf("%s!A:Z", sheetName)
+			sheetRange = fmt.Sprintf("'%s'!A:Z", strings.ReplaceAll(sheetName, "'", "''"))
 		} else {
 			sheetRange = "A:Z"
 		}
@@ -401,9 +421,7 @@ func (gwt *GoogleWorkspaceTool) extractFromSheets(ctx context.Context, client *h
 
 		var rowValues []string
 		for _, cell := range row {
-			if cellStr, ok := cell.(string); ok {
-				rowValues = append(rowValues, cellStr)
-			}
+			rowValues = append(rowValues, fmt.Sprint(cell))
 		}
 		content.WriteString(strings.Join(rowValues, " | "))
 		content.WriteString("\n")
@@ -441,8 +459,6 @@ func (gwt *GoogleWorkspaceTool) extractFromForms(ctx context.Context, client *ht
 		DocumentID:   documentID,
 		DocumentName: form.Info.Title,
 		DocumentType: "forms",
-		CreatedAt:    time.Now(), // Would need Drive API for accurate timestamps
-		ModifiedAt:   time.Now(),
 	}
 
 	// Extract form structure
@@ -471,10 +487,17 @@ func (gwt *GoogleWorkspaceTool) extractFromForms(ctx context.Context, client *ht
 
 	// Try to get responses if available
 	responses, err := formsService.Forms.Responses.List(documentID).Do()
-	if err == nil && len(responses.Responses) > 0 {
-		content.WriteString(fmt.Sprintf("\nResponses: %d total\n", len(responses.Responses)))
+	if err != nil {
+		result.NotRead = append(result.NotRead, fmt.Sprintf("the responses: %v", err))
+	} else {
+		result.NotRead = append(result.NotRead, "the answers in the responses")
+		count := fmt.Sprint(len(responses.Responses))
+		if responses.NextPageToken != "" {
+			count = "more than " + count
+		}
+		content.WriteString(fmt.Sprintf("\nResponses: %s\n", count))
 
-		// Show summary of recent responses (limited for privacy)
+		// Only the IDs and times of a few, for privacy.
 		maxResponsesToShow := 5
 		if len(responses.Responses) < maxResponsesToShow {
 			maxResponsesToShow = len(responses.Responses)
@@ -493,9 +516,7 @@ func (gwt *GoogleWorkspaceTool) extractFromForms(ctx context.Context, client *ht
 	// Extract metadata if requested
 	if rules.IncludeMetadata {
 		result.Metadata = map[string]interface{}{
-			"question_count":      len(form.Items),
-			"response_count":      len(responses.Responses),
-			"accepting_responses": form.Settings.QuizSettings != nil,
+			"item_count": len(form.Items),
 		}
 	}
 
@@ -506,16 +527,23 @@ func (gwt *GoogleWorkspaceTool) extractFromForms(ctx context.Context, client *ht
 func (gwt *GoogleWorkspaceTool) extractFolderContents(ctx context.Context, driveService *drive.Service, folderID string, rules ExtractionRules, result *GoogleWorkspaceResult) (*GoogleWorkspaceResult, error) {
 	query := fmt.Sprintf("'%s' in parents and trashed=false", folderID)
 	if rules.SearchQuery != "" {
-		query += fmt.Sprintf(" and fullText contains '%s'", rules.SearchQuery)
+		query += fmt.Sprintf(" and fullText contains '%s'", strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(rules.SearchQuery))
 	}
 
 	fileList, err := driveService.Files.List().
 		Q(query).
-		Fields("files(id,name,mimeType,owners,createdTime,modifiedTime,size)").
+		Fields("nextPageToken,files(id,name,mimeType,owners,createdTime,modifiedTime,size)").
 		PageSize(int64(rules.MaxResults)).
 		Do()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list folder contents: %w", err)
+	}
+
+	if fileList.NextPageToken != "" {
+		result.NotRead = append(result.NotRead, fmt.Sprintf("more files in this folder than the %d listed; raise --max-results", len(fileList.Files)))
+	}
+	if rules.SearchQuery != "" {
+		result.Metadata = map[string]interface{}{"search_query": rules.SearchQuery}
 	}
 
 	var content strings.Builder
@@ -557,19 +585,26 @@ func (gwt *GoogleWorkspaceTool) extractFolderContents(ctx context.Context, drive
 
 // extractFileContent extracts content from a specific file
 func (gwt *GoogleWorkspaceTool) extractFileContent(ctx context.Context, client *http.Client, documentID string, file *drive.File, rules ExtractionRules, result *GoogleWorkspaceResult) (*GoogleWorkspaceResult, error) {
-	// Dispatch to appropriate extraction method based on mime type
-	switch {
-	case strings.Contains(file.MimeType, "document"):
-		return gwt.extractFromDocs(ctx, client, documentID, rules)
-	case strings.Contains(file.MimeType, "spreadsheet"):
-		return gwt.extractFromSheets(ctx, client, documentID, rules)
-	case strings.Contains(file.MimeType, "form"):
-		return gwt.extractFromForms(ctx, client, documentID, rules)
+	var content *GoogleWorkspaceResult
+	var err error
+	switch file.MimeType {
+	case "application/vnd.google-apps.document":
+		content, err = gwt.extractFromDocs(ctx, client, documentID, rules)
+	case "application/vnd.google-apps.spreadsheet":
+		content, err = gwt.extractFromSheets(ctx, client, documentID, rules)
+	case "application/vnd.google-apps.form":
+		content, err = gwt.extractFromForms(ctx, client, documentID, rules)
 	default:
-		// For other file types, just return metadata
 		result.Content = fmt.Sprintf("File: %s\nType: %s\nSize: %d bytes\n", file.Name, file.MimeType, file.Size)
+		result.NotRead = append(result.NotRead, "the content of this file; only Google Docs, Sheets and Forms are read")
 		return result, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	// Drive knows the owner and the times; the other APIs do not.
+	content.Owner, content.CreatedAt, content.ModifiedAt, content.MimeType = result.Owner, result.CreatedAt, result.ModifiedAt, result.MimeType
+	return content, nil
 }
 
 // Helper functions
@@ -687,7 +722,9 @@ func (gwt *GoogleWorkspaceTool) generateReport(result *GoogleWorkspaceResult, do
 	// Document metadata
 	if rules.IncludeMetadata {
 		report.WriteString("## Document Metadata\n\n")
-		report.WriteString(fmt.Sprintf("- **Owner**: %s\n", result.Owner))
+		if result.Owner != "" {
+			report.WriteString(fmt.Sprintf("- **Owner**: %s\n", result.Owner))
+		}
 		if !result.CreatedAt.IsZero() {
 			report.WriteString(fmt.Sprintf("- **Created**: %s\n", result.CreatedAt.Format("2006-01-02 15:04:05")))
 		}
@@ -697,11 +734,20 @@ func (gwt *GoogleWorkspaceTool) generateReport(result *GoogleWorkspaceResult, do
 		if result.MimeType != "" {
 			report.WriteString(fmt.Sprintf("- **MIME Type**: %s\n", result.MimeType))
 		}
-		if len(result.Editors) > 0 {
-			report.WriteString(fmt.Sprintf("- **Editors**: %s\n", strings.Join(result.Editors, ", ")))
+		if result.Owner == "" {
+			report.WriteString("- Owner and times are not known: only a read with the document type drive gives them.\n")
 		}
 		report.WriteString("\n")
 	}
+
+	report.WriteString("## Not Read\n\n- Permissions, sharing settings, editors and earlier revisions\n")
+	if rules.IncludeRevisions {
+		report.WriteString("- The revision history that --include-revisions asks for\n")
+	}
+	for _, item := range result.NotRead {
+		report.WriteString("- " + item + "\n")
+	}
+	report.WriteString("\n")
 
 	// Folder contents (if applicable)
 	if len(result.FolderContents) > 0 {
@@ -748,8 +794,8 @@ func (gwt *GoogleWorkspaceTool) generateReport(result *GoogleWorkspaceResult, do
 	// Additional metadata
 	if len(result.Metadata) > 0 {
 		report.WriteString("## Additional Metadata\n\n")
-		for key, value := range result.Metadata {
-			report.WriteString(fmt.Sprintf("- **%s**: %v\n", key, value))
+		for _, key := range slices.Sorted(maps.Keys(result.Metadata)) {
+			report.WriteString(fmt.Sprintf("- **%s**: %v\n", key, result.Metadata[key]))
 		}
 		report.WriteString("\n")
 	}
@@ -773,10 +819,10 @@ type GoogleWorkspaceResult struct {
 	DocumentID     string                 `json:"document_id"`
 	DocumentName   string                 `json:"document_name"`
 	DocumentType   string                 `json:"document_type"`
-	Owner          string                 `json:"owner"`
-	Editors        []string               `json:"editors"`
-	CreatedAt      time.Time              `json:"created_at"`
-	ModifiedAt     time.Time              `json:"modified_at"`
+	Owner          string                 `json:"owner,omitempty"`
+	CreatedAt      time.Time              `json:"created_at,omitzero"` // from Drive only
+	ModifiedAt     time.Time              `json:"modified_at,omitzero"`
+	NotRead        []string               `json:"not_read,omitempty"`
 	MimeType       string                 `json:"mime_type"`
 	Content        string                 `json:"content"`
 	SheetData      [][]interface{}        `json:"sheet_data,omitempty"`

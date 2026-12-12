@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,6 @@ func TestToolsIntegration_SOC2Evidence(t *testing.T) {
 
 	// Initialize all tools
 	terraformTool := tools.NewTerraformTool(testEnv.Config, log)
-	githubTool := tools.NewGitHubTool(testEnv.Config, log)
 
 	t.Run("CC6.8 Encryption Evidence Collection", func(t *testing.T) {
 		// Collect Terraform encryption evidence
@@ -79,35 +79,14 @@ func TestToolsIntegration_SOC2Evidence(t *testing.T) {
 		results := terraformData["results"].([]interface{})
 		assert.Greater(t, len(results), 0, "Should find encryption resources")
 
-		// Collect GitHub encryption evidence
-		githubParams := map[string]interface{}{
-			"query":          "encryption KMS CC6.8",
-			"labels":         []interface{}{"security", "encryption"},
-			"include_closed": true,
-		}
-
-		githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-		assert.NotEmpty(t, githubResult)
-		assert.NotNil(t, githubSource)
-
 		// Validate integration
 		assert.Contains(t, terraformResult, "aws_kms_key")
-		// GitHub may return empty results - accept either evidence header or empty message
-		assert.True(t,
-			strings.Contains(githubResult, "GitHub Security Evidence") ||
-				strings.Contains(githubResult, "No relevant GitHub issues found."),
-			"Should have valid GitHub response")
 
 		// Check evidence correlation
 		terraformRelevance := terraformSource.Relevance
-		githubRelevance := githubSource.Relevance
 		assert.Greater(t, terraformRelevance, 0.0)
-		assert.GreaterOrEqual(t, githubRelevance, 0.0, "GitHub may return empty results with 0.0 relevance")
 
 		t.Logf("Terraform evidence relevance: %.2f", terraformRelevance)
-		t.Logf("GitHub evidence relevance: %.2f", githubRelevance)
 	})
 
 	t.Run("CC6.1 Access Control Evidence Collection", func(t *testing.T) {
@@ -130,31 +109,14 @@ func TestToolsIntegration_SOC2Evidence(t *testing.T) {
 		assert.Contains(t, terraformResult, "# Enhanced Terraform Security Configuration Evidence")
 		assert.Contains(t, terraformResult, "**Security Controls:**")
 
-		// Collect GitHub access control evidence
-		githubParams := map[string]interface{}{
-			"query":          "access control IAM permissions CC6.1",
-			"labels":         []interface{}{"security", "access-control"},
-			"include_closed": false,
-		}
-
-		githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-		assert.NotEmpty(t, githubResult)
-		assert.NotNil(t, githubSource)
-
 		// Validate evidence completeness
 		assert.Contains(t, terraformResult, "aws_iam")
-		assert.Contains(t, terraformResult, "security_group")
-		// GitHub may return empty results - just verify we got a response
-		assert.NotEmpty(t, githubResult, "Should have GitHub response (even if empty)")
+		assert.NotContains(t, terraformResult, "\naws_security_group,", "security groups relate to CC6.6 and CC7.1")
 
 		// Check metadata consistency
 		terraformMeta := terraformSource.Metadata
-		githubMeta := githubSource.Metadata
 
 		assert.Equal(t, "CC6.1", terraformMeta["control_hint"])
-		assert.Contains(t, githubMeta["query"], "CC6.1")
 	})
 
 	t.Run("CC8.1 Audit Logging Evidence Collection", func(t *testing.T) {
@@ -163,7 +125,7 @@ func TestToolsIntegration_SOC2Evidence(t *testing.T) {
 		terraformParams := map[string]interface{}{
 			"resource_types": []interface{}{"aws_cloudtrail", "aws_cloudwatch_log_group", "aws_config_configuration_recorder"},
 			"pattern":        "audit|log|trail|monitoring",
-			"control_hint":   "CC8.1",
+			"control_hint":   "CC7.2",
 			"output_format":  "csv",
 			"use_cache":      false,
 		}
@@ -176,31 +138,15 @@ func TestToolsIntegration_SOC2Evidence(t *testing.T) {
 		// Should be in CSV format
 		lines := strings.Split(terraformResult, "\n")
 		assert.Greater(t, len(lines), 1)
-		header := lines[0]
+		header := lines[slices.IndexFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "#") })]
 		assert.Contains(t, header, "Resource Type")
 		assert.Contains(t, header, "Security Controls")
 
-		// Collect GitHub audit logging evidence
-		githubParams := map[string]interface{}{
-			"query":          "audit logging CloudTrail monitoring CC8.1",
-			"labels":         []interface{}{"audit", "logging", "compliance"},
-			"include_closed": true,
-		}
-
-		githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-		assert.NotEmpty(t, githubResult)
-		assert.NotNil(t, githubSource)
-
 		// Validate audit evidence
 		assert.Contains(t, terraformResult, "aws_cloudtrail")
-		// GitHub may return empty results - accept any valid response
-		assert.NotEmpty(t, githubResult, "Should have GitHub response")
 
 		// Check evidence timestamps
 		assert.WithinDuration(t, time.Now(), terraformSource.ExtractedAt, 5*time.Minute)
-		assert.WithinDuration(t, time.Now(), githubSource.ExtractedAt, 5*time.Minute)
 	})
 }
 
@@ -220,70 +166,6 @@ func TestToolsIntegration_CrossValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	terraformTool := tools.NewTerraformTool(testEnv.Config, log)
-	githubTool := tools.NewGitHubTool(testEnv.Config, log)
-
-	t.Run("Evidence Consistency Validation", func(t *testing.T) {
-		ctx := context.Background()
-
-		// Collect evidence from both tools with same control focus
-		terraformParams := map[string]interface{}{
-			"pattern":       "security|encrypt|access",
-			"output_format": "json",
-			"use_cache":     false,
-		}
-
-		githubParams := map[string]interface{}{
-			"query":          "security encryption access",
-			"labels":         []interface{}{"security"},
-			"include_closed": false,
-		}
-
-		// Execute both tools concurrently
-		type toolResult struct {
-			result string
-			source *models.EvidenceSource
-			err    error
-		}
-
-		terraformChan := make(chan toolResult)
-		githubChan := make(chan toolResult)
-
-		go func() {
-			result, source, err := terraformTool.Execute(ctx, terraformParams)
-			terraformChan <- toolResult{result, source, err}
-		}()
-
-		go func() {
-			result, source, err := githubTool.Execute(ctx, githubParams)
-			githubChan <- toolResult{result, source, err}
-		}()
-
-		// Collect results
-		terraformRes := <-terraformChan
-		githubRes := <-githubChan
-
-		require.NoError(t, terraformRes.err)
-		skipIfGitHubAuthFails(t, githubRes.err)
-		require.NoError(t, githubRes.err)
-
-		// Validate cross-tool consistency
-		assert.NotEmpty(t, terraformRes.result)
-		assert.NotEmpty(t, githubRes.result)
-
-		// Terraform should have security focus
-		assert.Contains(t, strings.ToLower(terraformRes.result), "security")
-		// GitHub may return empty results - check relevance instead of content
-		// Note: VCR cassette shows empty GitHub results for this query
-
-		// Both should have reasonable relevance scores
-		assert.Greater(t, terraformRes.source.Relevance, 0.0)
-		assert.GreaterOrEqual(t, githubRes.source.Relevance, 0.0, "GitHub may have empty results with 0.0 relevance")
-
-		// Evidence sources should be different
-		assert.NotEqual(t, terraformRes.source.Type, githubRes.source.Type)
-		assert.Equal(t, "terraform_analyzer", terraformRes.source.Type)
-		assert.Equal(t, "github", githubRes.source.Type)
-	})
 
 	t.Run("Complementary Evidence Collection", func(t *testing.T) {
 		// Test that tools provide complementary evidence for same control
@@ -300,16 +182,6 @@ func TestToolsIntegration_CrossValidation(t *testing.T) {
 		terraformResult, terraformSource, err := terraformTool.Execute(ctx, terraformParams)
 		require.NoError(t, err)
 
-		// GitHub provides process evidence
-		githubParams := map[string]interface{}{
-			"query":  "encryption implementation review",
-			"labels": []interface{}{"security", "encryption"},
-		}
-
-		githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-
 		// Parse Terraform data
 		var terraformData map[string]interface{}
 		err = json.Unmarshal([]byte(terraformResult), &terraformData)
@@ -319,20 +191,14 @@ func TestToolsIntegration_CrossValidation(t *testing.T) {
 		// Terraform should show infrastructure resources
 		assert.Contains(t, terraformResult, "aws_kms_key")
 
-		// GitHub may return empty results - verify we got a response
-		assert.NotEmpty(t, githubResult, "Should have GitHub response (even if no issues found)")
-
 		// Both should contribute to CC6.8 evidence
 		terraformMeta := terraformSource.Metadata
 		assert.Equal(t, "CC6.8", terraformMeta["control_hint"])
 
 		// Evidence should be from different perspectives
 		assert.Contains(t, terraformSource.Resource, "Terraform")
-		assert.Contains(t, githubSource.Resource, "GitHub")
 
 		t.Logf("Terraform found %d resources", len(terraformData["results"].([]interface{})))
-		githubMeta := githubSource.Metadata
-		t.Logf("GitHub found %d issues", githubMeta["issue_count"])
 	})
 }
 

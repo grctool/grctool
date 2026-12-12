@@ -109,7 +109,7 @@ Modern SaaS companies invest heavily in security infrastructure — infrastructu
 ### Phase 1: Compliance Automation (Delivered — v1.x)
 GRCTool automates evidence collection with deep infrastructure integration:
 - Browser-based authentication and data synchronization
-- 30 evidence collection tools across Terraform, GitHub, and Google Workspace
+- 31 evidence collection tools across Terraform, GitHub, and Google Workspace (preview)
 - AI-augmented evidence prompt assembly, evaluation, review, and submission
   (synthesis is performed by a human or external agent)
 - Local storage with caching and template interpolation

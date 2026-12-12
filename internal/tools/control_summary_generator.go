@@ -191,51 +191,50 @@ func (csgt *ControlSummaryGeneratorTool) Execute(ctx context.Context, params map
 	if saveToFile {
 		filePath, err = csgt.saveSummaryToFile(summaryText, task, control)
 		if err != nil {
-			csgt.logger.Warn("Failed to save summary to file",
-				logger.Field{Key: "error", Value: err})
+			return "", nil, err
 		}
 	}
 
 	// Generate structured summary data for JSON output
-	structuredSummary := csgt.extractStructuredSummary(summaryText, task, control)
+	structuredSummary := csgt.structuredSummary(task, control, templateContext.Control.Body)
 
 	// Generate JSON response
 	responseJSON := fmt.Sprintf(`{
 	"success": true,
-	"summary_text": %q,
+	"summary_text": %s,
 	"structured_summary": {
-		"control_id": %q,
-		"control_name": %q,
-		"task_id": %q,
-		"task_name": %q,
-		"summary": %q,
+		"control_id": %s,
+		"control_name": %s,
+		"task_id": %s,
+		"task_name": %s,
+		"summary": %s,
 		"key_requirements": %s,
 		"verification_points": %s
 	},
 	"summary_metadata": {
-		"task_id": %q,
-		"task_reference_id": %q,
-		"control_id": %q,
-		"output_format": %q,
-		"generated_at": %q,
+		"task_id": %s,
+		"task_reference_id": %s,
+		"control_id": %s,
+		"output_format": %s,
+		"generated_at": %s,
 		"generation_mode": "template-based"
 	},
-	"file_path": %q
+	"file_path": %s
 }`,
-		summaryText,
-		control.ID,
-		control.Name,
-		task.ID,
-		task.Name,
-		structuredSummary.Summary,
-		csgt.toJSONArray(structuredSummary.KeyRequirements),
-		csgt.toJSONArray(structuredSummary.VerificationPoints),
-		task.ID,
-		task.ReferenceID,
-		control.ID,
-		outputFormat,
-		time.Now().Format(time.RFC3339),
-		filePath)
+		asJSON(summaryText),
+		asJSON(control.ID),
+		asJSON(control.Name),
+		asJSON(task.ID),
+		asJSON(task.Name),
+		asJSON(structuredSummary.Summary),
+		asJSON(structuredSummary.KeyRequirements),
+		asJSON(structuredSummary.VerificationPoints),
+		asJSON(task.ID),
+		asJSON(task.ReferenceID),
+		asJSON(control.ID),
+		asJSON(outputFormat),
+		asJSON(time.Now().Format(time.RFC3339)),
+		asJSON(filePath))
 
 	// Create evidence source
 	source := &models.EvidenceSource{
@@ -331,58 +330,18 @@ func (csgt *ControlSummaryGeneratorTool) generateBasicSummary(context *models.Co
 		summary.WriteString("\n\n")
 	}
 
-	summary.WriteString("## Key Requirements\n")
-	summary.WriteString("• Review control implementation documentation\n")
-	summary.WriteString("• Verify technical control configurations\n")
-	summary.WriteString("• Collect evidence of control effectiveness\n\n")
-
-	summary.WriteString("## Verification Points\n")
-	summary.WriteString("• Configuration screenshots or exports\n")
-	summary.WriteString("• Audit logs demonstrating control operation\n")
-	summary.WriteString("• Testing evidence showing control effectiveness\n\n")
-
 	summary.WriteString("---\n")
-	summary.WriteString("*This summary was generated using template-based analysis to focus on evidence collection requirements.*\n")
+	summary.WriteString("*Written from the stored records. No model was used.*\n")
 
 	return summary.String()
 }
 
-// extractStructuredSummary extracts structured data from the generated summary text
-func (csgt *ControlSummaryGeneratorTool) extractStructuredSummary(summaryText string, task *domain.EvidenceTask, control *domain.Control) models.AIControlSummary {
-	// This is a simplified extraction - in a real implementation, you might use
-	// more sophisticated parsing or generate structured data directly from the template
-
-	// Extract summary (first paragraph or sentence)
-	lines := strings.Split(summaryText, "\n")
-	var summary string
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "**") {
-			summary = line
-			break
-		}
-	}
-
-	// Default key requirements
-	keyRequirements := []string{
-		"Review control implementation documentation",
-		"Verify technical control configurations",
-		"Collect evidence of control effectiveness",
-	}
-
-	// Default verification points
-	verificationPoints := []string{
-		"Configuration screenshots or exports",
-		"Audit logs demonstrating control operation",
-		"Testing evidence showing control effectiveness",
-	}
-
+// structuredSummary takes its fields from the stored records. What the records
+// do not say stays empty.
+func (csgt *ControlSummaryGeneratorTool) structuredSummary(task *domain.EvidenceTask, control *domain.Control, text string) models.AIControlSummary {
 	return models.AIControlSummary{
-		ControlID:          control.ID,
-		ControlName:        control.Name,
-		Summary:            summary,
-		KeyRequirements:    keyRequirements,
-		VerificationPoints: verificationPoints,
+		ControlID: control.ID, ControlName: control.Name, Summary: firstParagraph(text),
+		KeyRequirements: listItems(text), VerificationPoints: listItems(task.Guidance),
 	}
 }
 
@@ -463,23 +422,6 @@ func (csgt *ControlSummaryGeneratorTool) calculateRelevance(task *domain.Evidenc
 	}
 
 	return base
-}
-
-func (csgt *ControlSummaryGeneratorTool) toJSONArray(items []string) string {
-	if len(items) == 0 {
-		return "[]"
-	}
-
-	var result strings.Builder
-	result.WriteString("[")
-	for i, item := range items {
-		if i > 0 {
-			result.WriteString(", ")
-		}
-		result.WriteString(fmt.Sprintf("%q", item))
-	}
-	result.WriteString("]")
-	return result.String()
 }
 
 func (csgt *ControlSummaryGeneratorTool) Category() string {

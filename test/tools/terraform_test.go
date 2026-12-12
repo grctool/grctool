@@ -654,17 +654,14 @@ func TestTerraformTool_ErrorHandling(t *testing.T) {
 	})
 
 	t.Run("Nonexistent Scan Paths", func(t *testing.T) {
-		// Tool should handle nonexistent paths gracefully
+		// An empty result would look like a finding
 		ctx := context.Background()
 		params := map[string]interface{}{
 			"analysis_type": "security_controls",
 		}
 
-		result, source, err := tool.Execute(ctx, params)
-		require.NoError(t, err)
-		assert.NotNil(t, source)
-		// Should return appropriate message for no files found
-		assert.NotEmpty(t, result)
+		_, _, err := tool.Execute(ctx, params)
+		require.ErrorContains(t, err, "/nonexistent/path")
 	})
 }
 
@@ -725,13 +722,7 @@ resource "aws_s3_bucket" "another" {
 			"analysis_type": "security_controls",
 		}
 
-		result, source, err := tool.Execute(ctx, params)
-		// Tool should handle syntax errors gracefully
-		require.NoError(t, err)
-		assert.NotNil(t, source)
-
-		// Should report syntax issues or skip invalid files
-		assert.NotEmpty(t, result)
-		// May contain error messages about syntax issues
+		_, _, err := tool.Execute(ctx, params)
+		require.ErrorContains(t, err, "invalid.tf: the block that starts at line 3 has no end")
 	})
 }

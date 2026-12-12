@@ -16,11 +16,8 @@
 package terraform
 
 import (
-	"bufio"
 	"context"
 	"fmt"
-	"github.com/grctool/grctool/internal/naming"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -32,211 +29,46 @@ import (
 	"github.com/grctool/grctool/internal/models"
 )
 
-// Analyzer provides Terraform configuration scanning capabilities with multiple strategies
+// Analyzer provides Terraform configuration scanning capabilities
 type Analyzer struct {
-	config   *config.TerraformToolConfig
-	logger   logger.Logger
-	strategy AnalysisStrategy
+	config *config.TerraformToolConfig
+	logger logger.Logger
 }
 
-// NewAnalyzer creates a new Terraform analyzer with the base strategy
+// NewAnalyzer creates a new Terraform analyzer
 func NewAnalyzer(cfg *config.Config, log logger.Logger) *Analyzer {
 	return &Analyzer{
-		config:   &cfg.Evidence.Tools.Terraform,
-		logger:   log,
-		strategy: &BaseAnalysisStrategy{logger: log},
+		config: &cfg.Evidence.Tools.Terraform,
+		logger: log,
 	}
 }
 
-// NewEnhancedAnalyzer creates a new Terraform analyzer with the enhanced strategy
-func NewEnhancedAnalyzer(cfg *config.Config, log logger.Logger) *Analyzer {
-	analyzer := NewAnalyzer(cfg, log)
-	analyzer.strategy = &EnhancedAnalysisStrategy{
-		BaseAnalysisStrategy: BaseAnalysisStrategy{logger: log},
-	}
-	return analyzer
-}
-
-// SetStrategy allows changing the analysis strategy
-func (a *Analyzer) SetStrategy(strategy AnalysisStrategy) {
-	a.strategy = strategy
-}
-
-// ScanForResources scans Terraform files for specific resource types
+// ScanForResources returns the resources of these types, or of every type, in
+// the configured scan paths.
 func (a *Analyzer) ScanForResources(ctx context.Context, resourceTypes []string) ([]models.TerraformScanResult, error) {
-	if !a.config.Enabled {
-		return nil, fmt.Errorf("terraform tool is not enabled")
-	}
-
-	var allResults []models.TerraformScanResult
-
-	for _, scanPath := range a.config.ScanPaths {
-		results, err := a.scanPath(ctx, scanPath, resourceTypes)
-		if err != nil {
-			continue
-		}
-		allResults = append(allResults, results...)
-	}
-
-	// Apply strategy-specific analysis
-	return a.strategy.Analyze(allResults)
+	results, _, err := a.Scan(ctx, Query{Block: "resource", Types: resourceTypes})
+	return results, err
 }
 
-// ScanPath scans a specific path for Terraform files (public method for external use)
+// ScanPath returns the resources below one path.
 func (a *Analyzer) ScanPath(ctx context.Context, scanPath string, resourceTypes []string) ([]models.TerraformScanResult, error) {
 	if !a.config.Enabled {
 		return nil, fmt.Errorf("terraform tool is not enabled")
 	}
-
-	results, err := a.scanPath(ctx, scanPath, resourceTypes)
-	if err != nil {
-		return nil, err
-	}
-
-	// Apply strategy-specific analysis
-	return a.strategy.Analyze(results)
-}
-
-// scanPath scans a specific path for Terraform files
-func (a *Analyzer) scanPath(ctx context.Context, scanPath string, resourceTypes []string) ([]models.TerraformScanResult, error) {
-	var results []models.TerraformScanResult
-
-	// Expand glob patterns and walk directories
-	err := filepath.Walk(scanPath, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil // Continue walking
-		}
-
-		// Skip directories
-		if info.IsDir() {
-			return nil
-		}
-
-		// Check if file matches include patterns
-		if !a.matchesPatterns(path, a.config.IncludePatterns) {
-			return nil
-		}
-
-		// Check if file matches exclude patterns
-		if a.matchesPatterns(path, a.config.ExcludePatterns) {
-			return nil
-		}
-
-		// Scan the file for resources
-		fileResults, err := a.scanFile(ctx, path, resourceTypes)
-		if err != nil {
-			return nil // Continue processing other files
-		}
-
-		results = append(results, fileResults...)
-		return nil
-	})
-
-	if err != nil {
-		return nil, fmt.Errorf("failed to walk path %s: %w", scanPath, err)
-	}
-
-	return results, nil
-}
-
-// scanFile scans a single Terraform file for resource blocks
-func (a *Analyzer) scanFile(ctx context.Context, filePath string, resourceTypes []string) ([]models.TerraformScanResult, error) {
-	file, err := naming.OpenRegularFile(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open file %s: %w", filePath, err)
-	}
-	defer file.Close()
-
-	var results []models.TerraformScanResult
-	scanner := bufio.NewScanner(file)
-	lineNum := 0
-	inResourceBlock := false
-	currentResource := &models.TerraformScanResult{}
-	braceDepth := 0
-	resourceContent := strings.Builder{}
-
-	// Regular expressions for parsing Terraform
-	resourcePattern := regexp.MustCompile(`^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{`)
-	variablePattern := regexp.MustCompile(`^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=`)
-
-	for scanner.Scan() {
-		lineNum++
-		line := scanner.Text()
-		trimmedLine := strings.TrimSpace(line)
-
-		// Check for resource block start
-		if !inResourceBlock {
-			matches := resourcePattern.FindStringSubmatch(trimmedLine)
-			if len(matches) == 3 {
-				resourceType := matches[1]
-				resourceName := matches[2]
-
-				// Check if this resource type is of interest
-				if a.isResourceTypeOfInterest(resourceType, resourceTypes) {
-					inResourceBlock = true
-					braceDepth = 1
-					currentResource = &models.TerraformScanResult{
-						FilePath:          filePath,
-						ResourceType:      resourceType,
-						ResourceName:      resourceName,
-						LineStart:         lineNum,
-						Configuration:     make(map[string]interface{}),
-						SecurityRelevance: a.getSecurityRelevance(resourceType),
-					}
-					resourceContent.Reset()
-					resourceContent.WriteString(line + "\n")
-				}
-			}
-			continue
-		}
-
-		// If we're in a resource block, track braces and content
-		resourceContent.WriteString(line + "\n")
-
-		// Count braces to determine when block ends
-		openBraces := strings.Count(line, "{")
-		closeBraces := strings.Count(line, "}")
-		braceDepth += openBraces - closeBraces
-
-		// Parse configuration within the resource block
-		if braceDepth > 0 {
-			a.parseResourceConfiguration(trimmedLine, currentResource, variablePattern)
-		}
-
-		// Check if resource block has ended
-		if braceDepth <= 0 {
-			currentResource.LineEnd = lineNum
-			currentResource.Configuration["_content"] = resourceContent.String()
-			results = append(results, *currentResource)
-
-			// Reset for next resource
-			inResourceBlock = false
-			currentResource = &models.TerraformScanResult{}
-		}
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error scanning file %s: %w", filePath, err)
-	}
-
-	return results, nil
+	results, _, err := a.scanPaths(ctx, []string{scanPath}, Query{Block: "resource", Types: resourceTypes})
+	return results, err
 }
 
 // matchesPatterns checks if a file path matches any of the given glob patterns
 func (a *Analyzer) matchesPatterns(filePath string, patterns []string) bool {
 	for _, pattern := range patterns {
-		matched, err := filepath.Match(pattern, filepath.Base(filePath))
-		if err != nil {
-			continue
-		}
-		if matched {
+		if matched, err := filepath.Match(pattern, filepath.Base(filePath)); err == nil && matched {
 			return true
 		}
-
-		// Also check if the full path matches (for patterns with directories)
+		// A pattern with folders matches the end of the path, or all of it.
 		if strings.Contains(pattern, "/") {
-			matched, err = filepath.Match(pattern, filePath)
-			if err == nil && matched {
+			expression, err := regexp.Compile(`(^|/)` + globExpression(pattern) + `$`)
+			if err == nil && expression.MatchString(filepath.ToSlash(filePath)) {
 				return true
 			}
 		}
@@ -347,6 +179,8 @@ func (a *Analyzer) getSecurityRelevance(resourceType string) []string {
 		"aws_s3_bucket_public_access_block": {"CC6.8", "CC6.3"},
 		"aws_ebs_encryption_by_default":     {"CC6.8"},
 		"aws_rds_cluster":                   {"CC6.8", "CC7.2"},
+		"aws_db_instance":                   {"CC6.8", "CC7.2"},
+		"aws_ebs_volume":                    {"CC6.8"},
 
 		// AWS Monitoring & Logging
 		"aws_cloudtrail":                    {"CC7.2", "CC7.4"},
@@ -558,70 +392,3 @@ func (a *Analyzer) escapeCSV(value string) string {
 	}
 	return value
 }
-
-// calculateRelevance calculates the relevance score based on scan results
-func (a *Analyzer) calculateRelevance(results []models.TerraformScanResult) float64 {
-	if len(results) == 0 {
-		return 0.0
-	}
-
-	// Base relevance on number of results and security relevance
-	relevance := 0.5 // Base score
-
-	// More results increase relevance
-	if len(results) >= 10 {
-		relevance += 0.2
-	} else if len(results) >= 5 {
-		relevance += 0.1
-	}
-
-	// Check for high-value resource types
-	highValueTypes := map[string]bool{
-		"aws_iam_role":                      true,
-		"aws_iam_policy":                    true,
-		"aws_s3_bucket":                     true,
-		"aws_security_group":                true,
-		"aws_kms_key":                       true,
-		"aws_cloudtrail":                    true,
-		"aws_config_configuration_recorder": true,
-	}
-
-	highValueCount := 0
-	for _, result := range results {
-		if highValueTypes[result.ResourceType] {
-			highValueCount++
-		}
-	}
-
-	if highValueCount >= 5 {
-		relevance += 0.3
-	} else if highValueCount >= 2 {
-		relevance += 0.2
-	} else if highValueCount >= 1 {
-		relevance += 0.1
-	}
-
-	// Cap at 1.0
-	if relevance > 1.0 {
-		relevance = 1.0
-	}
-
-	return relevance
-}
-
-// Implementation of AnalysisStrategy interfaces
-
-// Analyze implements BaseAnalysisStrategy
-func (bas *BaseAnalysisStrategy) Analyze(results []models.TerraformScanResult) ([]models.TerraformScanResult, error) {
-	// Base strategy just returns results as-is
-	return results, nil
-}
-
-// Analyze implements EnhancedAnalysisStrategy with caching and filtering
-func (eas *EnhancedAnalysisStrategy) Analyze(results []models.TerraformScanResult) ([]models.TerraformScanResult, error) {
-	// Enhanced analysis would include caching, filtering, and bounded snippets
-	// For now, return results as-is but this could be expanded
-	return results, nil
-}
-
-// Enhanced analyzer methods for caching and filtering

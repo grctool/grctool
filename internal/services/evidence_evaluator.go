@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/tools/github"
 )
 
 // ErrNoEvidence means a window has no evidence files to evaluate.
@@ -96,6 +98,9 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 	s.evaluateRequirementsMatch(task, windowState, result)
 	s.evaluateQuality(task, windowState, result)
 	s.evaluateControlAlignment(task, windowState, result)
+	if err := findPlaceholders(files, result); err != nil {
+		return nil, err
+	}
 
 	// Calculate overall score and determine status
 	result.CalculateOverallScore()
@@ -111,6 +116,21 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 		logger.String("status", string(result.OverallStatus)))
 
 	return result, nil
+}
+
+// findPlaceholders adds a critical issue for each file that is no evidence at
+// all, so the window fails whatever its score.
+func findPlaceholders(files []naming.WindowFile, result *models.EvaluationResult) error {
+	for _, file := range files {
+		content, err := os.ReadFile(file.Path)
+		if err != nil {
+			return fmt.Errorf("failed to read evidence file: %w", err)
+		}
+		if github.IsPlaceholder(content) {
+			result.AddIssue(models.IssueCritical, "content", github.PlaceholderAdvice, file.Name, "Run the GitHub tool again")
+		}
+	}
+	return nil
 }
 
 // hasScorableFile reports whether the scan found an evidence file. Hidden files
@@ -191,6 +211,9 @@ func (s *EvidenceEvaluatorService) EvaluateSubfolder(ctx context.Context, taskRe
 	s.evaluateRequirementsMatch(task, windowState, result)
 	s.evaluateQuality(task, windowState, result)
 	s.evaluateControlAlignment(task, windowState, result)
+	if err := findPlaceholders(files, result); err != nil {
+		return nil, err
+	}
 
 	// Calculate overall score and determine status
 	result.CalculateOverallScore()

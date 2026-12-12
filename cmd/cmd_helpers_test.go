@@ -343,8 +343,8 @@ func TestIdentifyApplicableToolsForAssembly(t *testing.T) {
 			Description: "Show infrastructure configuration",
 		}
 		result := identifyApplicableToolsForAssembly(task, nil)
-		assert.Contains(t, result, "terraform-security-indexer")
-		assert.Contains(t, result, "terraform-security-analyzer")
+		assert.Contains(t, result, "terraform-scanner")
+		assert.Contains(t, result, "terraform-hcl-parser")
 	})
 
 	t.Run("github task", func(t *testing.T) {
@@ -618,91 +618,6 @@ func TestPolicySubcommandHelp(t *testing.T) {
 // evidence.go — evidence.FormatContextAsMarkdown (boost from 72.3%)
 // ============================================================
 
-func TestFormatContextAsMarkdownFull(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now()
-	task := &domain.EvidenceTask{
-		ReferenceID:        "ET-0001",
-		Name:               "Access Control Evidence",
-		Framework:          "SOC2",
-		Priority:           "high",
-		CollectionInterval: "quarterly",
-		NextDue:            &now,
-		Description:        "Demonstrate access controls",
-		Controls:           []string{"CC-6.1", "CC-6.3"},
-		TugboatURL:         "https://app.tugboatlogic.com/task/1",
-	}
-
-	ctx := &evidence.EvidenceGenerationContext{
-		Task: task,
-		RelatedControls: []domain.Control{
-			{ReferenceID: "CC-6.1", Name: "Logical Access", Description: "Controls logical access"},
-			{ReferenceID: "CC-6.3", Name: "Physical Access"},
-		},
-		ApplicableTools:  []string{"terraform-security-indexer", "github-permissions"},
-		ExistingEvidence: []string{"previous-evidence.csv", "old-report.md"},
-		SourceLocations: map[string]string{
-			"Terraform": "/infrastructure/terraform",
-			"GitHub":    "https://github.com/org/repo",
-		},
-		PreviousWindows: []string{"2025-Q3", "2025-Q2"},
-	}
-
-	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
-
-	assert.Contains(t, result, "ET-0001")
-	assert.Contains(t, result, "Access Control Evidence")
-	assert.Contains(t, result, "SOC2")
-	assert.Contains(t, result, "quarterly")
-	assert.Contains(t, result, "Demonstrate access controls")
-	assert.Contains(t, result, "CC-6.1")
-	assert.Contains(t, result, "Logical Access")
-	assert.Contains(t, result, "Controls logical access")
-	assert.Contains(t, result, "terraform-security-indexer")
-	assert.Contains(t, result, "previous-evidence.csv")
-	assert.Contains(t, result, "2 window(s)")
-	assert.Contains(t, result, "Terraform")
-	assert.Contains(t, result, "Tugboat Task")
-}
-
-func TestFormatContextAsMarkdownMinimal(t *testing.T) {
-	t.Parallel()
-
-	task := &domain.EvidenceTask{
-		ReferenceID: "ET-0002",
-		Name:        "Simple Task",
-	}
-
-	ctx := &evidence.EvidenceGenerationContext{
-		Task: task,
-	}
-
-	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
-	assert.Contains(t, result, "ET-0002")
-	assert.Contains(t, result, "No automated tools identified")
-	assert.Contains(t, result, "Manually collect")
-}
-
-func TestFormatContextAsMarkdownControlIDsOnly(t *testing.T) {
-	t.Parallel()
-
-	task := &domain.EvidenceTask{
-		ReferenceID: "ET-0003",
-		Name:        "Task With Control IDs",
-		Controls:    []string{"CC-6.1", "CC-7.2"},
-	}
-
-	ctx := &evidence.EvidenceGenerationContext{
-		Task: task,
-		// No RelatedControls, just task.Controls
-	}
-
-	result := evidence.FormatContextAsMarkdown(ctx, task, "2025-Q4")
-	assert.Contains(t, result, "CC-6.1")
-	assert.Contains(t, result, "CC-7.2")
-}
-
 // ============================================================
 // evidence.go — createToolRequestForEvidence
 // ============================================================
@@ -718,17 +633,18 @@ func TestCreateToolRequestForEvidence(t *testing.T) {
 
 	cfg := &config.Config{}
 
-	t.Run("terraform-security-indexer", func(t *testing.T) {
+	t.Run("terraform-hcl-parser", func(t *testing.T) {
 		t.Parallel()
-		req := createToolRequestForEvidence(task, "terraform-security-indexer", cfg)
-		assert.Equal(t, "ET-0001", req["task_ref"])
-		assert.Equal(t, "control_mapping", req["query_type"])
+		cfgWithPaths := &config.Config{}
+		cfgWithPaths.Evidence.Tools.Terraform.ScanPaths = []string{"infra"}
+		req := createToolRequestForEvidence(task, "terraform-hcl-parser", cfgWithPaths)
+		assert.Equal(t, []string{"infra"}, req["scan_paths"])
 	})
 
-	t.Run("terraform-security-analyzer", func(t *testing.T) {
+	t.Run("docs-reader", func(t *testing.T) {
 		t.Parallel()
-		req := createToolRequestForEvidence(task, "terraform-security-analyzer", cfg)
-		assert.Equal(t, "all", req["security_domain"])
+		req := createToolRequestForEvidence(task, "docs-reader", cfg)
+		assert.Equal(t, task.Name, req["query"])
 	})
 
 	t.Run("github-permissions with repo", func(t *testing.T) {
@@ -1703,28 +1619,6 @@ func TestSaveAssemblyContext(t *testing.T) {
 // ============================================================
 // evidence.go — saveEvidenceContext (saves markdown context)
 // ============================================================
-
-func TestSaveEvidenceContext(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	task := &domain.EvidenceTask{
-		ID:          "327992",
-		ReferenceID: "ET-0001",
-		Name:        "Access Control Evidence",
-	}
-
-	contextContent := "# Evidence Context\n\nThis is test context content."
-
-	contextPath, err := saveEvidenceContext(task, "2025-Q4", contextContent, tmpDir)
-	require.NoError(t, err)
-	assert.NotEmpty(t, contextPath)
-	assert.FileExists(t, contextPath)
-
-	// Verify content
-	data, err := os.ReadFile(contextPath)
-	require.NoError(t, err)
-	assert.Equal(t, contextContent, string(data))
-}
 
 // ============================================================
 // validate_data.go — displayValidationSummary

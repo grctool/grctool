@@ -26,24 +26,18 @@ import (
 var terraformHCLCmd = &cobra.Command{
 	Use:   "terraform-hcl-parser",
 	Short: "Comprehensive HCL parser for Terraform manifests with infrastructure topology analysis",
-	Long: `The terraform-hcl-parser tool provides comprehensive parsing of Terraform HCL files with:
+	Long: `Read Terraform code (.tf files, never state files) and report:
 
-• Full HCL syntax parsing using hashicorp/hcl/v2
-• Infrastructure topology mapping
-• Multi-AZ pattern detection
-• High availability analysis  
-• Security configuration analysis
-• SOC2 control mapping
-• Resource dependency analysis
+- resources, data sources, variables, locals, outputs, module calls, providers
+- what each resource, data source and module call refers to
+- which databases, caches, load balancers and auto scaling groups are set up
+  more than once
+- findings of a fixed list of security checks, with their SOC 2 controls
 
-This tool parses .tf files only (NO state files, NO secrets) and extracts:
-- All resource declarations with full configuration
-- Variables, locals, outputs, and module calls
-- Provider configurations and versions
-- Multi-availability zone patterns
-- High availability configurations
-- Security-relevant findings
-- Infrastructure relationships
+The checks judge what the code says. A value that comes from a variable or from
+another resource is reported as not decided. Each report lists the checks that
+ran and the files that could not be read. Secrets written in the code are
+replaced with (redacted).
 
 Output formats: detailed (JSON), summary (Markdown), security-only (Markdown)`,
 	RunE: runTerraformHCL,
@@ -67,25 +61,25 @@ func init() {
 
 	// Scan configuration
 	terraformHCLCmd.Flags().StringSliceVar(&terraformHCLOpts.scanPaths, "scan-paths", nil,
-		"Paths to scan for Terraform files (supports globs)")
+		"Files or folders to read; * and ** match names")
 	terraformHCLCmd.Flags().BoolVar(&terraformHCLOpts.includeModules, "include-modules", true,
-		"Include module dependencies in analysis")
+		"List module calls, and what depends on them")
 
 	// Analysis options
 	terraformHCLCmd.Flags().BoolVar(&terraformHCLOpts.analyzeSecurity, "analyze-security", true,
-		"Perform security analysis and generate findings")
+		"Run the security checks")
 	terraformHCLCmd.Flags().BoolVar(&terraformHCLOpts.analyzeHA, "analyze-ha", true,
-		"Analyze high availability and multi-AZ configurations")
+		"Say which resources are set up more than once")
 
 	// Control mapping
 	terraformHCLCmd.Flags().StringSliceVar(&terraformHCLOpts.controlMapping, "control-mapping", nil,
-		"Specific SOC2 control codes to map resources to (e.g., CC6.1,CC6.8)")
+		"Only the checks and relations of these SOC 2 controls (e.g., CC6.1,CC6.8)")
 
 	// Output options
 	terraformHCLCmd.Flags().StringVar(&terraformHCLOpts.outputFormat, "output-format", "summary",
 		"Output format: detailed, summary, or security-only")
 	terraformHCLCmd.Flags().BoolVar(&terraformHCLOpts.includeDiags, "include-diagnostics", false,
-		"Include HCL parsing diagnostics in output")
+		"List the errors and warnings of the HCL parser for each file (detailed format)")
 
 	// Mark required flags
 	_ = terraformHCLCmd.MarkFlagRequired("scan-paths") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
@@ -118,6 +112,7 @@ func runTerraformHCL(cmd *cobra.Command, args []string) error {
 		"include_modules":  BoolRule,
 		"analyze_security": BoolRule,
 		"analyze_ha":       BoolRule,
+		"control_mapping":  {Type: "string_array"},
 		"output_format": {
 			Required:      true,
 			Type:          "string",
@@ -178,10 +173,9 @@ var terraformHCLAnalyzeCmd = &cobra.Command{
 	Long: `Quick analysis of Terraform configurations with smart defaults.
 
 This command provides a simplified interface for common analysis tasks:
-- Scans specified paths for .tf files
-- Performs comprehensive security and HA analysis
-- Outputs summary in markdown format
-- Maps findings to common SOC2 controls
+- Reads the .tf files in the paths
+- Runs the security checks and the high availability analysis
+- Writes a summary in Markdown
 
 Example:
   grctool tool terraform-hcl-parser analyze ./terraform/
@@ -196,9 +190,9 @@ func init() {
 
 	// Analysis specific options
 	terraformHCLAnalyzeCmd.Flags().BoolVar(&terraformHCLOpts.analyzeSecurity, "security", true,
-		"Enable security analysis")
+		"Run the security checks")
 	terraformHCLAnalyzeCmd.Flags().BoolVar(&terraformHCLOpts.analyzeHA, "high-availability", true,
-		"Enable high availability analysis")
+		"Say which resources are set up more than once")
 	terraformHCLAnalyzeCmd.Flags().StringVar(&terraformHCLOpts.outputFormat, "format", "summary",
 		"Output format: detailed, summary, security-only")
 }
@@ -223,13 +217,10 @@ func runTerraformHCLAnalyze(cmd *cobra.Command, args []string) error {
 var terraformHCLSecurityCmd = &cobra.Command{
 	Use:   "security [paths...]",
 	Short: "Security-focused analysis of Terraform configurations",
-	Long: `Performs comprehensive security analysis of Terraform configurations.
-
-This command focuses specifically on security aspects:
-- Identifies misconfigurations and security risks
-- Maps findings to SOC2 security controls
-- Analyzes encryption, access controls, and network security
-- Outputs security-only report with remediation guidance
+	Long: `Run the security checks on Terraform code: open network rules, missing
+encryption, public buckets and databases, policies that allow every action,
+secrets in the code, and more. The report lists every check that ran, and gives
+each finding its file, line, SOC 2 controls and a recommendation.
 
 Example:
   grctool tool terraform-hcl-parser security ./terraform/
@@ -242,7 +233,7 @@ func init() {
 	terraformHCLCmd.AddCommand(terraformHCLSecurityCmd)
 
 	terraformHCLSecurityCmd.Flags().StringSliceVar(&terraformHCLOpts.controlMapping, "controls", nil,
-		"Specific security controls to focus on (e.g., CC6.8,CC7.1)")
+		"Only the checks of these controls (e.g., CC6.8,CC7.1)")
 }
 
 // runTerraformHCLSecurity executes security-focused analysis
@@ -270,14 +261,9 @@ func runTerraformHCLSecurity(cmd *cobra.Command, args []string) error {
 var terraformHCLTopologyCmd = &cobra.Command{
 	Use:   "topology [paths...]",
 	Short: "Analyze infrastructure topology and high availability patterns",
-	Long: `Analyzes infrastructure topology with focus on high availability and multi-AZ patterns.
-
-This command provides detailed infrastructure topology analysis:
-- Maps resource relationships and dependencies
-- Identifies multi-AZ configurations
-- Analyzes high availability patterns
-- Reports single points of failure
-- Evaluates load balancing and auto-scaling setups
+	Long: `Report what each resource depends on, and which databases, caches, load
+balancers and auto scaling groups the code sets up once or more than once. A
+setup that depends on a variable is reported as not decided.
 
 Example:
   grctool tool terraform-hcl-parser topology ./terraform/
@@ -290,7 +276,7 @@ func init() {
 	terraformHCLCmd.AddCommand(terraformHCLTopologyCmd)
 
 	terraformHCLTopologyCmd.Flags().StringVar(&terraformHCLOpts.outputFormat, "format", "summary",
-		"Output format for topology analysis")
+		"Output format: detailed or summary")
 }
 
 // runTerraformHCLTopology executes topology analysis
@@ -312,13 +298,9 @@ func runTerraformHCLTopology(cmd *cobra.Command, args []string) error {
 var terraformHCLValidateCmd = &cobra.Command{
 	Use:   "validate [paths...]",
 	Short: "Validate Terraform HCL syntax and report parsing issues",
-	Long: `Validates Terraform HCL syntax and reports parsing diagnostics.
-
-This command focuses on HCL syntax validation:
-- Parses all .tf files for syntax errors
-- Reports detailed diagnostic information
-- Identifies problematic expressions and blocks
-- Provides line-by-line error details
+	Long: `Parse the .tf files and report syntax errors with their file and line. The
+command fails when nothing could be read. It does not check resource types or
+settings; terraform validate does that.
 
 Example:
   grctool tool terraform-hcl-parser validate ./terraform/
@@ -331,7 +313,7 @@ func init() {
 	terraformHCLCmd.AddCommand(terraformHCLValidateCmd)
 
 	terraformHCLValidateCmd.Flags().BoolVar(&terraformHCLOpts.includeDiags, "include-warnings", false,
-		"Include warnings in diagnostic output")
+		"Also list the warnings of the HCL parser")
 }
 
 // runTerraformHCLValidate executes syntax validation

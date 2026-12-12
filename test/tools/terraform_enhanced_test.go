@@ -155,10 +155,10 @@ func TestTerraformEnhancedTool_SOC2Fixtures(t *testing.T) {
 		assert.NotEmpty(t, result)
 		assert.NotNil(t, source)
 
-		// Should find access control resources
+		// Security groups relate to CC6.6 and CC7.1, not to CC6.1
 		assert.Contains(t, result, "aws_iam_role")
 		assert.Contains(t, result, "aws_iam_policy")
-		assert.Contains(t, result, "aws_security_group")
+		assert.NotContains(t, result, "## aws_security_group")
 
 		// Check markdown format
 		assert.Contains(t, result, "# Enhanced Terraform Security Configuration Evidence")
@@ -181,9 +181,9 @@ func TestTerraformEnhancedTool_SOC2Fixtures(t *testing.T) {
 		assert.NotEmpty(t, result)
 		assert.NotNil(t, source)
 
-		// Should find audit logging resources
-		assert.Contains(t, result, "aws_cloudtrail")
-		assert.Contains(t, result, "aws_cloudwatch_log_group")
+		// CloudTrail and log groups relate to CC7.2, not to CC8.1
+		assert.NotContains(t, result, "\naws_cloudtrail,")
+		assert.NotContains(t, result, "\naws_cloudwatch_log_group,")
 		assert.Contains(t, result, "aws_config_configuration_recorder")
 
 		// Check CSV format
@@ -293,7 +293,7 @@ resource "aws_s3_bucket" "public" {
 		assert.NotEmpty(t, result)
 		assert.NotNil(t, source)
 
-		// Should find all resources since pattern filtering is not implemented
+		assert.NotContains(t, result, "aws_security_group")
 		assert.Contains(t, result, "aws_kms_key")
 		assert.Contains(t, result, "aws_s3_bucket_encryption")
 		assert.Contains(t, result, "enable_key_rotation")
@@ -313,7 +313,7 @@ resource "aws_s3_bucket" "public" {
 		assert.NotEmpty(t, result)
 		assert.NotNil(t, source)
 
-		// Should find all resources since pattern filtering is not implemented
+		assert.NotContains(t, result, "aws_kms_key")
 		assert.Contains(t, result, "aws_security_group")
 		assert.Contains(t, result, "web") // Security group name
 	})
@@ -724,11 +724,8 @@ func TestTerraformEnhancedTool_EnhancedErrorHandling(t *testing.T) {
 			"output_format": "csv",
 		}
 
-		result, source, err := tool.Execute(ctx, params)
-		// Should handle gracefully and ignore invalid regex
-		require.NoError(t, err)
-		assert.NotNil(t, source)
-		assert.NotEmpty(t, result)
+		_, _, err := tool.Execute(ctx, params)
+		require.ErrorContains(t, err, "not a regular expression")
 	})
 
 	t.Run("Max Results Limiting", func(t *testing.T) {

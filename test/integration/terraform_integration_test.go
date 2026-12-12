@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,6 @@ func TestTerraformAnalysis_CompleteInfra(t *testing.T) {
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_instance", "aws_autoscaling_group", "aws_rds_cluster"},
 			"pattern":        "multi.az|availability.zone|multi_az",
-			"control_hint":   "ET103",
 			"output_format":  "json",
 			"use_cache":      false,
 		}
@@ -138,13 +138,13 @@ func TestTerraformAnalysis_CompleteInfra(t *testing.T) {
 		// Should be in CSV format
 		lines := strings.Split(result, "\n")
 		assert.Greater(t, len(lines), 1, "Should have header and data")
-		header := lines[0]
+		header := lines[slices.IndexFunc(lines, func(line string) bool { return !strings.HasPrefix(line, "#") })]
 		assert.Contains(t, header, "Resource Type")
 		assert.Contains(t, header, "Security Controls")
 
 		// Should find IAM resources
 		assert.Contains(t, result, "aws_iam")
-		assert.Contains(t, result, "security_group")
+		assert.NotContains(t, result, "\naws_security_group,", "security groups relate to CC6.6 and CC7.1")
 
 		// Check for access control principles
 		lowerResult := strings.ToLower(result)
@@ -162,7 +162,7 @@ func TestTerraformAnalysis_CompleteInfra(t *testing.T) {
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_cloudtrail", "aws_cloudwatch_log_group", "aws_config_configuration_recorder", "aws_s3_bucket_logging"},
 			"pattern":        "audit|log|trail|monitoring",
-			"control_hint":   "CC8.1",
+			"control_hint":   "CC7.2",
 			"output_format":  "json",
 			"use_cache":      false,
 		}
@@ -224,7 +224,7 @@ func TestTerraformSecurity_CrossModule(t *testing.T) {
 
 		// Should scan multiple modules
 		scanSummary := crossModuleData["scan_summary"].(map[string]interface{})
-		totalFiles := scanSummary["total_files"].(float64)
+		totalFiles := scanSummary["files_read"].(float64)
 		assert.Greater(t, totalFiles, 3.0, "Should scan multiple module files")
 
 		// Should find resources across modules

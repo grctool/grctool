@@ -25,23 +25,19 @@ import (
 // terraformAtmosCmd represents the atmos-stack-analyzer command
 var terraformAtmosCmd = &cobra.Command{
 	Use:   "atmos-stack-analyzer",
-	Short: "Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance",
-	Long: `The atmos-stack-analyzer tool provides comprehensive analysis of Atmos stack configurations with:
+	Short: "Read Atmos stack files, compare environments, and check their Terraform code",
+	Long: `Reads the Atmos stack files below evidence.tools.terraform.scan_paths: YAML
+files in a folder named stacks or environments, and files whose name ends in
+-stack.yaml.
 
-• Multi-environment stack analysis
-• Configuration drift detection between environments
-• Security compliance validation
-• SOC2 and ISO27001 framework mapping
-• Cross-environment consistency checking
-• Stack dependency analysis
+The report has the Terraform components of each stack with their variables,
+the differences between environments, and what the checks found in the stack
+files and in the Terraform code of the components. Secrets are left out.
 
-This tool analyzes Atmos stack configurations and identifies:
-- Environment-specific configuration variations
-- Security misconfigurations across environments
-- Compliance gaps and violations
-- Configuration drift between dev/staging/prod
-- Best practice deviations
-- Infrastructure consistency patterns
+Imports are not followed and nothing is read from a cloud account. The report
+names what could not be read. The command fails if there is no stack at all.
+
+The environment is the stage variable of a stack, or else a name in its path.
 
 Output formats: detailed_json, summary_markdown, compliance_csv, drift_report`,
 	RunE: runTerraformAtmos,
@@ -70,11 +66,11 @@ func init() {
 
 	// Analysis options
 	terraformAtmosCmd.Flags().StringVar(&terraformAtmosOpts.securityFocus, "security-focus", "all",
-		"Security domain to focus on: encryption, network, iam, monitoring, backup, all")
+		"Only findings of this kind: encryption, network, iam, monitoring, backup (no check covers it), all")
 	terraformAtmosCmd.Flags().StringSliceVar(&terraformAtmosOpts.complianceFrameworks, "compliance-frameworks", nil,
-		"Compliance frameworks to check against (e.g., SOC2,ISO27001,PCI)")
+		"Frameworks to list controls for (only SOC2 is mapped)")
 	terraformAtmosCmd.Flags().BoolVar(&terraformAtmosOpts.includeDriftAnalysis, "include-drift-analysis", true,
-		"Include configuration drift analysis between environments")
+		"Compare the stack files between environments")
 
 	// Output options
 	terraformAtmosCmd.Flags().StringVar(&terraformAtmosOpts.outputFormat, "output-format", "detailed_json",
@@ -168,15 +164,10 @@ func validateTerraformAtmosParams() error {
 // terraformAtmosDriftCmd analyzes configuration drift between environments
 var terraformAtmosDriftCmd = &cobra.Command{
 	Use:   "drift",
-	Short: "Analyze configuration drift between Atmos environments",
-	Long: `Analyzes configuration drift between environments in Atmos stacks.
-
-This command focuses specifically on identifying configuration variations:
-- Compares stack configurations across environments
-- Identifies unintended configuration differences
-- Highlights security-relevant drift
-- Reports inconsistent resource configurations
-- Provides environment parity analysis
+	Short: "Compare the Atmos stack files of the environments",
+	Long: `Compares the stack files of the first environment, in alphabetical order, with
+each other one: stacks and variables that one of them does not have, other
+components, and other values. What is deployed is not read.
 
 Example:
   grctool tool atmos-stack-analyzer drift
@@ -208,15 +199,9 @@ func runTerraformAtmosDrift(cmd *cobra.Command, args []string) error {
 // terraformAtmosSecurityCmd focuses on security analysis
 var terraformAtmosSecurityCmd = &cobra.Command{
 	Use:   "security",
-	Short: "Security-focused analysis of Atmos stack configurations",
-	Long: `Performs comprehensive security analysis of Atmos stack configurations.
-
-This command focuses specifically on security aspects:
-- Identifies security misconfigurations across environments
-- Maps findings to compliance frameworks
-- Analyzes encryption, IAM, network security settings
-- Checks for security best practices
-- Reports environment-specific security gaps
+	Short: "List security findings in Atmos stacks",
+	Long: `Lists what the checks find in the stacks and in the Terraform code of their
+components. The report names the checks and what it could not read.
 
 Example:
   grctool tool atmos-stack-analyzer security
@@ -240,26 +225,16 @@ func runTerraformAtmosSecurity(cmd *cobra.Command, args []string) error {
 	terraformAtmosOpts.includeDriftAnalysis = false
 	terraformAtmosOpts.outputFormat = "summary_markdown"
 
-	// Use common compliance frameworks if not specified
-	if len(terraformAtmosOpts.complianceFrameworks) == 0 {
-		terraformAtmosOpts.complianceFrameworks = []string{"SOC2", "ISO27001"}
-	}
-
 	return runTerraformAtmos(cmd, args)
 }
 
 // terraformAtmosComplianceCmd focuses on compliance mapping
 var terraformAtmosComplianceCmd = &cobra.Command{
 	Use:   "compliance",
-	Short: "Analyze Atmos stacks for compliance framework alignment",
-	Long: `Analyzes Atmos stack configurations for compliance with specific frameworks.
-
-This command provides compliance-focused analysis:
-- Maps stack configurations to compliance controls
-- Identifies compliance gaps across environments
-- Reports framework-specific violations
-- Generates compliance coverage reports
-- Provides remediation guidance
+	Short: "List the SOC 2 controls that findings in Atmos stacks belong to",
+	Long: `Lists for each stack how many findings it has and which SOC 2 controls they
+belong to. Only SOC 2 controls are mapped; the report says so for any other
+framework. It gives no score.
 
 Example:
   grctool tool atmos-stack-analyzer compliance
@@ -272,9 +247,12 @@ func init() {
 	terraformAtmosCmd.AddCommand(terraformAtmosComplianceCmd)
 
 	terraformAtmosComplianceCmd.Flags().StringSliceVar(&terraformAtmosOpts.complianceFrameworks, "compliance-frameworks", nil,
-		"Compliance frameworks to analyze (required)")
+		"Frameworks to list controls for (required; only SOC2 is mapped)")
 	terraformAtmosComplianceCmd.Flags().StringVar(&terraformAtmosOpts.outputFormat, "output-format", "compliance_csv",
 		"Output format for compliance report")
+
+	// The commands share their options, and registering a flag sets its default.
+	terraformAtmosOpts.outputFormat = "detailed_json"
 
 	_ = terraformAtmosComplianceCmd.MarkFlagRequired("compliance-frameworks") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
@@ -282,6 +260,10 @@ func init() {
 // runTerraformAtmosCompliance executes compliance analysis
 func runTerraformAtmosCompliance(cmd *cobra.Command, args []string) error {
 	// Configure for compliance analysis
+	terraformAtmosOpts.outputFormat, _ = cmd.Flags().GetString("output-format")
+	if !cmd.Flags().Changed("output-format") {
+		terraformAtmosOpts.outputFormat = "compliance_csv"
+	}
 	terraformAtmosOpts.securityFocus = "all"
 	terraformAtmosOpts.includeDriftAnalysis = false
 

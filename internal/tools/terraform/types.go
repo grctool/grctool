@@ -30,123 +30,6 @@ type EnhancedTerraformResult struct {
 	ContextLines   int    `json:"context_lines"`
 }
 
-// SecurityAnalysisResult contains the results of comprehensive security analysis
-type SecurityAnalysisResult struct {
-	AnalysisTimestamp   time.Time                     `json:"analysis_timestamp"`
-	SecurityDomain      string                        `json:"security_domain"`
-	RequestedControls   []string                      `json:"requested_controls"`
-	RequestedTasks      []string                      `json:"requested_tasks"`
-	SecurityResources   []SecurityResource            `json:"security_resources"`
-	EncryptionConfigs   []EncryptionConfig            `json:"encryption_configs"`
-	IAMConfigs          []IAMConfig                   `json:"iam_configs"`
-	NetworkConfigs      []NetworkConfig               `json:"network_configs"`
-	BackupConfigs       []BackupConfig                `json:"backup_configs"`
-	MonitoringConfigs   []MonitoringConfig            `json:"monitoring_configs"`
-	FilesAnalyzed       []string                      `json:"files_analyzed"`
-	SOC2ControlMapping  map[string][]SecurityResource `json:"soc2_control_mapping"`
-	EvidenceTaskMapping map[string][]SecurityResource `json:"evidence_task_mapping"`
-	ComplianceGaps      []ComplianceGap               `json:"compliance_gaps"`
-}
-
-// SecurityResource represents a generic security resource configuration
-type SecurityResource struct {
-	ResourceType      string                 `json:"resource_type"`
-	ResourceName      string                 `json:"resource_name"`
-	FilePath          string                 `json:"file_path"`
-	LineRange         string                 `json:"line_range"`
-	SecurityRelevance []string               `json:"security_relevance"`
-	Configuration     map[string]interface{} `json:"configuration"`
-	SecurityFindings  []SecurityFinding      `json:"security_findings"`
-}
-
-// SecurityFinding represents a security issue or observation
-type SecurityFinding struct {
-	Type           string   `json:"type"`
-	Severity       string   `json:"severity"`
-	Description    string   `json:"description"`
-	Recommendation string   `json:"recommendation"`
-	SOC2Controls   []string `json:"soc2_controls"`
-}
-
-// EncryptionConfig represents encryption-specific configuration
-type EncryptionConfig struct {
-	ResourceType        string `json:"resource_type"`
-	ResourceName        string `json:"resource_name"`
-	FilePath            string `json:"file_path"`
-	LineRange           string `json:"line_range"`
-	EncryptionEnabled   bool   `json:"encryption_enabled"`
-	EncryptionType      string `json:"encryption_type"`
-	KMSKeyID            string `json:"kms_key_id"`
-	EncryptionInTransit bool   `json:"encryption_in_transit"`
-}
-
-// IAMConfig represents IAM-specific configuration
-type IAMConfig struct {
-	ResourceType      string   `json:"resource_type"`
-	ResourceName      string   `json:"resource_name"`
-	FilePath          string   `json:"file_path"`
-	LineRange         string   `json:"line_range"`
-	AssumeRolePolicy  string   `json:"assume_role_policy"`
-	Policies          []string `json:"policies"`
-	ManagedPolicyARNs string   `json:"managed_policy_arns"`
-	Permissions       []string `json:"permissions"`
-}
-
-// NetworkConfig represents network-specific configuration
-type NetworkConfig struct {
-	ResourceType      string        `json:"resource_type"`
-	ResourceName      string        `json:"resource_name"`
-	FilePath          string        `json:"file_path"`
-	LineRange         string        `json:"line_range"`
-	VPCID             string        `json:"vpc_id"`
-	IngressRules      []NetworkRule `json:"ingress_rules"`
-	EgressRules       []NetworkRule `json:"egress_rules"`
-	SecurityGroups    []string      `json:"security_groups"`
-	AvailabilityZones []string      `json:"availability_zones"`
-}
-
-// NetworkRule represents a network access rule
-type NetworkRule struct {
-	Protocol string   `json:"protocol"`
-	FromPort string   `json:"from_port"`
-	ToPort   string   `json:"to_port"`
-	CIDR     []string `json:"cidr_blocks"`
-}
-
-// BackupConfig represents backup-specific configuration
-type BackupConfig struct {
-	ResourceType      string `json:"resource_type"`
-	ResourceName      string `json:"resource_name"`
-	FilePath          string `json:"file_path"`
-	LineRange         string `json:"line_range"`
-	BackupEnabled     bool   `json:"backup_enabled"`
-	RetentionPeriod   string `json:"retention_period"`
-	VersioningEnabled bool   `json:"versioning_enabled"`
-}
-
-// MonitoringConfig represents monitoring-specific configuration
-type MonitoringConfig struct {
-	ResourceType      string `json:"resource_type"`
-	ResourceName      string `json:"resource_name"`
-	FilePath          string `json:"file_path"`
-	LineRange         string `json:"line_range"`
-	LoggingEnabled    bool   `json:"logging_enabled"`
-	MonitoringEnabled bool   `json:"monitoring_enabled"`
-	AlertsConfigured  bool   `json:"alerts_configured"`
-	RetentionPeriod   string `json:"retention_period"`
-	EventTypes        string `json:"event_types"`
-}
-
-// ComplianceGap represents a potential compliance gap
-type ComplianceGap struct {
-	Type            string   `json:"type"`
-	Severity        string   `json:"severity"`
-	Description     string   `json:"description"`
-	SOC2Controls    []string `json:"soc2_controls"`
-	EvidenceTasks   []string `json:"evidence_tasks"`
-	Recommendations []string `json:"recommendations"`
-}
-
 // TerraformSnippet represents a suggested Terraform configuration snippet
 type TerraformSnippet struct {
 	ResourceType     string   `json:"resource_type"`
@@ -158,75 +41,7 @@ type TerraformSnippet struct {
 	SecurityFeatures []string `json:"security_features"`
 }
 
-// AnalysisStrategy defines the interface for different analysis strategies
-type AnalysisStrategy interface {
-	Analyze(results []models.TerraformScanResult) ([]models.TerraformScanResult, error)
-}
-
-// BaseAnalysisStrategy provides common analysis functionality
-type BaseAnalysisStrategy struct {
-	logger interface{} // Will be logger.Logger when used
-}
-
-// EnhancedAnalysisStrategy provides enhanced analysis and filtering.
-type EnhancedAnalysisStrategy struct {
-	BaseAnalysisStrategy
-}
-
-// HCLAnalysisStrategy provides comprehensive HCL parsing and analysis
-type HCLAnalysisStrategy struct {
-	BaseAnalysisStrategy
-}
-
-// SecurityAnalysisStrategy provides focused security analysis
-type SecurityAnalysisStrategy struct {
-	BaseAnalysisStrategy
-}
-
 // Atmos-specific types for stack configuration analysis
-
-// AtmosStackAnalysis contains the results of Atmos stack analysis
-type AtmosStackAnalysis struct {
-	AnalysisTimestamp  time.Time                        `json:"analysis_timestamp"`
-	Environments       []string                         `json:"environments"`
-	Stacks             []AtmosStack                     `json:"stacks"`
-	DriftIssues        []ConfigurationDrift             `json:"drift_issues"`
-	SecurityFindings   []StackSecurityFinding           `json:"security_findings"`
-	ComplianceMapping  map[string][]AtmosStack          `json:"compliance_mapping"`
-	ComplianceCoverage float64                          `json:"compliance_coverage"`
-	EnvironmentMatrix  map[string]map[string]AtmosStack `json:"environment_matrix"`
-}
-
-// AtmosStack represents a single Atmos stack configuration
-type AtmosStack struct {
-	StackName          string                       `json:"stack_name"`
-	Environment        string                       `json:"environment"`
-	FilePath           string                       `json:"file_path"`
-	Component          string                       `json:"component"`
-	Backend            map[string]interface{}       `json:"backend"`
-	Workspace          string                       `json:"workspace"`
-	Variables          map[string]interface{}       `json:"variables"`
-	TerraformResources []models.TerraformScanResult `json:"terraform_resources"`
-	SecurityFindings   []SecurityFinding            `json:"security_findings"`
-}
-
-// ConfigurationDrift represents drift between environment configurations
-type ConfigurationDrift struct {
-	StackName           string `json:"stack_name"`
-	BaselineEnvironment string `json:"baseline_environment"`
-	CompareEnvironment  string `json:"compare_environment"`
-	DriftType           string `json:"drift_type"`
-	Description         string `json:"description"`
-	Severity            string `json:"severity"`
-	Recommendation      string `json:"recommendation"`
-}
-
-// StackSecurityFinding represents a security finding specific to a stack
-type StackSecurityFinding struct {
-	StackName       string          `json:"stack_name"`
-	Environment     string          `json:"environment"`
-	SecurityFinding SecurityFinding `json:"security_finding"`
-}
 
 // Security indexing types for infrastructure resource indexing
 
@@ -256,15 +71,13 @@ type IndexedResource struct {
 	RiskLevel          string                 `json:"risk_level"`
 	ComplianceStatus   string                 `json:"compliance_status"`
 	Configuration      map[string]interface{} `json:"configuration"`
-	LastModified       time.Time              `json:"last_modified"`
+	LastModified       time.Time              `json:"last_modified,omitzero"` // of the file
 }
 
 // SecurityAttributeDetails provides details about a security attribute
 type SecurityAttributeDetails struct {
-	AttributeName string    `json:"attribute_name"`
-	ResourceCount int       `json:"resource_count"`
-	FirstSeen     time.Time `json:"first_seen"`
-	LastSeen      time.Time `json:"last_seen"`
+	AttributeName string `json:"attribute_name"`
+	ResourceCount int    `json:"resource_count"`
 }
 
 // EnvironmentStats provides statistics for a specific environment

@@ -279,8 +279,8 @@ func sampleEvidenceContext() *models.EvidenceContext {
 		},
 		FrameworkReqs: []string{"CC6.1", "CC6.3"},
 		AvailableTools: []models.ToolInfo{
-			{Name: "github-permissions", Enabled: true},
-			{Name: "terraform-security-analyzer", Enabled: true},
+			{Name: "github-permissions", Command: "grctool tool github-permissions", Enabled: true},
+			{Name: "terraform-hcl-parser", Command: "grctool tool terraform-hcl-parser", Enabled: true},
 		},
 		ControlSummaries: make(map[string]models.AIControlSummary),
 		PolicySummaries:  make(map[string]models.AIPolicySummary),
@@ -326,7 +326,7 @@ func TestGenerateTemplateBasedPrompt_Markdown(t *testing.T) {
 	// Tools
 	assert.Contains(t, prompt, "## Suggested Evidence Collection Tools")
 	assert.Contains(t, prompt, "github-permissions")
-	assert.Contains(t, prompt, "terraform-security-analyzer")
+	assert.Contains(t, prompt, "terraform-hcl-parser")
 
 	// Markdown format instructions
 	assert.Contains(t, prompt, "### Markdown Format Requirements")
@@ -414,15 +414,15 @@ func TestGenerateTemplateBasedPrompt_ToolExamples(t *testing.T) {
 	ctx.AvailableTools = []models.ToolInfo{
 		{Name: "control-summary-generator", Enabled: true},
 		{Name: "policy-summary-generator", Enabled: true},
-		{Name: "terraform-security-analyzer", Enabled: true},
-		{Name: "github-permissions", Enabled: true},
+		{Name: "terraform-hcl-parser", Command: "grctool tool terraform-hcl-parser", Enabled: true},
+		{Name: "github-permissions", Command: "grctool tool github-permissions", Enabled: true},
 	}
 
 	prompt := svc.GenerateTemplateBasedPrompt(ctx, "markdown")
 
 	assert.Contains(t, prompt, "control-summary-generator")
 	assert.Contains(t, prompt, "policy-summary-generator")
-	assert.Contains(t, prompt, "terraform-security-analyzer")
+	assert.Contains(t, prompt, "terraform-hcl-parser")
 	assert.Contains(t, prompt, "github-permissions")
 	assert.Contains(t, prompt, "### Tool Usage Examples")
 }

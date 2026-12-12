@@ -8,9 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
+
+	"github.com/grctool/grctool/internal/naming"
 
 	"github.com/grctool/grctool/internal/config"
 )

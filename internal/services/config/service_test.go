@@ -625,13 +625,6 @@ func TestToolInfo_Fields(t *testing.T) {
 // getShortDescription
 // ---------------------------------------------------------------------------
 
-func TestGetShortDescription_KnownTool(t *testing.T) {
-	t.Parallel()
-	// This should match the "terraform-security-indexer" keyword in description
-	desc := getShortDescription("terraform-security-indexer based tool")
-	assert.Equal(t, "Infrastructure security", desc)
-}
-
 func TestGetShortDescription_ShortDesc(t *testing.T) {
 	t.Parallel()
 	desc := getShortDescription("A short description")

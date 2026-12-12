@@ -32,35 +32,30 @@ A tool below runs as `grctool tool <name>` unless its entry names another comman
 ### Terraform Infrastructure Tools
 
 #### `terraform-scanner`
-**Purpose**: Fast infrastructure security scanning with indexed queries
-**Use When**: You need quick lookups of security configurations
-**Evidence Tasks**: Infrastructure security, access controls, encryption policies
+**Purpose**: List the resources in Terraform code with their configuration
+**Use When**: You need to show how something is configured
+**Evidence Tasks**: Infrastructure inventory, access controls, encryption settings
 
 ```bash
-# Query specific control mappings
+# All resources in the configured scan paths
 grctool tool terraform-scanner
 
-# Search for specific security configurations
+# Only some resource types, or only blocks that match a pattern
+grctool tool terraform-scanner --resource-types aws_kms_key,aws_s3_bucket
 grctool tool terraform-scanner --pattern encryption
 ```
 
 #### `terraform-hcl-parser`
-**Purpose**: Deep security analysis of Terraform configurations
-**Use When**: You need comprehensive security assessments
-**Evidence Tasks**: Security control validation, risk assessment
+**Purpose**: Parse Terraform code and run a fixed list of security checks
+**Use When**: You need findings, modules, dependencies or topology
+**Evidence Tasks**: Security checks, configuration documentation
+
+The report names the checks it ran and the values it could not read.
 
 ```bash
-# Analyze all security domains
+# Run the security checks on a folder
 grctool tool terraform-hcl-parser security ./terraform/
-
-# Focus on specific domain
-grctool tool terraform-hcl-parser security ./terraform/network/
 ```
-
-#### `terraform-hcl-parser`
-**Purpose**: Parse and extract data from HCL/Terraform files
-**Use When**: You need structured data from Terraform code
-**Evidence Tasks**: Configuration documentation, resource inventory
 
 #### `atmos-stack-analyzer`
 **Purpose**: Multi-environment stack analysis (Atmos framework)
@@ -120,9 +115,10 @@ grctool tool github-workflow-analyzer --repository owner/repo
 ### Google Workspace Tools
 
 #### `google-workspace`
-**Purpose**: Extract evidence from Google Drive, Docs, Sheets, Forms
+**Purpose**: Read a Drive folder listing, or the text of a Google Doc, Sheet or Form (preview)
 **Use When**: Policy documents, training records, reviews stored in Google Workspace
-**Evidence Tasks**: Policy documentation, training completion, access reviews
+**Evidence Tasks**: Policy documentation, access review spreadsheets
+**Not Read**: Permissions, sharing settings, editors, revision history, the answers in a form
 
 ```bash
 # Extract policy document
@@ -136,7 +132,7 @@ grctool tool google-workspace \
   --document-type sheets \
   --sheet-range "Q4 2025!A1:F100"
 
-# Extract training quiz responses
+# Questions of a training form and the number of responses
 grctool tool google-workspace \
   --document-id 1U2V3W4X5Y6Z7A8B9C0D \
   --document-type forms
@@ -197,22 +193,21 @@ grctool tool evidence-task-details --task-ref ET-0047
 grctool tool evidence-writer \
   --task-ref ET-0047 \
   --title "GitHub Permissions" \
-  --file permissions.csv
+  --file permissions.json
 
 # Write from stdin
 grctool tool github-permissions --repository org/repo | \
   grctool tool evidence-writer \
     --task-ref ET-0047 \
-    --title "Permissions" \
-    --format csv
+    --title "Permissions"
 ```
 
 **Automatic Metadata**: Creates `.generation/metadata.yaml` with checksums, timestamps, and tool tracking
 
 ### `evidence-generator`
-**Purpose**: Generate evidence context for Claude Code assistance
-**Use When**: Starting new evidence generation
-**Command**: `grctool tool-management evidence-generator`, or `grctool evidence generate`
+**Purpose**: Run evidence tools for a task and join their reports in one document
+**Use When**: You want the reports of several tools at once
+**Command**: `grctool tool-management evidence-generator`. `grctool evidence generate` writes the prompt and instructions instead.
 
 ### `evidence-validator`
 **Purpose**: Validate evidence completeness and format
@@ -260,7 +255,7 @@ grctool tool github-permissions --repository org/repo | \
 | **CI/CD Security** | `github-workflow-analyzer`, `github-security-features` |
 | **Code Review** | `github-review-analyzer` |
 | **Policy Documentation** | `google-workspace` (docs), `policy-summary-generator` |
-| **Training Records** | `google-workspace` (forms, sheets) |
+| **Training Records** | `google-workspace` (sheets) |
 | **Access Reviews** | `google-workspace` (sheets), `github-permissions` |
 | **Multi-Environment** | `atmos-stack-analyzer` |
 
@@ -290,13 +285,13 @@ grctool tool github-permissions --repository org/repo | \
 grctool evidence generate ET-0047 --window 2025-Q4
 
 # 2. Collect permissions
-grctool tool github-permissions --repository org/repo > perms.csv
+grctool tool github-permissions --repository org/repo > perms.json
 
 # 3. Collect security features
 grctool tool github-security-features --repository org/repo > security.json
 
 # 4. Save evidence
-grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file perms.csv
+grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file perms.json
 grctool tool evidence-writer --task-ref ET-0047 --title "Security" --file security.json
 ```
 
@@ -307,13 +302,13 @@ grctool tool evidence-writer --task-ref ET-0047 --title "Security" --file securi
 grctool evidence generate ET-0023 --window 2025-Q4
 
 # 2. Run security indexer
-grctool tool terraform-scanner > infra-security.csv
+grctool tool terraform-scanner > infra-security.json
 
 # 3. Deep security analysis
 grctool tool terraform-hcl-parser security ./terraform/ > security-analysis.json
 
 # 4. Save evidence
-grctool tool evidence-writer --task-ref ET-0023 --title "Infrastructure" --file infra-security.csv
+grctool tool evidence-writer --task-ref ET-0023 --title "Infrastructure" --file infra-security.json
 grctool tool evidence-writer --task-ref ET-0023 --title "Analysis" --file security-analysis.json
 ```
 

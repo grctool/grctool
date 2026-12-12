@@ -24,34 +24,6 @@ import (
 	"github.com/grctool/grctool/internal/tools/terraform"
 )
 
-// TerraformSecurityAnalyzerAdapter adapts the new terraform.SecurityAnalyzer to the Tool interface
-type TerraformSecurityAnalyzerAdapter struct {
-	securityAnalyzer *terraform.SecurityAnalyzer
-}
-
-// NewTerraformSecurityAnalyzerAdapter creates a new adapter for the terraform security analyzer
-func NewTerraformSecurityAnalyzerAdapter(cfg *config.Config, log logger.Logger) Tool {
-	return &TerraformSecurityAnalyzerAdapter{
-		securityAnalyzer: terraform.NewSecurityAnalyzer(cfg, log),
-	}
-}
-
-func (t *TerraformSecurityAnalyzerAdapter) Name() string {
-	return t.securityAnalyzer.Name()
-}
-
-func (t *TerraformSecurityAnalyzerAdapter) Description() string {
-	return t.securityAnalyzer.Description()
-}
-
-func (t *TerraformSecurityAnalyzerAdapter) GetClaudeToolDefinition() models.ClaudeTool {
-	return t.securityAnalyzer.GetClaudeToolDefinition()
-}
-
-func (t *TerraformSecurityAnalyzerAdapter) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	return t.securityAnalyzer.Execute(ctx, params)
-}
-
 // TerraformHCLParserAdapter adapts the new terraform.HCLParser to the Tool interface
 type TerraformHCLParserAdapter struct {
 	hclParser *terraform.HCLParser
@@ -83,38 +55,42 @@ func (t *TerraformHCLParserAdapter) GetClaudeToolDefinition() models.ClaudeTool 
 			"properties": map[string]interface{}{
 				"scan_paths": map[string]interface{}{
 					"type":        "array",
-					"description": "Paths to scan for Terraform files",
+					"description": "Paths to read, which may have * and **; the configured scan paths when left out",
 					"items": map[string]interface{}{
 						"type": "string",
 					},
-					"default": []string{"./"},
 				},
 				"include_modules": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Include module analysis in parsing",
+					"description": "List module calls, and what depends on them",
 					"default":     true,
 				},
 				"analyze_security": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Perform security analysis during parsing",
+					"description": "Run the security checks, which the report lists",
 					"default":     true,
 				},
 				"analyze_ha": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Perform high availability analysis",
+					"description": "Say which databases, caches, load balancers and auto scaling groups are set up more than once",
 					"default":     true,
 				},
 				"control_mapping": map[string]interface{}{
 					"type":        "array",
-					"description": "Specific controls to map resources to (e.g., [\"CC6.1\", \"CC6.8\"])",
+					"description": "Only the checks and relations of these controls (e.g., [\"CC6.1\", \"CC6.8\"])",
 					"items": map[string]interface{}{
 						"type": "string",
 					},
 				},
 				"include_diagnostics": map[string]interface{}{
 					"type":        "boolean",
-					"description": "Include HCL parsing diagnostics in output",
+					"description": "Also list the warnings of the HCL parser for each file",
 					"default":     false,
+				},
+				"output_format": map[string]interface{}{
+					"type":    "string",
+					"enum":    []string{"detailed", "summary", "security-only"},
+					"default": "detailed",
 				},
 			},
 			"required": []string{},
@@ -123,54 +99,32 @@ func (t *TerraformHCLParserAdapter) GetClaudeToolDefinition() models.ClaudeTool 
 }
 
 func (t *TerraformHCLParserAdapter) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	// Extract parameters
-	scanPaths := []string{"./"}
-	if sp, ok := params["scan_paths"].([]interface{}); ok {
-		scanPaths = []string{}
-		for _, path := range sp {
-			if str, ok := path.(string); ok {
-				scanPaths = append(scanPaths, str)
-			}
+	options := terraform.ParseOptions{Modules: true, Security: true, HA: true}
+	var err error
+	if options.ScanPaths, err = stringList(params, "scan_paths"); err != nil {
+		return "", nil, err
+	}
+	if options.Controls, err = stringList(params, "control_mapping"); err != nil {
+		return "", nil, err
+	}
+	for key, value := range map[string]*bool{
+		"include_modules": &options.Modules, "analyze_security": &options.Security,
+		"analyze_ha": &options.HA, "include_diagnostics": &options.Diagnostics,
+	} {
+		if set, ok := params[key].(bool); ok {
+			*value = set
 		}
 	}
-
-	includeModules := true
-	if im, ok := params["include_modules"].(bool); ok {
-		includeModules = im
+	format := "detailed"
+	if value, ok := params["output_format"].(string); ok && value != "" {
+		format = value
 	}
 
-	analyzeSecurity := true
-	if as, ok := params["analyze_security"].(bool); ok {
-		analyzeSecurity = as
-	}
-
-	analyzeHA := true
-	if ah, ok := params["analyze_ha"].(bool); ok {
-		analyzeHA = ah
-	}
-
-	var controlMapping []string
-	if cm, ok := params["control_mapping"].([]interface{}); ok {
-		for _, c := range cm {
-			if str, ok := c.(string); ok {
-				controlMapping = append(controlMapping, str)
-			}
-		}
-	}
-
-	includeDiagnostics := false
-	if id, ok := params["include_diagnostics"].(bool); ok {
-		includeDiagnostics = id
-	}
-
-	// Parse using HCL parser
-	result, err := t.hclParser.Parse(ctx, scanPaths, includeModules, analyzeSecurity, analyzeHA, controlMapping, includeDiagnostics)
+	result, err := t.hclParser.Parse(ctx, options)
 	if err != nil {
 		return "", nil, err
 	}
-
-	// Generate report
-	report, err := t.hclParser.GenerateReport(result, "detailed")
+	report, err := t.hclParser.GenerateReport(result, format)
 	if err != nil {
 		return "", nil, err
 	}
@@ -190,10 +144,12 @@ func (t *TerraformHCLParserAdapter) Execute(ctx context.Context, params map[stri
 			"total_resources":     result.ParseSummary.TotalResources,
 			"modules_found":       len(result.Modules),
 			"security_findings":   result.ParseSummary.SecurityFindings,
-			"include_modules":     includeModules,
-			"analyze_security":    analyzeSecurity,
-			"analyze_ha":          analyzeHA,
-			"include_diagnostics": includeDiagnostics,
+			"not_read":            result.NotRead,
+			"include_modules":     options.Modules,
+			"analyze_security":    options.Security,
+			"analyze_ha":          options.HA,
+			"include_diagnostics": options.Diagnostics,
+			"format":              format,
 		},
 	}
 

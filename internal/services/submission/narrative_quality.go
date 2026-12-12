@@ -6,10 +6,11 @@ package submission
 import (
 	"bufio"
 	"fmt"
-	"github.com/grctool/grctool/internal/naming"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/grctool/grctool/internal/naming"
 
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/services/validation"

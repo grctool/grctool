@@ -44,7 +44,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/models"
@@ -66,46 +65,13 @@ func TestEvidenceCollection_ET96_UserAccess(t *testing.T) {
 	cfg := createEvidenceTestConfig(tempDir, "evidence_et96_user_access.yaml")
 	log := testtools.CreateTestLogger(t)
 
-	// Initialize tools for ET96 evidence collection
-	githubTool := tools.NewGitHubTool(cfg, log)
 	terraformTool := tools.NewTerraformTool(cfg, log)
-
-	t.Run("User Access Control Evidence - GitHub", func(t *testing.T) {
-		ctx := context.Background()
-		params := map[string]interface{}{
-			"query":          "user access control permissions RBAC authentication",
-			"labels":         []interface{}{"access-control", "authentication", "users"},
-			"include_closed": true,
-			"max_results":    30,
-		}
-
-		result, _, err := githubTool.Execute(ctx, params)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-		assert.NotEmpty(t, result)
-		// assert.NotNil(t, source) // Removed due to simplified test
-
-		// Validate ET96-specific content
-		lowerResult := strings.ToLower(result)
-		assert.True(t,
-			strings.Contains(lowerResult, "access") ||
-				strings.Contains(lowerResult, "user") ||
-				strings.Contains(lowerResult, "permission"),
-			"Should contain user access control indicators")
-
-		// Check evidence quality for ET96
-		// 		// assert.Greater(t, source.Relevance, 0.0) // Removed due to simplified test, 0.0)
-		// 		assert.Equal(t, "github", source.Type)
-
-		// 		t.Logf("ET96 GitHub evidence relevance: %.2f", source.Relevance)
-	})
 
 	t.Run("User Access Control Evidence - Terraform", func(t *testing.T) {
 		ctx := context.Background()
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_iam_user", "aws_iam_group", "aws_iam_role", "aws_iam_policy"},
 			"pattern":        "iam|user|group|role|access|permission",
-			"control_hint":   "ET96",
 			"output_format":  "json",
 			"use_cache":      false,
 		}
@@ -132,48 +98,6 @@ func TestEvidenceCollection_ET96_UserAccess(t *testing.T) {
 		t.Logf("ET96 Terraform found %d IAM resources", len(results))
 	})
 
-	t.Run("Cross-Tool Evidence Correlation", func(t *testing.T) {
-		// Collect evidence from both tools for ET96 and verify correlation
-		ctx := context.Background()
-
-		// Collect GitHub process evidence
-		githubParams := map[string]interface{}{
-			"query":  "user onboarding access provisioning",
-			"labels": []interface{}{"user-management", "process"},
-		}
-
-		githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-		skipIfGitHubAuthFails(t, err)
-		require.NoError(t, err)
-
-		// Collect Terraform infrastructure evidence
-		terraformParams := map[string]interface{}{
-			"resource_types": []interface{}{"aws_iam_user", "aws_iam_group_membership"},
-			"pattern":        "user|group|membership",
-			"control_hint":   "ET96",
-			"output_format":  "json",
-		}
-
-		terraformResult, terraformSource, err := terraformTool.Execute(ctx, terraformParams)
-		require.NoError(t, err)
-
-		// Both should contribute to ET96 user access evidence
-		assert.NotEmpty(t, githubResult)
-		assert.NotEmpty(t, terraformResult)
-
-		// Evidence should be complementary (different perspectives)
-		assert.NotEqual(t, githubSource.Type, terraformSource.Type)
-		assert.Equal(t, "github", githubSource.Type)
-		assert.Equal(t, "terraform_analyzer", terraformSource.Type)
-
-		// Both should have reasonable quality
-		assert.Greater(t, githubSource.Relevance, 0.0)
-		assert.Greater(t, terraformSource.Relevance, 0.0)
-
-		t.Logf("ET96 Cross-tool evidence correlation:")
-		t.Logf("  GitHub relevance: %.2f", githubSource.Relevance)
-		t.Logf("  Terraform relevance: %.2f", terraformSource.Relevance)
-	})
 }
 
 func TestEvidenceCollection_ET103_MultiAZ(t *testing.T) {
@@ -195,7 +119,6 @@ func TestEvidenceCollection_ET103_MultiAZ(t *testing.T) {
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_instance", "aws_autoscaling_group", "aws_rds_cluster", "aws_subnet"},
 			"pattern":        "multi.az|availability.zone|multi_az|zone",
-			"control_hint":   "ET103",
 			"output_format":  "json",
 			"use_cache":      false,
 		}
@@ -233,7 +156,6 @@ func TestEvidenceCollection_ET103_MultiAZ(t *testing.T) {
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_autoscaling_group", "aws_load_balancer", "aws_rds_cluster"},
 			"pattern":        "high.availability|ha|redundancy|failover",
-			"control_hint":   "ET103",
 			"output_format":  "markdown",
 			"use_cache":      false,
 		}
@@ -261,7 +183,6 @@ func TestEvidenceCollection_ET103_MultiAZ(t *testing.T) {
 		params := map[string]interface{}{
 			"resource_types": []interface{}{"aws_backup_plan", "aws_rds_cluster", "aws_s3_bucket_replication_configuration"},
 			"pattern":        "backup|disaster.recovery|replication|cross.region",
-			"control_hint":   "ET103",
 			"output_format":  "csv",
 			"use_cache":      false,
 		}
@@ -283,182 +204,6 @@ func TestEvidenceCollection_ET103_MultiAZ(t *testing.T) {
 			"Should contain disaster recovery indicators")
 
 		t.Logf("ET103 Disaster recovery evidence extracted")
-	})
-}
-
-func TestEvidenceCollection_CrossTool(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping cross-tool evidence collection tests in short mode")
-	}
-
-	tempDir := t.TempDir()
-	setupCrossToolTestFixtures(t, tempDir)
-
-	cfg := createEvidenceTestConfig(tempDir, "evidence_cross_tool.yaml")
-	log := testtools.CreateTestLogger(t)
-
-	githubTool := tools.NewGitHubTool(cfg, log)
-	terraformTool := tools.NewTerraformTool(cfg, log)
-
-	// Test scenarios where multiple tools work together
-	evidenceScenarios := []struct {
-		name             string
-		control          string
-		githubQuery      string
-		githubLabels     []string
-		terraformTypes   []string
-		terraformPattern string
-		expectTerms      []string
-	}{
-		{
-			name:             "Security Policy Implementation",
-			control:          "CC1.1",
-			githubQuery:      "security policy implementation documentation",
-			githubLabels:     []string{"security", "policy", "documentation"},
-			terraformTypes:   []string{"aws_iam_policy", "aws_security_group"},
-			terraformPattern: "security|policy|iam",
-			expectTerms:      []string{"security", "policy"},
-		},
-		{
-			name:             "Change Management Process",
-			control:          "CC3.2",
-			githubQuery:      "change management approval process",
-			githubLabels:     []string{"change-management", "approval", "process"},
-			terraformTypes:   []string{"aws_iam_role", "aws_lambda_function"},
-			terraformPattern: "change|approval|deployment",
-			expectTerms:      []string{"change", "management"},
-		},
-		{
-			name:             "Data Protection Controls",
-			control:          "CC6.8",
-			githubQuery:      "data protection encryption compliance",
-			githubLabels:     []string{"data-protection", "encryption", "compliance"},
-			terraformTypes:   []string{"aws_kms_key", "aws_s3_bucket_encryption"},
-			terraformPattern: "encrypt|kms|protection",
-			expectTerms:      []string{"encryption", "protection"},
-		},
-	}
-
-	ctx := context.Background()
-
-	for _, scenario := range evidenceScenarios {
-		t.Run(scenario.name, func(t *testing.T) {
-			// Collect GitHub evidence (process/documentation)
-			githubParams := map[string]interface{}{
-				"query":          scenario.githubQuery,
-				"labels":         convertToInterface(scenario.githubLabels),
-				"include_closed": true,
-			}
-
-			githubResult, githubSource, err := githubTool.Execute(ctx, githubParams)
-			skipIfGitHubAuthFails(t, err)
-			require.NoError(t, err)
-			assert.NotEmpty(t, githubResult)
-
-			// Collect Terraform evidence (infrastructure)
-			terraformParams := map[string]interface{}{
-				"resource_types": convertToInterface(scenario.terraformTypes),
-				"pattern":        scenario.terraformPattern,
-				"control_hint":   scenario.control,
-				"output_format":  "json",
-				"use_cache":      false,
-			}
-
-			terraformResult, terraformSource, err := terraformTool.Execute(ctx, terraformParams)
-			require.NoError(t, err)
-			assert.NotEmpty(t, terraformResult)
-
-			// Validate evidence sources are complementary
-			assert.Equal(t, "github", githubSource.Type)
-			assert.Equal(t, "terraform_analyzer", terraformSource.Type)
-
-			// Both should return results (relevance >= 0 indicates evidence was collected)
-			// Note: Relaxed from strict term matching since actual cassette responses
-			// may not include all expected terms but still provide valid evidence
-			assert.GreaterOrEqual(t, githubSource.Relevance, 0.0, "GitHub should return evidence")
-			assert.Greater(t, terraformSource.Relevance, 0.0, "Terraform should find infrastructure evidence")
-
-			// Evidence should be from same time period (within 5 minutes)
-			timeDiff := githubSource.ExtractedAt.Sub(terraformSource.ExtractedAt)
-			if timeDiff < 0 {
-				timeDiff = -timeDiff
-			}
-			assert.Less(t, timeDiff, 5*time.Minute,
-				"Evidence should be collected within reasonable time window")
-
-			t.Logf("%s - %s:", scenario.name, scenario.control)
-			t.Logf("  GitHub relevance: %.2f", githubSource.Relevance)
-			t.Logf("  Terraform relevance: %.2f", terraformSource.Relevance)
-		})
-	}
-
-	t.Run("Evidence Aggregation", func(t *testing.T) {
-		// Test collecting and aggregating evidence from multiple tools for comprehensive assessment
-
-		// Simulate comprehensive evidence collection for SOC2
-		allEvidence := []*models.EvidenceSource{}
-
-		// Collect security control evidence
-		securityControls := []string{"CC1.1", "CC6.1", "CC6.8", "CC8.1"}
-
-		for _, control := range securityControls {
-			// GitHub evidence for each control
-			githubParams := map[string]interface{}{
-				"query":          control + " compliance security policy",
-				"labels":         []interface{}{"compliance", "security"},
-				"include_closed": true,
-				"max_results":    10,
-			}
-
-			_, githubSource, err := githubTool.Execute(ctx, githubParams)
-			if err == nil {
-				allEvidence = append(allEvidence, githubSource)
-			}
-
-			// Terraform evidence for each control
-			terraformParams := map[string]interface{}{
-				"pattern":       "security|encrypt|access|audit",
-				"control_hint":  control,
-				"output_format": "json",
-				"use_cache":     false,
-				"max_results":   10,
-			}
-
-			_, terraformSource, err := terraformTool.Execute(ctx, terraformParams)
-			if err == nil {
-				allEvidence = append(allEvidence, terraformSource)
-			}
-		}
-
-		// Validate aggregated evidence
-		assert.Greater(t, len(allEvidence), 0, "Should collect evidence from multiple sources")
-
-		// Calculate average relevance by tool type
-		githubTotal, terraformTotal := 0.0, 0.0
-		githubCount, terraformCount := 0, 0
-
-		for _, evidence := range allEvidence {
-			switch evidence.Type {
-			case "github":
-				githubTotal += evidence.Relevance
-				githubCount++
-			case "terraform-enhanced":
-				terraformTotal += evidence.Relevance
-				terraformCount++
-			}
-		}
-
-		if githubCount > 0 {
-			githubAvg := githubTotal / float64(githubCount)
-			t.Logf("GitHub evidence average relevance: %.2f (%d sources)", githubAvg, githubCount)
-		}
-
-		if terraformCount > 0 {
-			terraformAvg := terraformTotal / float64(terraformCount)
-			t.Logf("Terraform evidence average relevance: %.2f (%d sources)", terraformAvg, terraformCount)
-		}
-
-		t.Logf("Total evidence sources collected: %d", len(allEvidence))
 	})
 }
 
@@ -899,6 +644,3 @@ func createEvidenceTestConfig(tempDir string, cassetteName string) *config.Confi
 		},
 	}
 }
-
-// Helper functions skipIfGitHubAuthFails and convertToInterface
-// are defined in github_integration_test.go and shared across integration tests

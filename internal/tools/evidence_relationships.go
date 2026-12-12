@@ -294,13 +294,6 @@ func (ert *EvidenceRelationshipsTool) buildRelationshipGraph(ctx context.Context
 		"description": task.Description,
 	}
 
-	// Add basic recommendations
-	graph["recommendations"] = []string{
-		"Review control relationships",
-		"Validate evidence collection procedures",
-		"Document evidence trail",
-	}
-
 	// Add suggested tools based on task requirements
 	graph["suggested_tools"] = []string{
 		"evidence-task-details",

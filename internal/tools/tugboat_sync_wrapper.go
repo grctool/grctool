@@ -18,226 +18,54 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/grctool/grctool/internal/auth"
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
-	"github.com/grctool/grctool/internal/storage"
 )
 
-// TugboatSyncWrapperTool wraps existing sync functionality with JSON output
+// TugboatSyncRequest says what a sync downloads.
+type TugboatSyncRequest struct {
+	Policies, Controls, EvidenceTasks bool
+}
+
+// TugboatSyncCounts counts one kind of record in a sync.
+type TugboatSyncCounts struct {
+	Total  int `json:"total"`
+	Synced int `json:"synced"`
+	Errors int `json:"errors"`
+}
+
+// TugboatSyncResult is what a sync did. Nothing is counted that was not asked for.
+type TugboatSyncResult struct {
+	Policies      *TugboatSyncCounts `json:"policies,omitempty"`
+	Controls      *TugboatSyncCounts `json:"controls,omitempty"`
+	EvidenceTasks *TugboatSyncCounts `json:"evidence_tasks,omitempty"`
+	Errors        []string           `json:"errors"`
+	Notes         []string           `json:"notes"`
+}
+
+// SyncTugboat runs the same sync as "grctool sync". The command sets it,
+// because the sync service itself uses this package.
+var SyncTugboat func(ctx context.Context, cfg *config.Config, log logger.Logger, request TugboatSyncRequest) (*TugboatSyncResult, error)
+
+// TugboatSyncWrapperTool runs a sync and returns its result as JSON.
 type TugboatSyncWrapperTool struct {
-	config       *config.Config
-	logger       logger.Logger
-	storage      *storage.Storage
-	authProvider auth.AuthProvider
+	config *config.Config
+	logger logger.Logger
 }
 
 // NewTugboatSyncWrapperTool creates a new tugboat sync wrapper tool
 func NewTugboatSyncWrapperTool(cfg *config.Config, log logger.Logger) (*TugboatSyncWrapperTool, error) {
-	// Initialize unified storage
-	storage, err := storage.NewStorage(cfg.Storage)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize storage: %w", err)
-	}
-
-	// Create auth provider - use Tugboat bearer token from auth config, fallback to tugboat config
-	bearerToken := cfg.Auth.Tugboat.BearerToken
-	if bearerToken == "" {
-		bearerToken = cfg.Tugboat.BearerToken
-	}
-
-	var authProvider auth.AuthProvider
-	if bearerToken != "" {
-		authProvider = auth.NewTugboatAuthProvider(bearerToken, cfg.Tugboat.BaseURL, cfg.Auth.CacheDir, log)
-	} else {
-		// For Tugboat, authentication is required, so we'll show an error when used
-		authProvider = auth.NewTugboatAuthProvider("", cfg.Tugboat.BaseURL, cfg.Auth.CacheDir, log)
-	}
-
-	return &TugboatSyncWrapperTool{
-		config:       cfg,
-		logger:       log,
-		storage:      storage,
-		authProvider: authProvider,
-	}, nil
-}
-
-// GetClaudeToolDefinition returns the tool definition for Claude
-func (t *TugboatSyncWrapperTool) GetClaudeToolDefinition() models.ClaudeTool {
-	return models.ClaudeTool{
-		Name:        "tugboat-sync-wrapper",
-		Description: "Wrapper for tugboat sync with structured JSON output and selective resource syncing.",
-		InputSchema: map[string]interface{}{
-			"type": "object",
-			"properties": map[string]interface{}{
-				"resources": map[string]interface{}{
-					"type":        "array",
-					"description": "Specific resources to sync",
-					"items": map[string]interface{}{
-						"type": "string",
-						"enum": []string{"policies", "controls", "evidence_tasks", "relationships", "all"},
-					},
-					"default": []string{"policies", "controls", "evidence_tasks"},
-				},
-				"json_output": map[string]interface{}{
-					"type":        "boolean",
-					"description": "Return structured JSON output",
-					"default":     true,
-				},
-				"stats_only": map[string]interface{}{
-					"type":        "boolean",
-					"description": "Return only sync statistics without full data",
-					"default":     false,
-				},
-				"force": map[string]interface{}{
-					"type":        "boolean",
-					"description": "Force sync even if cache is recent",
-					"default":     false,
-				},
-			},
-		},
-	}
-}
-
-// Execute runs the tugboat sync wrapper tool
-func (t *TugboatSyncWrapperTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	startTime := time.Now()
-	correlationID := GenerateCorrelationID()
-
-	t.logger.Info("Starting tugboat sync",
-		logger.String("correlation_id", correlationID),
-		logger.Field{Key: "params", Value: params})
-
-	// Check authentication status
-	authStatus := t.authProvider.GetStatus(ctx)
-
-	// Tugboat requires authentication, so fail if not authenticated
-	if t.authProvider.IsAuthRequired() && !authStatus.Authenticated {
-		if err := t.authProvider.Authenticate(ctx); err != nil {
-			t.logger.Error("Tugboat authentication failed",
-				logger.Field{Key: "error", Value: err})
-
-			return "", nil, fmt.Errorf("tugboat authentication required: %w", err)
-		}
-		// Note: authStatus will be refreshed later when needed
-	}
-
-	// Parse parameters
-	var resources []string
-	if resourcesParam, ok := params["resources"].([]interface{}); ok {
-		for _, resource := range resourcesParam {
-			if resourceStr, ok := resource.(string); ok {
-				resources = append(resources, resourceStr)
-			}
-		}
-	} else if resourcesParam, ok := params["resources"].([]string); ok {
-		resources = resourcesParam
-	} else {
-		resources = []string{"policies", "controls", "evidence_tasks"}
-	}
-
-	jsonOutput, _ := params["json_output"].(bool)
-	if _, exists := params["json_output"]; !exists {
-		jsonOutput = true // Default to true
-	}
-
-	statsOnly, _ := params["stats_only"].(bool)
-	force, _ := params["force"].(bool)
-
-	// Execute sync based on selected resources
-	result, err := t.performSync(ctx, resources, force)
-	if err != nil {
-		t.logger.Error("Tugboat sync failed",
-			logger.Field{Key: "error", Value: err})
-		return "", nil, fmt.Errorf("tugboat sync failed: %w", err)
-	}
-
-	syncDuration := time.Since(startTime)
-	result.Duration = syncDuration
-	result.CompletedAt = time.Now()
-
-	// Get final auth status
-	finalAuthStatus := t.authProvider.GetStatus(ctx)
-
-	// Create evidence source metadata with auth info
-	source := &models.EvidenceSource{
-		Type:        "tugboat-sync-wrapper",
-		Resource:    fmt.Sprintf("Tugboat Logic sync results for resources: %s", strings.Join(resources, ", ")),
-		Content:     result.Summary,
-		ExtractedAt: result.CompletedAt,
-		Metadata: map[string]interface{}{
-			"resources_synced": resources,
-			"sync_duration":    syncDuration.String(),
-			"stats":            result.Statistics,
-			"completed_at":     result.CompletedAt,
-			"correlation_id":   correlationID,
-			"duration_ms":      syncDuration.Milliseconds(),
-			"auth_status": map[string]interface{}{
-				"authenticated": finalAuthStatus.Authenticated,
-				"provider":      finalAuthStatus.Provider,
-				"cache_used":    finalAuthStatus.CacheUsed,
-				"token_present": finalAuthStatus.TokenPresent,
-			},
-			"data_source": "api",
-		},
-	}
-
-	// Format response based on output preferences
-	var responseData interface{}
-
-	if statsOnly {
-		responseData = map[string]interface{}{
-			"success":      result.Success,
-			"statistics":   result.Statistics,
-			"duration":     syncDuration.String(),
-			"completed_at": result.CompletedAt,
-		}
-	} else {
-		responseData = map[string]interface{}{
-			"success":      result.Success,
-			"resources":    resources,
-			"statistics":   result.Statistics,
-			"summary":      result.Summary,
-			"cache_info":   result.CacheInfo,
-			"errors":       result.Errors,
-			"warnings":     result.Warnings,
-			"duration":     syncDuration.String(),
-			"started_at":   startTime,
-			"completed_at": result.CompletedAt,
-		}
-	}
-
-	var responseStr string
-	if jsonOutput {
-		responseJSON, err := json.MarshalIndent(responseData, "", "  ")
-		if err != nil {
-			return "", source, fmt.Errorf("failed to marshal response: %w", err)
-		}
-		responseStr = string(responseJSON)
-	} else {
-		// Plain text output
-		responseStr = t.formatPlainTextOutput(result)
-	}
-
-	t.logger.Info("Tugboat sync completed",
-		logger.Field{Key: "duration", Value: syncDuration},
-		logger.Field{Key: "resources", Value: resources},
-		logger.Field{Key: "success", Value: result.Success},
-		logger.Field{Key: "total_synced", Value: result.Statistics.TotalSynced},
-	)
-
-	return responseStr, source, nil
+	return &TugboatSyncWrapperTool{config: cfg, logger: log}, nil
 }
 
 // Name returns the tool name
-func (t *TugboatSyncWrapperTool) Name() string {
-	return "tugboat-sync-wrapper"
-}
+func (t *TugboatSyncWrapperTool) Name() string { return "tugboat-sync-wrapper" }
 
 // Description returns the tool description
 func (t *TugboatSyncWrapperTool) Description() string {
@@ -245,313 +73,107 @@ func (t *TugboatSyncWrapperTool) Description() string {
 }
 
 // Version returns the tool version
-func (t *TugboatSyncWrapperTool) Version() string {
-	return "1.0.0"
-}
+func (t *TugboatSyncWrapperTool) Version() string { return "1.1.0" }
 
 // Category returns the tool category
-func (t *TugboatSyncWrapperTool) Category() string {
-	return "data-management"
-}
+func (t *TugboatSyncWrapperTool) Category() string { return "data-management" }
 
-// SyncResult represents the result of a sync operation
-type SyncResult struct {
-	Success     bool             `json:"success"`
-	Resources   []string         `json:"resources"`
-	Statistics  SyncStatistics   `json:"statistics"`
-	Summary     string           `json:"summary"`
-	CacheInfo   CacheInformation `json:"cache_info"`
-	Errors      []string         `json:"errors"`
-	Warnings    []string         `json:"warnings"`
-	Duration    time.Duration    `json:"duration"`
-	CompletedAt time.Time        `json:"completed_at"`
-}
-
-// SyncStatistics contains sync operation statistics
-type SyncStatistics struct {
-	TotalSynced       int            `json:"total_synced"`
-	Policies          int            `json:"policies"`
-	Controls          int            `json:"controls"`
-	EvidenceTasks     int            `json:"evidence_tasks"`
-	Relationships     int            `json:"relationships"`
-	NewItems          int            `json:"new_items"`
-	UpdatedItems      int            `json:"updated_items"`
-	SkippedItems      int            `json:"skipped_items"`
-	ErrorCount        int            `json:"error_count"`
-	WarningCount      int            `json:"warning_count"`
-	ResourceBreakdown map[string]int `json:"resource_breakdown"`
-}
-
-// CacheInformation contains cache-related information
-type CacheInformation struct {
-	CacheHit      bool      `json:"cache_hit"`
-	CacheAge      string    `json:"cache_age"`
-	LastSync      time.Time `json:"last_sync"`
-	CacheValid    bool      `json:"cache_valid"`
-	CacheLocation string    `json:"cache_location"`
-}
-
-// performSync executes the actual sync operation
-func (t *TugboatSyncWrapperTool) performSync(ctx context.Context, resources []string, force bool) (*SyncResult, error) {
-	result := &SyncResult{
-		Resources: resources,
-		Statistics: SyncStatistics{
-			ResourceBreakdown: make(map[string]int),
+// GetClaudeToolDefinition returns the tool definition for Claude
+func (t *TugboatSyncWrapperTool) GetClaudeToolDefinition() models.ClaudeTool {
+	return models.ClaudeTool{
+		Name:        t.Name(),
+		Description: t.Description(),
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"resources": map[string]interface{}{
+					"type":        "array",
+					"description": "What to sync. relationships come with the controls and the evidence tasks.",
+					"items": map[string]interface{}{
+						"type": "string",
+						"enum": []string{"policies", "controls", "evidence_tasks", "relationships", "all"},
+					},
+					"default": []string{"policies", "controls", "evidence_tasks"},
+				},
+				"json_output": map[string]interface{}{"type": "boolean", "description": "Return JSON, not plain text", "default": true},
+				"stats_only":  map[string]interface{}{"type": "boolean", "description": "Return only the counts", "default": false},
+			},
 		},
-		CacheInfo: CacheInformation{
-			CacheLocation: t.config.Storage.DataDir,
-		},
-		Errors:   []string{},
-		Warnings: []string{},
 	}
+}
 
-	// Check if "all" is specified in resources
-	syncAll := false
+// Execute runs the sync. A sync that is not complete is an error.
+func (t *TugboatSyncWrapperTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
+	resources, err := stringList(params, "resources")
+	if err != nil {
+		return "", nil, err
+	}
+	if len(resources) == 0 {
+		resources = []string{"all"}
+	}
+	var request TugboatSyncRequest
 	for _, resource := range resources {
-		if resource == "all" {
-			syncAll = true
-			resources = []string{"policies", "controls", "evidence_tasks", "relationships"}
-			break
+		switch resource {
+		case "policies":
+			request.Policies = true
+		case "controls":
+			request.Controls = true
+		case "evidence_tasks":
+			request.EvidenceTasks = true
+		case "relationships":
+			request.Controls, request.EvidenceTasks = true, true
+		case "all":
+			request = TugboatSyncRequest{Policies: true, Controls: true, EvidenceTasks: true}
+		default:
+			return "", nil, fmt.Errorf("unknown resource %q: use policies, controls, evidence_tasks, relationships or all", resource)
 		}
 	}
-
-	t.logger.Info("Performing sync operation",
-		logger.Field{Key: "resources", Value: resources},
-		logger.Field{Key: "sync_all", Value: syncAll},
-		logger.Field{Key: "force", Value: force})
-
-	// Sync each resource type
-	for _, resource := range resources {
-		count, err := t.syncResource(ctx, resource, force, result)
-		if err != nil {
-			errMsg := fmt.Sprintf("Failed to sync %s: %s", resource, err.Error())
-			result.Errors = append(result.Errors, errMsg)
-			result.Statistics.ErrorCount++
-			t.logger.Error("Resource sync failed",
-				logger.Field{Key: "resource", Value: resource},
-				logger.Field{Key: "error", Value: err})
-		} else {
-			result.Statistics.ResourceBreakdown[resource] = count
-			result.Statistics.TotalSynced += count
-			t.logger.Info("Resource sync completed",
-				logger.Field{Key: "resource", Value: resource},
-				logger.Field{Key: "count", Value: count})
-		}
+	if SyncTugboat == nil {
+		return "", nil, errors.New("this program cannot sync from a tool; run grctool sync")
 	}
-
-	// Update overall statistics
-	result.Statistics.Policies = result.Statistics.ResourceBreakdown["policies"]
-	result.Statistics.Controls = result.Statistics.ResourceBreakdown["controls"]
-	result.Statistics.EvidenceTasks = result.Statistics.ResourceBreakdown["evidence_tasks"]
-	result.Statistics.Relationships = result.Statistics.ResourceBreakdown["relationships"]
-
-	// Generate summary
-	result.Summary = t.generateSyncSummary(result)
-
-	// Set success status
-	result.Success = result.Statistics.ErrorCount == 0
-
-	return result, nil
-}
-
-// syncResource syncs a specific resource type
-func (t *TugboatSyncWrapperTool) syncResource(ctx context.Context, resource string, force bool, result *SyncResult) (int, error) {
-	switch resource {
-	case "policies":
-		return t.syncPolicies(ctx, force, result)
-	case "controls":
-		return t.syncControls(ctx, force, result)
-	case "evidence_tasks":
-		return t.syncEvidenceTasks(ctx, force, result)
-	case "relationships":
-		return t.syncRelationships(ctx, force, result)
-	default:
-		return 0, fmt.Errorf("unknown resource type: %s", resource)
-	}
-}
-
-// syncPolicies syncs policy data
-func (t *TugboatSyncWrapperTool) syncPolicies(ctx context.Context, force bool, result *SyncResult) (int, error) {
-	t.logger.Debug("Syncing policies")
-
-	// For now, return a simulated result to avoid circular dependency
-	// In a real implementation, this would call the actual sync logic
-
-	// Check if we have cached policies
-	policies, err := t.storage.GetAllPolicies()
+	started := time.Now()
+	result, err := SyncTugboat(ctx, t.config, t.logger, request)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get policies: %w", err)
+		return "", nil, err
 	}
-
-	count := len(policies)
-	if count > 0 && !force {
-		result.CacheInfo.CacheHit = true
-		result.Warnings = append(result.Warnings, "Policies loaded from cache")
-	} else {
-		// Simulate fresh sync
-		result.CacheInfo.CacheHit = false
-		t.logger.Info("Would perform fresh policy sync if sync service were available")
-	}
-
-	return count, nil
-}
-
-// syncControls syncs control data
-func (t *TugboatSyncWrapperTool) syncControls(ctx context.Context, force bool, result *SyncResult) (int, error) {
-	t.logger.Debug("Syncing controls")
-
-	// Check if we have cached controls
-	controls, err := t.storage.GetAllControls()
-	if err != nil {
-		return 0, fmt.Errorf("failed to get controls: %w", err)
-	}
-
-	count := len(controls)
-	if count > 0 && !force {
-		result.CacheInfo.CacheHit = true
-		result.Warnings = append(result.Warnings, "Controls loaded from cache")
-	} else {
-		// Simulate fresh sync
-		result.CacheInfo.CacheHit = false
-		t.logger.Info("Would perform fresh control sync if sync service were available")
-	}
-
-	return count, nil
-}
-
-// syncEvidenceTasks syncs evidence task data
-func (t *TugboatSyncWrapperTool) syncEvidenceTasks(ctx context.Context, force bool, result *SyncResult) (int, error) {
-	t.logger.Debug("Syncing evidence tasks")
-
-	// Check if we have cached evidence tasks
-	tasks, err := t.storage.GetAllEvidenceTasks()
-	if err != nil {
-		return 0, fmt.Errorf("failed to get evidence tasks: %w", err)
-	}
-
-	count := len(tasks)
-	if count > 0 && !force {
-		result.CacheInfo.CacheHit = true
-		result.Warnings = append(result.Warnings, "Evidence tasks loaded from cache")
-	} else {
-		// Simulate fresh sync
-		result.CacheInfo.CacheHit = false
-		t.logger.Info("Would perform fresh evidence task sync if sync service were available")
-	}
-
-	return count, nil
-}
-
-// syncRelationships syncs relationship data
-func (t *TugboatSyncWrapperTool) syncRelationships(ctx context.Context, force bool, result *SyncResult) (int, error) {
-	t.logger.Debug("Syncing relationships")
-
-	// For relationships, we don't have a direct storage method, so simulate
-	count := 0
-	if !force {
-		result.CacheInfo.CacheHit = true
-		result.Warnings = append(result.Warnings, "Relationships loaded from cache (simulated)")
-		count = 10 // Simulated count
-	} else {
-		// Simulate fresh sync
-		result.CacheInfo.CacheHit = false
-		t.logger.Info("Would perform fresh relationship sync if sync service were available")
-		count = 15 // Simulated fresh count
-	}
-
-	return count, nil
-}
-
-// generateSyncSummary generates a human-readable summary of the sync operation
-func (t *TugboatSyncWrapperTool) generateSyncSummary(result *SyncResult) string {
-	var summary strings.Builder
-
-	if result.Success {
-		summary.WriteString("✅ Sync completed successfully\n\n")
-	} else {
-		summary.WriteString("❌ Sync completed with errors\n\n")
-	}
-
-	summary.WriteString("📊 Statistics:\n")
-	summary.WriteString(fmt.Sprintf("  Total items synced: %d\n", result.Statistics.TotalSynced))
-
-	if len(result.Statistics.ResourceBreakdown) > 0 {
-		summary.WriteString("  Breakdown by resource:\n")
-		for resource, count := range result.Statistics.ResourceBreakdown {
-			summary.WriteString(fmt.Sprintf("    %s: %d\n", resource, count))
-		}
-	}
-
-	if result.Statistics.ErrorCount > 0 {
-		summary.WriteString(fmt.Sprintf("  Errors: %d\n", result.Statistics.ErrorCount))
-	}
-
-	if result.Statistics.WarningCount > 0 {
-		summary.WriteString(fmt.Sprintf("  Warnings: %d\n", result.Statistics.WarningCount))
-	}
-
 	if len(result.Errors) > 0 {
-		summary.WriteString("\n❌ Errors:\n")
-		for _, err := range result.Errors {
-			summary.WriteString(fmt.Sprintf("  - %s\n", err))
+		return "", nil, fmt.Errorf("the sync is not complete; what could be synced is saved: %s", strings.Join(result.Errors, "; "))
+	}
+
+	total := 0
+	var text strings.Builder
+	statistics := map[string]interface{}{}
+	for _, kind := range []struct {
+		name   string
+		counts *TugboatSyncCounts
+	}{{"policies", result.Policies}, {"controls", result.Controls}, {"evidence_tasks", result.EvidenceTasks}} {
+		if kind.counts != nil {
+			total += kind.counts.Synced
+			statistics[kind.name] = kind.counts
+			fmt.Fprintf(&text, "%s: %d of %d synced\n", kind.name, kind.counts.Synced, kind.counts.Total)
 		}
 	}
-
-	if len(result.Warnings) > 0 {
-		summary.WriteString("\n⚠️  Warnings:\n")
-		for _, warning := range result.Warnings {
-			summary.WriteString(fmt.Sprintf("  - %s\n", warning))
-		}
+	statistics["total_synced"] = total
+	for _, note := range result.Notes {
+		text.WriteString(note + "\n")
 	}
-
-	summary.WriteString(fmt.Sprintf("\n⏱️  Duration: %s\n", result.Duration.String()))
-
-	return summary.String()
-}
-
-// formatPlainTextOutput formats the result as plain text
-func (t *TugboatSyncWrapperTool) formatPlainTextOutput(result *SyncResult) string {
-	var output strings.Builder
-
-	output.WriteString("Tugboat Logic Sync Results\n")
-	output.WriteString(strings.Repeat("=", 30) + "\n\n")
-
-	output.WriteString(fmt.Sprintf("Status: %s\n", map[bool]string{true: "SUCCESS", false: "FAILED"}[result.Success]))
-	output.WriteString(fmt.Sprintf("Resources: %s\n", strings.Join(result.Resources, ", ")))
-	output.WriteString(fmt.Sprintf("Duration: %s\n", result.Duration.String()))
-	output.WriteString(fmt.Sprintf("Completed: %s\n\n", result.CompletedAt.Format("2006-01-02 15:04:05")))
-
-	output.WriteString("Statistics:\n")
-	output.WriteString(fmt.Sprintf("  Total Synced: %d\n", result.Statistics.TotalSynced))
-	output.WriteString(fmt.Sprintf("  Errors: %d\n", result.Statistics.ErrorCount))
-	output.WriteString(fmt.Sprintf("  Warnings: %d\n", result.Statistics.WarningCount))
-
-	if len(result.Statistics.ResourceBreakdown) > 0 {
-		output.WriteString("\nResource Breakdown:\n")
-		for resource, count := range result.Statistics.ResourceBreakdown {
-			output.WriteString(fmt.Sprintf("  %s: %d\n", resource, count))
-		}
+	completed := time.Now()
+	source := &models.EvidenceSource{
+		Type: t.Name(), Resource: "Tugboat Logic sync of " + strings.Join(resources, ", "), Content: text.String(), ExtractedAt: completed,
+		Metadata: map[string]interface{}{"resources_synced": resources, "stats": statistics, "duration_ms": completed.Sub(started).Milliseconds(), "data_source": "api"},
 	}
-
-	if result.CacheInfo.CacheHit {
-		output.WriteString(fmt.Sprintf("\nCache: HIT (age: %s)\n", result.CacheInfo.CacheAge))
-	} else {
-		output.WriteString("\nCache: MISS (fresh data retrieved)\n")
+	if asJSON, set := params["json_output"].(bool); set && !asJSON {
+		return text.String(), source, nil
 	}
-
-	if len(result.Errors) > 0 {
-		output.WriteString("\nErrors:\n")
-		for _, err := range result.Errors {
-			output.WriteString(fmt.Sprintf("  - %s\n", err))
-		}
+	response := map[string]interface{}{
+		"success": true, "statistics": statistics, "duration": completed.Sub(started).String(), "completed_at": completed,
 	}
-
-	if len(result.Warnings) > 0 {
-		output.WriteString("\nWarnings:\n")
-		for _, warning := range result.Warnings {
-			output.WriteString(fmt.Sprintf("  - %s\n", warning))
-		}
+	if statsOnly, _ := params["stats_only"].(bool); !statsOnly {
+		response["resources"], response["notes"] = resources, result.Notes
 	}
-
-	return output.String()
+	data, err := json.MarshalIndent(response, "", "  ")
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to write the sync result: %w", err)
+	}
+	return string(data), source, nil
 }

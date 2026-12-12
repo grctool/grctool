@@ -5,6 +5,11 @@
 **Purpose:** Evidence collection for infrastructure security configuration (ET-001 and related tasks)
 **Tool Count:** 7 tools (4 base + 3 advanced)
 
+> This is a design text from 2025. Its schemas, sample reports and capability
+> lists include things that were never built. What the tools do today is in
+> `grctool tool <name> --help` and in the
+> [CLI reference](../reference/cli-commands.md).
+
 ## Overview
 
 This specification defines the Terraform analysis toolchain for automated compliance evidence collection. These tools scan Infrastructure-as-Code (Terraform) configurations to extract security-relevant settings for SOC2/ISO27001 compliance.

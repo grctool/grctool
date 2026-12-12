@@ -34,7 +34,7 @@ import (
 	"golang.org/x/text/language"
 )
 
-// EvidenceGeneratorTool coordinates evidence generation using AI and sub-tools
+// EvidenceGeneratorTool runs sub-tools and joins their reports
 type EvidenceGeneratorTool struct {
 	config      *config.Config
 	logger      logger.Logger
@@ -64,7 +64,7 @@ func NewEvidenceGeneratorTool(cfg *config.Config, log logger.Logger) (*EvidenceG
 func (e *EvidenceGeneratorTool) GetClaudeToolDefinition() models.ClaudeTool {
 	return models.ClaudeTool{
 		Name:        "evidence-generator",
-		Description: "Generate compliance evidence using AI coordination with sub-tools (terraform, github, docs-reader). Outputs evidence in multiple formats with source tracking and metadata.",
+		Description: "Generate compliance evidence by running sub-tools (terraform, github, docs-reader) and joining their reports. No model is used. Outputs evidence in multiple formats with source tracking and metadata.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
@@ -81,7 +81,7 @@ func (e *EvidenceGeneratorTool) GetClaudeToolDefinition() models.ClaudeTool {
 					"description": "Sub-tools to coordinate during evidence generation",
 					"items": map[string]interface{}{
 						"type": "string",
-						"enum": []string{"terraform", "github", "docs-reader", "manual"},
+						"enum": []string{"terraform", "github", "docs-reader"},
 					},
 					"default": []string{"terraform", "github", "docs-reader"},
 				},
@@ -171,16 +171,27 @@ func (e *EvidenceGeneratorTool) Execute(ctx context.Context, params map[string]i
 		},
 	}
 
+	failed := []string{}
+	for _, source := range result.Sources {
+		if message, ok := source.Metadata["error"].(string); ok {
+			failed = append(failed, source.Type+": "+message)
+		}
+	}
+	if len(failed) == len(result.Sources) {
+		return "", nil, fmt.Errorf("no tool returned evidence: %s", strings.Join(failed, "; "))
+	}
+
 	// Format response
 	response := map[string]interface{}{
-		"success":      true,
-		"content":      result.Content,
-		"format":       format,
-		"task_id":      result.TaskID,
-		"generated_at": result.GeneratedAt,
-		"synthesis":    result.Synthesis,
-		"sources":      result.Sources,
-		"metadata":     result.Metadata,
+		"success":       len(failed) == 0,
+		"not_collected": failed,
+		"content":       result.Content,
+		"format":        format,
+		"task_id":       result.TaskID,
+		"generated_at":  result.GeneratedAt,
+		"synthesis":     result.Synthesis,
+		"sources":       result.Sources,
+		"metadata":      result.Metadata,
 	}
 
 	if result.OutputPath != "" {
@@ -208,7 +219,7 @@ func (e *EvidenceGeneratorTool) Name() string {
 
 // Description returns the tool description
 func (e *EvidenceGeneratorTool) Description() string {
-	return "Generate compliance evidence using AI coordination with sub-tools"
+	return "Generate compliance evidence by running sub-tools and joining their reports; no model is used"
 }
 
 // Version returns the tool version
@@ -286,11 +297,9 @@ func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, prom
 	if outputDir != "" {
 		outputPath, err := e.saveEvidenceToFile(result, outputDir)
 		if err != nil {
-			e.logger.Warn("Failed to save evidence to file",
-				logger.Field{Key: "error", Value: err})
-		} else {
-			result.OutputPath = outputPath
+			return nil, err
 		}
+		result.OutputPath = outputPath
 	}
 
 	return result, nil
@@ -352,11 +361,9 @@ func (e *EvidenceGeneratorTool) generateFromTaskRef(ctx context.Context, taskRef
 	if outputDir != "" {
 		outputPath, err := e.saveEvidenceToFile(result, outputDir)
 		if err != nil {
-			e.logger.Warn("Failed to save evidence to file",
-				logger.Field{Key: "error", Value: err})
-		} else {
-			result.OutputPath = outputPath
+			return nil, err
 		}
+		result.OutputPath = outputPath
 	}
 
 	return result, nil
@@ -399,7 +406,7 @@ func (e *EvidenceGeneratorTool) coordinateSubTools(ctx context.Context, taskID s
 			// Continue with other tools but add error info
 			source = models.EvidenceSource{
 				Type:        toolName,
-				Resource:    fmt.Sprintf("Tool %s failed: %s", toolName, err.Error()),
+				Resource:    fmt.Sprintf("NOT COLLECTED. Tool %s failed: %s", toolName, err.Error()),
 				Content:     "",
 				ExtractedAt: time.Now(),
 				Metadata: map[string]interface{}{
@@ -427,34 +434,23 @@ func (e *EvidenceGeneratorTool) coordinateSubTools(ctx context.Context, taskID s
 	return sources, synthesisBuilder.String(), nil
 }
 
-// resolveToolName maps generic tool categories to actual registered tool names
-func (e *EvidenceGeneratorTool) resolveToolName(genericName string) (string, error) {
-	// Map generic categories to specific tool implementations
-	toolMapping := map[string]string{
-		"terraform":   "terraform-evidence-query", // Best tool for evidence queries
-		"github":      "github-enhanced",          // Comprehensive GitHub search
-		"docs-reader": "docs-reader",              // Already correct
-		"manual":      "",                         // Manual evidence collection (no tool)
+// resolveToolName gives the registered tool for a short name.
+func (e *EvidenceGeneratorTool) resolveToolName(name string) string {
+	switch name {
+	case "terraform":
+		return "terraform_analyzer"
+	case "github":
+		return "github-permissions"
+	case "docs":
+		return "docs-reader"
 	}
-
-	if resolvedName, ok := toolMapping[genericName]; ok {
-		if resolvedName == "" {
-			return "", fmt.Errorf("manual evidence collection not yet implemented")
-		}
-		return resolvedName, nil
-	}
-
-	// If not a generic name, assume it's already a specific tool name
-	return genericName, nil
+	return name
 }
 
 // executeTool executes a specific sub-tool
 func (e *EvidenceGeneratorTool) executeTool(ctx context.Context, toolName string, taskID string, prompt string, terraformGitHash string) (models.EvidenceSource, error) {
 	// Resolve generic tool name to actual registered tool name
-	resolvedToolName, err := e.resolveToolName(toolName)
-	if err != nil {
-		return models.EvidenceSource{}, fmt.Errorf("tool %s not available: %w", toolName, err)
-	}
+	resolvedToolName := e.resolveToolName(toolName)
 
 	e.logger.Debug("Resolving tool name",
 		logger.Field{Key: "requested", Value: toolName},
@@ -471,6 +467,14 @@ func (e *EvidenceGeneratorTool) executeTool(ctx context.Context, toolName string
 		"task_id":             taskID,
 		"prompt":              prompt,
 		"evidence_generation": true, // Flag to indicate we're in evidence generation context
+	}
+
+	switch resolvedToolName {
+	case "terraform_analyzer":
+		params["output_format"] = "markdown"
+	case "docs-reader", "github-searcher", "github-enhanced":
+		// These search for words. The task's name says what it is about.
+		params["query"] = e.searchWords(ctx, taskID, prompt)
 	}
 
 	// Add git hash for terraform tools
@@ -563,6 +567,19 @@ func (e *EvidenceGeneratorTool) generateFinalEvidence(ctx context.Context, taskI
 	}
 
 	return contentBuilder.String(), nil
+}
+
+// searchWords is the task's name, or the first line of the prompt with text.
+func (e *EvidenceGeneratorTool) searchWords(ctx context.Context, taskID, prompt string) string {
+	if task, err := e.dataService.GetEvidenceTask(ctx, taskID); taskID != "" && err == nil && task.Name != "" {
+		return task.Name
+	}
+	for _, line := range strings.Split(prompt, "\n") {
+		if line = strings.Trim(line, "#* \t\r"); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 // Utility methods

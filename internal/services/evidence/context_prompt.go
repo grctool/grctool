@@ -17,128 +17,9 @@ package evidence
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
 )
-
-// EvidenceGenerationContext holds all context needed for evidence generation
-type EvidenceGenerationContext struct {
-	Task             *domain.EvidenceTask
-	RelatedControls  []domain.Control
-	ApplicableTools  []string
-	ExistingEvidence []string
-	SourceLocations  map[string]string
-	PreviousWindows  []string
-}
-
-func FormatContextAsMarkdown(context *EvidenceGenerationContext, task *domain.EvidenceTask, window string) string {
-	var md strings.Builder
-
-	md.WriteString(fmt.Sprintf("# Evidence Generation Context: %s\n\n", task.ReferenceID))
-
-	// Task Details
-	md.WriteString("## Task Details\n\n")
-	md.WriteString(fmt.Sprintf("- **Reference**: %s\n", task.ReferenceID))
-	md.WriteString(fmt.Sprintf("- **Name**: %s\n", task.Name))
-	md.WriteString(fmt.Sprintf("- **Framework**: %s\n", task.Framework))
-	md.WriteString(fmt.Sprintf("- **Priority**: %s\n", task.Priority))
-	md.WriteString(fmt.Sprintf("- **Collection Interval**: %s\n", task.CollectionInterval))
-	if task.NextDue != nil {
-		md.WriteString(fmt.Sprintf("- **Due Date**: %s\n", task.NextDue.Format("2006-01-02")))
-	}
-	md.WriteString("\n")
-
-	// Description
-	if task.Description != "" {
-		md.WriteString("## Description\n\n")
-		md.WriteString(task.Description)
-		md.WriteString("\n\n")
-	}
-
-	// Related Controls
-	if len(context.RelatedControls) > 0 {
-		md.WriteString("## Related Controls\n\n")
-		for _, control := range context.RelatedControls {
-			md.WriteString(fmt.Sprintf("- **%s**: %s\n", control.ReferenceID, control.Name))
-			if control.Description != "" {
-				md.WriteString(fmt.Sprintf("  %s\n", control.Description))
-			}
-		}
-		md.WriteString("\n")
-	} else if len(task.Controls) > 0 {
-		md.WriteString("## Related Controls\n\n")
-		for _, controlID := range task.Controls {
-			md.WriteString(fmt.Sprintf("- %s\n", controlID))
-		}
-		md.WriteString("\n")
-	}
-
-	// Applicable Tools
-	md.WriteString("## Applicable Tools\n\n")
-	if len(context.ApplicableTools) > 0 {
-		for i, tool := range context.ApplicableTools {
-			md.WriteString(fmt.Sprintf("%d. **%s**\n", i+1, tool))
-		}
-	} else {
-		md.WriteString("*No automated tools identified. This may require manual evidence collection.*\n")
-	}
-	md.WriteString("\n")
-
-	// Required Evidence
-	md.WriteString("## Required Evidence\n\n")
-	md.WriteString(fmt.Sprintf("- **Evidence Window**: %s\n", window))
-	md.WriteString("- **Format**: CSV, JSON, PDF, or Markdown\n")
-	md.WriteString("- **Purpose**: Demonstrate compliance with related controls\n")
-	md.WriteString("\n")
-
-	// Available Source Data
-	if len(context.SourceLocations) > 0 {
-		md.WriteString("## Available Source Data\n\n")
-		for source, location := range context.SourceLocations {
-			md.WriteString(fmt.Sprintf("- **%s**: %s\n", source, location))
-		}
-		md.WriteString("\n")
-	}
-
-	// Previous Evidence
-	if len(context.ExistingEvidence) > 0 {
-		md.WriteString("## Previous Evidence\n\n")
-		if len(context.PreviousWindows) > 0 {
-			md.WriteString(fmt.Sprintf("Found evidence in %d window(s):\n\n", len(context.PreviousWindows)))
-		}
-		for _, evidenceFile := range context.ExistingEvidence {
-			md.WriteString(fmt.Sprintf("- %s\n", evidenceFile))
-		}
-		md.WriteString("\n")
-	}
-
-	// Suggested Workflow
-	md.WriteString("## Suggested Workflow\n\n")
-	if len(context.ApplicableTools) > 0 {
-		for i, tool := range context.ApplicableTools {
-			md.WriteString(fmt.Sprintf("%d. Run: `grctool tool %s`\n", i+1, tool))
-		}
-		md.WriteString(fmt.Sprintf("%d. Synthesize results into evidence document\n", len(context.ApplicableTools)+1))
-		md.WriteString(fmt.Sprintf("%d. Save using: `grctool tool evidence-writer --task-ref %s --title \"Evidence Report\" --file evidence.csv`\n",
-			len(context.ApplicableTools)+2, task.ReferenceID))
-	} else {
-		md.WriteString("1. Manually collect required evidence\n")
-		md.WriteString("2. Create evidence file (CSV, PDF, etc.)\n")
-		md.WriteString(fmt.Sprintf("3. Save using: `grctool tool evidence-writer --task-ref %s --title \"Evidence Report\" --file evidence.pdf`\n",
-			task.ReferenceID))
-	}
-	md.WriteString("\n")
-
-	// Task URL
-	if task.TugboatURL != "" {
-		md.WriteString("## Additional Information\n\n")
-		md.WriteString(fmt.Sprintf("- **Tugboat Task**: %s\n", task.TugboatURL))
-		md.WriteString("\n")
-	}
-
-	return md.String()
-}
 
 func GenerateClaudeInstructions(task *domain.EvidenceTask, window, format string) string {
 	name := task.ReferenceID + "_Evidence.md"
@@ -210,7 +91,8 @@ Analyze task description and guidance to identify discrete collection tasks:
 ### Step 3: Collect Tool Data & Sources
 Run applicable tools and gather source materials:
 `+"```bash\n"+`
-grctool tool <tool-name> --repository <repo> > .context/tool_outputs/<tool-name>.json
+# One command; .context/assembly-prompt.md lists all of them under Available Tools.
+grctool tool docs-reader --query "access control" > .context/tool_outputs/docs-reader.json
 `+"```\n"+`
 
 ### Step 4: Generate Simple Evidence File

@@ -24,12 +24,14 @@ import (
 var terraformEnhancedCmd = &cobra.Command{
 	Use:   "terraform-scanner",
 	Short: "Enhanced Terraform configuration scanner with filtering and pattern matching",
-	Long: `Enhanced Terraform configuration scanner that provides:
-- Resource type filtering (--resource-types aws_iam_role,aws_security_group)
-- Pattern searching with regex support (--pattern "encrypt|kms")
-- Control hint matching (--control-hint CC6.8)
-- Bounded snippets with file paths and line numbers
-- Cached results for improved performance`,
+	Long: `Read the resources in the Terraform files of evidence.tools.terraform.scan_paths:
+- Only some resource types (--resource-types aws_iam_role,aws_s3_*)
+- Only resources whose type, name or source text matches (--pattern "encrypt|kms")
+- Only resources related to a control (--control-hint CC6.8)
+
+The selections add up: a resource must meet all of them. Each result has its
+file, line numbers, settings and related controls. The report says when nothing
+matches, when the limit cut it short, and which files could not be read.`,
 	RunE: runTerraformEnhanced,
 }
 
@@ -37,12 +39,14 @@ var terraformEnhancedCmd = &cobra.Command{
 var githubSearcherCmd = &cobra.Command{
 	Use:   "github-searcher",
 	Short: "Search GitHub repositories for security evidence",
-	Long: `Search GitHub repositories for security-related evidence including:
-- Multiple search types: commit, workflow, issue, pr, all
-- Date filtering with --since parameter
-- Result limiting with --limit parameter
-- Cached API results for efficiency
-- Relevant excerpts with URLs and metadata`,
+	Long: `Search one repository for evidence:
+- Commits by message, workflow files by content, issues and pull requests
+- Only results since a date with --since
+- Only issues and pull requests with all given labels with --labels
+
+Each result has a date, an author or state, and a link. What GitHub does not let
+the token search is listed as not readable. The command fails when the search
+itself fails.`,
 	RunE: runGitHubSearcher,
 }
 
@@ -65,20 +69,21 @@ func init() {
 	toolCmd.AddCommand(docsReaderCmd)
 
 	// Terraform Enhanced flags
-	terraformEnhancedCmd.Flags().StringSlice("resource-types", nil, "comma-separated list of resource types to filter (e.g., aws_iam_role,aws_security_group)")
-	terraformEnhancedCmd.Flags().String("pattern", "", "regex pattern to search for in resources (e.g., 'encrypt|kms')")
-	terraformEnhancedCmd.Flags().String("control-hint", "", "security control hint to match against (e.g., CC6.8)")
+	terraformEnhancedCmd.Flags().StringSlice("resource-types", nil, "only these resource types, comma-separated; * matches any text (e.g., aws_iam_role,aws_s3_*)")
+	terraformEnhancedCmd.Flags().String("pattern", "", "only resources whose type, name or source matches this regular expression, ignoring case (e.g., 'encrypt|kms')")
+	terraformEnhancedCmd.Flags().String("control-hint", "", "only resources related to this control (e.g., CC6.8)")
 	terraformEnhancedCmd.Flags().String("output-format", "json", "output format (json, csv, markdown)")
-	terraformEnhancedCmd.Flags().Bool("use-cache", true, "use cached scan results when available")
-	terraformEnhancedCmd.Flags().Int("max-results", 100, "maximum number of results to return")
+	terraformEnhancedCmd.Flags().Bool("use-cache", true, "accepted for older scripts; every run reads the files")
+	terraformEnhancedCmd.Flags().Int("max-results", 100, "maximum number of results to return (1 to 1000); the report says when there are more")
 
 	// GitHub Searcher flags
 	githubSearcherCmd.Flags().String("query", "", "search query for GitHub content")
+	githubSearcherCmd.Flags().String("repository", "", optionalRepository)
 	githubSearcherCmd.Flags().String("search-type", "all", "search type (commit, workflow, issue, pr, all)")
-	githubSearcherCmd.Flags().String("since", "", "date filter - only results since this date (YYYY-MM-DD)")
-	githubSearcherCmd.Flags().Int("limit", 50, "maximum number of results to return")
-	githubSearcherCmd.Flags().Bool("use-cache", true, "use cached API results when available")
-	githubSearcherCmd.Flags().StringSlice("labels", nil, "filter by GitHub labels")
+	githubSearcherCmd.Flags().String("since", "", "only commits, workflow changes, and issues or pull requests opened since this date (YYYY-MM-DD)")
+	githubSearcherCmd.Flags().Int("limit", 50, "maximum number of results to return in total (1 to 500)")
+	githubSearcherCmd.Flags().Bool("use-cache", true, githubCacheHelp)
+	githubSearcherCmd.Flags().StringSlice("labels", nil, "only issues and pull requests with all of these labels")
 	_ = githubSearcherCmd.MarkFlagRequired("query") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Docs Reader flags
@@ -121,7 +126,7 @@ func runTerraformEnhanced(cmd *cobra.Command, args []string) error {
 		params["use_cache"] = useCache
 	}
 
-	if maxResults, _ := cmd.Flags().GetInt("max-results"); maxResults != 0 {
+	if maxResults, _ := cmd.Flags().GetInt("max-results"); cmd.Flags().Changed("max-results") || maxResults != 0 {
 		params["max_results"] = maxResults
 	}
 
@@ -140,10 +145,8 @@ func runTerraformEnhanced(cmd *cobra.Command, args []string) error {
 		},
 		"use_cache": BoolRule,
 		"max_results": {
-			Required:  false,
-			Type:      "int",
-			MinLength: 1,
-			MaxLength: 1000,
+			Type:  "int",
+			Range: &tools.NumberRange{Min: 1, Max: 1000},
 		},
 	}
 
@@ -160,6 +163,10 @@ func runGitHubSearcher(cmd *cobra.Command, args []string) error {
 		params["query"] = query
 	}
 
+	if repository, _ := cmd.Flags().GetString("repository"); repository != "" {
+		params["repository"] = repository
+	}
+
 	if searchType, _ := cmd.Flags().GetString("search-type"); searchType != "" {
 		params["search_type"] = searchType
 	}
@@ -168,7 +175,7 @@ func runGitHubSearcher(cmd *cobra.Command, args []string) error {
 		params["since"] = since
 	}
 
-	if limit, _ := cmd.Flags().GetInt("limit"); limit != 0 {
+	if limit, _ := cmd.Flags().GetInt("limit"); cmd.Flags().Changed("limit") || limit != 0 {
 		params["limit"] = limit
 	}
 
@@ -187,7 +194,8 @@ func runGitHubSearcher(cmd *cobra.Command, args []string) error {
 
 	// Define validation rules
 	validationRules := map[string]tools.ValidationRule{
-		"query": StringRule,
+		"query":      StringRule,
+		"repository": repositoryRule,
 		"search_type": {
 			Required:      false,
 			Type:          "string",
@@ -199,10 +207,8 @@ func runGitHubSearcher(cmd *cobra.Command, args []string) error {
 			Pattern:  `^\d{4}-\d{2}-\d{2}$`,
 		},
 		"limit": {
-			Required:  false,
-			Type:      "int",
-			MinLength: 1,
-			MaxLength: 500,
+			Type:  "int",
+			Range: &tools.NumberRange{Min: 1, Max: 500},
 		},
 		"use_cache": BoolRule,
 		"labels": {
@@ -212,7 +218,7 @@ func runGitHubSearcher(cmd *cobra.Command, args []string) error {
 	}
 
 	// Execute tool with validation
-	return ValidateAndExecuteTool(cmd, "github-enhanced", params, validationRules)
+	return ValidateAndExecuteTool(cmd, "github-searcher", params, validationRules)
 }
 
 // runDocsReader executes the docs-reader tool

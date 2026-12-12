@@ -26,7 +26,6 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
-	"github.com/grctool/grctool/internal/tools"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -58,16 +57,15 @@ func TestGitHubPermissions_RealAPI(t *testing.T) {
 	log, _ := logger.NewTestLogger()
 
 	// Test permissions analysis
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-permissions")
 	result, source, err := tool.Execute(context.Background(), map[string]interface{}{
-		"analysis_type": "permissions",
 		"output_format": "detailed",
 	})
 
 	require.NoError(t, err, "GitHub permissions API should work with valid token")
 	assert.NotEmpty(t, result)
 	assert.NotNil(t, source)
-	assert.Equal(t, "github", source.Type)
+	assert.Equal(t, "github-permissions", source.Type)
 
 	// Validate that response contains permission information
 	assert.Contains(t, strings.ToLower(result), "permission")
@@ -98,21 +96,16 @@ func TestGitHubWorkflows_RealAPI(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	workflowTool := tools.NewGitHubWorkflowAnalyzer(cfg, log)
-
-	if workflowTool == nil {
-		t.Skip("GitHub workflow analyzer not available")
-	}
+	workflowTool := githubTool(cfg, log, "github-workflow-analyzer")
 
 	result, source, err := workflowTool.Execute(context.Background(), map[string]interface{}{
-		"analysis_type": "security_analysis",
-		"output_format": "markdown",
+		"analysis_type": "security",
 	})
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, result)
 	assert.NotNil(t, source)
-	assert.Equal(t, "github", source.Type)
+	assert.Equal(t, "github-workflow-analyzer", source.Type)
 
 	t.Logf("GitHub workflow analysis successful for %s", testRepo)
 }
@@ -141,17 +134,16 @@ func TestGitHubSecurity_RealAPI(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-security-features")
 
 	result, source, err := tool.Execute(context.Background(), map[string]interface{}{
-		"analysis_type": "security_features",
 		"output_format": "detailed",
 	})
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, result)
 	assert.NotNil(t, source)
-	assert.Equal(t, "github", source.Type)
+	assert.Equal(t, "github-security-features", source.Type)
 
 	// Validate that response contains security-related information
 	resultLower := strings.ToLower(result)
@@ -191,14 +183,13 @@ func TestGitHubRateLimit_RealAPI(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-workflow-analyzer")
 
 	// Make multiple requests quickly to test rate limit handling
 	for i := 0; i < 3; i++ {
 		start := time.Now()
 		result, source, err := tool.Execute(context.Background(), map[string]interface{}{
-			"analysis_type": "basic",
-			"output_format": "json",
+			"output_format": "summary",
 		})
 
 		duration := time.Since(start)
@@ -237,11 +228,9 @@ func TestGitHubInvalidRepo_RealAPI(t *testing.T) {
 	}
 
 	log, _ := logger.NewTestLogger()
-	tool := tools.NewGitHubTool(cfg, log)
+	tool := githubTool(cfg, log, "github-workflow-analyzer")
 
-	_, _, err := tool.Execute(context.Background(), map[string]interface{}{
-		"analysis_type": "basic",
-	})
+	_, _, err := tool.Execute(context.Background(), map[string]interface{}{})
 
 	// Should receive an error for nonexistent repository
 	assert.Error(t, err)
@@ -282,16 +271,15 @@ func TestGitHubMultipleRepositories_RealAPI(t *testing.T) {
 				},
 			}
 
-			tool := tools.NewGitHubTool(cfg, log)
+			tool := githubTool(cfg, log, "github-workflow-analyzer")
 			result, source, err := tool.Execute(context.Background(), map[string]interface{}{
-				"analysis_type": "basic",
 				"output_format": "summary",
 			})
 
 			require.NoError(t, err)
 			assert.NotEmpty(t, result)
 			assert.NotNil(t, source)
-			assert.Equal(t, "github", source.Type)
+			assert.Equal(t, "github-workflow-analyzer", source.Type)
 
 			t.Logf("Repository %s analysis successful", repo)
 		})
