@@ -83,8 +83,8 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 
 	// Add collected date field (ISO8601 format: yyyy-mm-dd)
 	collectedDate := req.CollectedDate.Format("2006-01-02")
-	if err := writer.WriteField("collected", collectedDate); err != nil {
-		return nil, fmt.Errorf("failed to write collected field: %w", err)
+	if writeErr := writer.WriteField("collected", collectedDate); writeErr != nil {
+		return nil, fmt.Errorf("failed to write collected field: %w", writeErr)
 	}
 
 	// Add file field
@@ -95,14 +95,14 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 	}
 
 	// Copy file content to multipart form
-	if _, err := io.Copy(part, file); err != nil {
-		return nil, fmt.Errorf("failed to copy file content: %w", err)
+	if _, copyErr := io.Copy(part, file); copyErr != nil {
+		return nil, fmt.Errorf("failed to copy file content: %w", copyErr)
 	}
 
 	// Close the multipart writer to finalize the body
 	contentType := writer.FormDataContentType()
-	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("failed to close multipart writer: %w", err)
+	if closeErr := writer.Close(); closeErr != nil {
+		return nil, fmt.Errorf("failed to close multipart writer: %w", closeErr)
 	}
 
 	// Make request using Custom Evidence Integration API authentication

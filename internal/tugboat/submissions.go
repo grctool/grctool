@@ -454,8 +454,8 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 	closeErr := outFile.Close()
 	if err != nil || closeErr != nil || (resp.ContentLength >= 0 && written != resp.ContentLength) {
 		_ = os.Remove(safePath)
-		if err := errors.Join(err, closeErr); err != nil {
-			return nil, fmt.Errorf("failed to write content: %w", err)
+		if joinErr := errors.Join(err, closeErr); joinErr != nil {
+			return nil, fmt.Errorf("failed to write content: %w", joinErr)
 		}
 		return nil, fmt.Errorf("incomplete URL download: got %d bytes, expected %d", written, resp.ContentLength)
 	}
@@ -733,10 +733,10 @@ func safeCreateFile(basePath, filename string) (*os.File, string, error) {
 	}
 
 	// Create the file (G304 is a false positive here since we validated the path)
-	if info, err := os.Lstat(fullPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+	if info, statErr := os.Lstat(fullPath); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
 		return nil, "", fmt.Errorf("refusing to follow destination symlink %q", fullPath)
-	} else if err != nil && !os.IsNotExist(err) {
-		return nil, "", fmt.Errorf("inspect destination path: %w", err)
+	} else if statErr != nil && !os.IsNotExist(statErr) {
+		return nil, "", fmt.Errorf("inspect destination path: %w", statErr)
 	}
 	file, err := os.Create(fullPath) // #nosec G304 -- path is validated above and symlink destinations are rejected
 	if err != nil {
