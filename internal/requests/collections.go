@@ -11,6 +11,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/models"
 )
 
@@ -83,14 +84,7 @@ func SaveCollections(dataDir string, cols Collections) error {
 	}
 	data = append(data, '\n')
 	path := collectionsPath(dataDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return config.WriteNewFile(path, data, 0o600)
 }
 
 // Find returns the record for a task and window.

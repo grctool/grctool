@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/filelock"
 
 	"gopkg.in/yaml.v3"
@@ -171,7 +172,7 @@ func (s *EntityStateStore) Load() (*EntityStateFile, error) {
 }
 
 func (s *EntityStateStore) save(f *EntityStateFile) error {
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
 		return fmt.Errorf("creating state directory: %w", err)
 	}
 	data, err := yaml.Marshal(f)
@@ -234,28 +235,5 @@ func joinStateList(states []State) string {
 // atomicWriteFile writes data to path through a uniquely named temp file in
 // the same directory followed by a rename.
 func atomicWriteFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("creating temp file for %s: %w", path, err)
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return fmt.Errorf("writing %s: %w", name, err)
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		os.Remove(name)
-		return fmt.Errorf("renaming %s: %w", name, err)
-	}
-	return nil
+	return config.WriteNewFile(path, data, 0o600)
 }

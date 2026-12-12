@@ -38,10 +38,10 @@ func (h flockHandle) unlock() error {
 }
 
 func lockFile(path string, timeout time.Duration) (handle, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("creating directory for lock file %s: %w", path, err)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- Callers select the local lock path and no content is read or written.
 	if err != nil {
 		return nil, fmt.Errorf("opening lock file %s: %w", path, err)
 	}
@@ -53,12 +53,10 @@ func lockFile(path string, timeout time.Duration) (handle, error) {
 			return flockHandle{f}, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			f.Close()
-			return nil, fmt.Errorf("locking %s: %w", path, err)
+			return nil, errors.Join(fmt.Errorf("locking %s: %w", path, err), f.Close())
 		}
 		if !time.Now().Before(deadline) {
-			f.Close()
-			return nil, fmt.Errorf("lock file %s is held by another grctool process: %w after %s", path, ErrTimeout, timeout)
+			return nil, errors.Join(fmt.Errorf("lock file %s is held by another grctool process: %w after %s", path, ErrTimeout, timeout), f.Close())
 		}
 		time.Sleep(delay)
 		if delay < 50*time.Millisecond {

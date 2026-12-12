@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/events"
 )
 
@@ -64,15 +65,11 @@ func SaveCatalog(dataDir string, cat Catalog) error {
 	}
 	data = append(data, '\n')
 	path := catalogPath(dataDir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	before, err := os.ReadFile(path) // #nosec G304 -- The catalog path is a fixed filename under the selected local data directory.
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	before, _ := os.ReadFile(path)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := config.WriteNewFile(path, data, 0o600); err != nil {
 		return err
 	}
 	if !bytes.Equal(before, data) {

@@ -29,6 +29,30 @@ func TestCatalog_AddDoesNotCreateTasks(t *testing.T) {
 	assert.Empty(t, a.TaskRefs)
 }
 
+func TestRequestStoresWritePrivateFiles(t *testing.T) {
+	for name, test := range map[string]struct {
+		path func(string) string
+		save func(string) error
+	}{
+		"catalog":     {catalogPath, func(dir string) error { return SaveCatalog(dir, Catalog{}) }},
+		"collections": {collectionsPath, func(dir string) error { return SaveCollections(dir, Collections{}) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := test.path(dir)
+			require.NoError(t, test.save(dir))
+			info, err := os.Stat(filepath.Dir(file))
+			require.NoError(t, err)
+			require.Zero(t, info.Mode().Perm()&0077)
+			require.NoError(t, os.Chmod(file, 0644))
+			require.NoError(t, test.save(dir))
+			info, err = os.Stat(file)
+			require.NoError(t, err)
+			require.Zero(t, info.Mode().Perm()&0077)
+		})
+	}
+}
+
 func TestCatalog_MapKeepsIDsAndIsIdempotent(t *testing.T) {
 	var cat Catalog
 	cat.Next = 1

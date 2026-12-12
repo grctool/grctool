@@ -109,7 +109,7 @@ func (s *PeriodStore) Save(state *AuditPeriodState) error {
 	if state == nil {
 		return fmt.Errorf("cannot save nil audit period state")
 	}
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
 		return fmt.Errorf("creating state directory: %w", err)
 	}
 

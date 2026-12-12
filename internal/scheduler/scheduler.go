@@ -293,7 +293,7 @@ func (s *Scheduler) LoadState() (*SchedulerState, error) {
 // SaveState writes state to disk. It creates the state directory if missing
 // and uses atomic write (write to temp, then rename) to prevent corruption.
 func (s *Scheduler) SaveState(state *SchedulerState) error {
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.stateDir, 0o700); err != nil {
 		return fmt.Errorf("creating state directory: %w", err)
 	}
 
@@ -302,33 +302,7 @@ func (s *Scheduler) SaveState(state *SchedulerState) error {
 		return fmt.Errorf("marshaling state: %w", err)
 	}
 
-	// Atomic write: write to temp file then rename.
-	tmpFile, err := os.CreateTemp(s.stateDir, stateFileName+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("creating temp state file: %w", err)
-	}
-	tmp := tmpFile.Name()
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmp)
-		return fmt.Errorf("writing temp state file: %w", err)
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("closing temp state file: %w", err)
-	}
-	if err := os.Chmod(tmp, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("setting state file mode: %w", err)
-	}
-
-	if err := os.Rename(tmp, s.statePath()); err != nil {
-		// Clean up temp file on rename failure.
-		_ = os.Remove(tmp)
-		return fmt.Errorf("renaming state file: %w", err)
-	}
-
-	return nil
+	return config.WriteNewFile(s.statePath(), data, 0o600)
 }
 
 // NextRun calculates the next run time for a cron expression after the given time.

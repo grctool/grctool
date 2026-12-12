@@ -32,6 +32,15 @@ func TestAcquireExcludesAndReleases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, path := range []string{p, filepath.Dir(p)} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got&0077 != 0 {
+			t.Errorf("lock path %s has non-owner permissions: %o", path, got)
+		}
+	}
 	_, err = Acquire(p, 50*time.Millisecond)
 	if !errors.Is(err, ErrTimeout) || !strings.Contains(err.Error(), p) {
 		t.Fatalf("want timeout naming %s, got %v", p, err)
@@ -46,7 +55,9 @@ func TestAcquireExcludesAndReleases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l2.Release()
+	if err := l2.Release(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWithSerializesCriticalSections(t *testing.T) {

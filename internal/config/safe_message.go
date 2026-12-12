@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ func SafeReadError(path string) error {
 	if path == "" {
 		return fmt.Errorf("failed to read configuration")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- Only the explicitly selected configuration file is read for diagnostics.
 	if err != nil {
 		return fmt.Errorf("failed to read configuration")
 	}
@@ -82,7 +83,7 @@ func configKeyLine(keyPath string) int {
 	if path == "" {
 		return 0
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- Viper provides the path of the configuration file it already loaded.
 	if err != nil {
 		return 0
 	}
@@ -119,7 +120,7 @@ func findKeyLine(node *yaml.Node, keys []string) int {
 
 // WriteNewFile replaces path by renaming a temporary file in the same
 // directory. It refuses a symbolic link, so the write cannot follow one.
-func WriteNewFile(path string, data []byte, mode os.FileMode) error {
+func WriteNewFile(path string, data []byte, mode os.FileMode) (err error) {
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symbolic link; grctool will not write through it", path)
 	} else if err != nil && !os.IsNotExist(err) {
@@ -127,7 +128,9 @@ func WriteNewFile(path string, data []byte, mode os.FileMode) error {
 	}
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	sharedRead := mode & 0o044
+	dirMode := 0o700 | sharedRead | (sharedRead >> 2)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return fmt.Errorf("create directory for %s: %w", path, err)
 	}
 	tmp, err := os.CreateTemp(dir, base+".*.tmp")
@@ -135,21 +138,16 @@ func WriteNewFile(path string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	tmpName := tmp.Name()
-	_, writeErr := tmp.Write(data)
-	closeErr := tmp.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(tmpName)
-		if writeErr != nil {
-			return fmt.Errorf("write %s: %w", path, writeErr)
+	defer func() {
+		if removeErr := os.Remove(tmpName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove temporary file for %s: %w", path, removeErr))
 		}
-		return fmt.Errorf("write %s: %w", path, closeErr)
-	}
-	if err := os.Chmod(tmpName, mode); err != nil {
-		_ = os.Remove(tmpName)
+	}()
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Chmod(mode), tmp.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

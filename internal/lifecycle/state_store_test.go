@@ -24,7 +24,7 @@ import (
 )
 
 func TestEntityStateStore_TransitionPersistsUTCHistory(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "state")
 	st := NewEntityStateStore(dir)
 	sm := NewEvidenceTaskStateMachine()
 	local := time.FixedZone("x", 5*3600)
@@ -33,6 +33,15 @@ func TestEntityStateStore_TransitionPersistsUTCHistory(t *testing.T) {
 	from, err := st.Transition(sm, "t1", "", EvidenceCollecting, "start", at)
 	if err != nil || from != EvidenceScheduled {
 		t.Fatalf("from=%q err=%v", from, err)
+	}
+	for _, name := range []string{dir, st.Path()} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got&0077 != 0 {
+			t.Errorf("state path %s has non-owner permissions: %o", name, got)
+		}
 	}
 	// A second store instance (a new process) sees it.
 	f, err := NewEntityStateStore(dir).Load()

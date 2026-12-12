@@ -120,9 +120,14 @@ func TestSaveState_CreatesDirectory(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Verify file was created.
-	if _, err := os.Stat(filepath.Join(dir, stateFileName)); os.IsNotExist(err) {
-		t.Error("expected state file to be created")
+	for _, name := range []string{dir, filepath.Join(dir, stateFileName)} {
+		info, err := os.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got&0077 != 0 {
+			t.Errorf("schedule path %s has non-owner permissions: %o", name, got)
+		}
 	}
 }
 
