@@ -251,9 +251,10 @@ func TestCLI_NetworkErrors(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
 
 	t.Run("SyncWithUnavailableLocalProvider", func(t *testing.T) {
-		// The isolated config points to loopback port 9; the test must fail before any provider API is reached.
+		// The isolated config points to loopback port 9. A dry run sends no
+		// request, so only a real sync reports the failed connection.
 		workDir := SetupFunctionalWorkspace(t)
-		cmd := CommandInWorkspace(binaryPath, workDir, "sync", "--dry-run")
+		cmd := CommandInWorkspace(binaryPath, workDir, "sync")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)

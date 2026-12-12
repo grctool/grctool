@@ -72,16 +72,14 @@ func TestPolicyImport_FailureMidWriteRestoresFilesAndLedger(t *testing.T) {
 	require.NoError(t, err)
 	ledgerBefore := ledgerRows(t, dataDir, "policy_registry.csv")
 
-	// Block the temporary file the third entry is written through with a directory.
-	blocked := filepath.Join(dataDir, "docs", "policies", "json",
-		fmt.Sprintf("POL-0003_%s_Beta.json.tmp", "local-"+entityHash("policy", normalizeName("Beta"))))
-	require.NoError(t, os.MkdirAll(blocked, 0o755))
-	defer os.RemoveAll(blocked)
+	// The third entry's id makes its file name too long to create, so the
+	// write fails after the first two entries are on disk.
+	tooLong := strings.Repeat("x", 300)
 
 	in := writeEntries(t, fmt.Sprintf(`[
 		{"id":%q,"name":"Gamma","description":"changed text"},
 		{"name":"Alpha"},
-		{"name":"Beta"}]`, first.ID))
+		{"id":%q,"name":"Beta"}]`, first.ID, tooLong))
 	_, _, err = runCreate(t, policyCmd, "import", in)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "nothing was changed")
@@ -90,13 +88,7 @@ func TestPolicyImport_FailureMidWriteRestoresFilesAndLedger(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(gammaBefore), string(gammaAfter), "the updated record was not restored")
 	assert.Equal(t, ledgerBefore, ledgerRows(t, dataDir, "policy_registry.csv"), "ledger rows were left behind")
-	var names []string
-	for _, n := range entityFiles(t, dataDir, "policies") {
-		if !strings.Contains(n, "Beta") {
-			names = append(names, n)
-		}
-	}
-	assert.Equal(t, beforeFiles, names, "a file written before the failure was left behind")
+	assert.Equal(t, beforeFiles, entityFiles(t, dataDir, "policies"), "a file written before the failure was left behind")
 }
 
 // When the undo itself cannot run, the second run of the same command finishes

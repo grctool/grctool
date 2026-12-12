@@ -254,16 +254,14 @@ func runDocsReader(cmd *cobra.Command, args []string) error {
 			PathSafety: true,
 		},
 		"min_relevance": {
-			Required:  false,
-			Type:      "float",
-			MinLength: 0.0,
-			MaxLength: 1.0,
+			Required: false,
+			Type:     "float",
+			Range:    &tools.NumberRange{Min: 0, Max: 1},
 		},
 		"max_results": {
-			Required:  false,
-			Type:      "int",
-			MinLength: 1,
-			MaxLength: 100,
+			Required: false,
+			Type:     "int",
+			Range:    &tools.NumberRange{Min: 1, Max: 100},
 		},
 		"extract_sections": BoolRule,
 	}

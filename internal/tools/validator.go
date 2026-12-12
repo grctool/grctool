@@ -285,12 +285,21 @@ func (v *Validator) ValidateParameters(params map[string]interface{}, rules map[
 // ValidationRule defines validation rules for parameters
 type ValidationRule struct {
 	Required      bool     `json:"required"`
-	Type          string   `json:"type"` // "string", "int", "bool", "path"
+	Type          string   `json:"type"` // "string", "int", "float", "bool", "path"
 	MinLength     int      `json:"min_length,omitempty"`
 	MaxLength     int      `json:"max_length,omitempty"`
 	Pattern       string   `json:"pattern,omitempty"`
 	AllowedValues []string `json:"allowed_values,omitempty"`
 	PathSafety    bool     `json:"path_safety,omitempty"`
+	// Range bounds an "int" or "float" value, inclusive. MinLength and
+	// MaxLength count characters and do not limit a number's value.
+	Range *NumberRange `json:"range,omitempty"`
+}
+
+// NumberRange is an inclusive numeric range.
+type NumberRange struct {
+	Min float64 `json:"min"`
+	Max float64 `json:"max"`
 }
 
 // validateParameterValue validates a single parameter value
@@ -319,6 +328,16 @@ func (v *Validator) validateParameterValue(field string, value interface{}, rule
 				Message: "must be an integer",
 			})
 		}
+	case "float":
+		if _, err := strconv.ParseFloat(valueStr, 64); err != nil {
+			result.Valid = false
+			result.Errors = append(result.Errors, ValidationError{
+				Field:   field,
+				Value:   valueStr,
+				Rule:    "type",
+				Message: "must be a number",
+			})
+		}
 	case "bool":
 		if _, err := strconv.ParseBool(valueStr); err != nil {
 			result.Valid = false
@@ -342,6 +361,20 @@ func (v *Validator) validateParameterValue(field string, value interface{}, rule
 			if pathResult.Normalized["path"] != "" {
 				result.Normalized[field] = pathResult.Normalized["path"]
 			}
+		}
+	}
+
+	// Range validation for numbers. A value that is not a number was already
+	// reported by the type check.
+	if rule.Range != nil {
+		if n, err := strconv.ParseFloat(valueStr, 64); err == nil && !(n >= rule.Range.Min && n <= rule.Range.Max) {
+			result.Valid = false
+			result.Errors = append(result.Errors, ValidationError{
+				Field:   field,
+				Value:   valueStr,
+				Rule:    "range",
+				Message: fmt.Sprintf("must be between %v and %v", rule.Range.Min, rule.Range.Max),
+			})
 		}
 	}
 

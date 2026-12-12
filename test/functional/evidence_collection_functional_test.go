@@ -19,6 +19,7 @@ package functional
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -227,12 +228,15 @@ func TestDocsReader_CLI(t *testing.T) {
 	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("Docs Reader", func(t *testing.T) {
-		docsPath, err := filepath.Abs("../../docs")
-		require.NoError(t, err)
+		// The path must be relative, under the data directory.
+		docsPath := filepath.Join("docs", "guides")
+		guides := filepath.Join(workDir, "data", docsPath)
+		require.NoError(t, os.MkdirAll(guides, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(guides, "access.md"), []byte("# Access policy\nReview access every quarter.\n"), 0o600))
 		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "docs-reader", "--docs-path", docsPath, "--query", "policy")
 		output, err := cmd.CombinedOutput()
 		require.NoError(t, err, "Docs reader should succeed: %s", string(output))
-		assert.Contains(t, strings.ToLower(string(output)), "policy")
+		assert.Contains(t, string(output), "Access policy", "Should return the matching document")
 
 	})
 }

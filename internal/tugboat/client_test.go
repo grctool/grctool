@@ -267,12 +267,9 @@ func TestClient_ConnectivityAndErrors(t *testing.T) {
 	defer client.Close()
 
 	t.Run("TestConnection_Success", func(t *testing.T) {
-		// Cassettes were sanitized to org 12345. The file
-		// get_api_org_evidence_a90b7c8d8d0b.json is the playback for
-		// GET /api/org_evidence/?page=1&page_size=1&org=12345. The old
-		// hard-coded org 13888 never matched that name, so this test
-		// pins the configured org to the recorded value instead of
-		// recording a new cassette.
+		// The cassette was recorded with the old hard-coded org and then
+		// sanitized to org 12345. Its file name is a hash of the request
+		// URL, so it was renamed to match the sanitized URL.
 		client.orgID = "12345"
 		err := client.TestConnection(ctx)
 		if err != nil {

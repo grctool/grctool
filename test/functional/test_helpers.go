@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,40 +277,26 @@ func (r *CommandResult) Log(t *testing.T) {
 
 // ensureBinaryExists ensures the grctool binary exists and builds it if necessary
 func ensureBinaryExists(t *testing.T) string {
-	binaryPath, err := filepath.Abs(BinaryPath)
-	require.NoError(t, err, "Failed to get absolute path for binary")
-
-	// Check if binary exists and is recent
-	if stat, err := os.Stat(binaryPath); err == nil {
-		// If binary is less than 5 minutes old, assume it's current
-		if time.Since(stat.ModTime()) < 5*time.Minute {
-			return binaryPath
-		}
-	}
-
-	// Build the binary
-	t.Log("Building grctool binary for functional testing...")
-	start := time.Now()
-
-	// Get the project root (two levels up from test/functional)
-	projectRoot, err := filepath.Abs("../../")
-	require.NoError(t, err, "Failed to get project root")
-
-	cmd := exec.Command("go", "build", "-o", binaryPath, ".")
-	cmd.Dir = projectRoot
-
-	output, err := cmd.CombinedOutput()
-	buildTime := time.Since(start)
-
-	require.NoError(t, err, "Failed to build grctool binary: %s", string(output))
-	t.Logf("Built grctool binary in %v", buildTime)
-
-	// Verify binary is executable
-	_, err = exec.LookPath(binaryPath)
-	require.NoError(t, err, "Built binary is not executable")
-
-	return binaryPath
+	t.Helper()
+	path, err := buildBinary()
+	require.NoError(t, err)
+	return path
 }
+
+// buildBinary builds the CLI once per test run. It never reuses a binary left by
+// an earlier run, which could hide a source change from the tests.
+var buildBinary = sync.OnceValues(func() (string, error) {
+	path, err := filepath.Abs(BinaryPath)
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command("go", "build", "-o", path, ".")
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("building grctool: %w: %s", err, out)
+	}
+	return path, nil
+})
 
 // SkipIfNoData skips the test if required data is not available
 func SkipIfNoData(t *testing.T, result *CommandResult, dataType string) {
