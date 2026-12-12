@@ -127,7 +127,7 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 func safariLoginCommand(ctx context.Context, loginURL string) (*exec.Cmd, error) {
 	parsed, err := url.Parse(loginURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return nil, fmt.Errorf("Safari login requires an HTTPS URL with a host and no credentials, query, or fragment")
+		return nil, fmt.Errorf("safari login requires an HTTPS URL with a host and no credentials, query, or fragment")
 	}
 	return exec.CommandContext(ctx, "/usr/bin/open", "-a", "Safari", loginURL), nil // #nosec G204 -- An absolute executable receives a validated HTTPS URL as a single argument.
 }
