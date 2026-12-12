@@ -749,9 +749,6 @@ func safeCreateFile(basePath, filename string) (*os.File, string, error) {
 		}
 		return nil, "", err
 	}
-	if err := file.Chmod(0600); err != nil {
-		return nil, "", errors.Join(err, file.Close())
-	}
 	if err := file.Truncate(0); err != nil {
 		return nil, "", errors.Join(err, file.Close())
 	}

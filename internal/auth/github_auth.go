@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 )
 
@@ -259,7 +260,7 @@ func (p *GitHubAuthProvider) saveToCache(cache *GitHubTokenCache) error {
 		return fmt.Errorf("failed to marshal cache data: %w", err)
 	}
 
-	if err := os.WriteFile(p.cacheFile, data, 0600); err != nil {
+	if err := config.WritePrivateFile(p.cacheFile, data); err != nil {
 		return fmt.Errorf("failed to write cache file: %w", err)
 	}
 

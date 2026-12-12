@@ -81,6 +81,7 @@ func TestMigrateCommand_Execute(t *testing.T) {
 		"task_id": float64(99999),
 		"name":    "Evidence Task",
 	})
+	require.NoError(t, os.Chmod(f, 0o660))
 
 	result, err := services.MigrateJSONFiles(dir, false)
 	require.NoError(t, err)
@@ -96,7 +97,7 @@ func TestMigrateCommand_Execute(t *testing.T) {
 	assert.Equal(t, "Evidence Task", m["name"]) // unchanged
 	info, err := os.Stat(f)
 	require.NoError(t, err)
-	require.Zero(t, info.Mode().Perm()&0077)
+	require.Equal(t, os.FileMode(0o660), info.Mode().Perm())
 }
 
 func TestMigrateLeavesExternalSymlinkDestinationUntouched(t *testing.T) {

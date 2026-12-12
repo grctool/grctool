@@ -297,7 +297,7 @@ func writeSecureConfig(path string, data []byte) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
-	if err := config.WriteNewFile(path, data, 0600); err != nil {
+	if err := config.WritePrivateFile(path, data); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 	return nil

@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 )
 
@@ -113,6 +114,11 @@ func (is *IndexStorage) SaveIndex(index *PersistedIndex) (err error) {
 	index.IndexedAt = time.Now()
 	index.ToolVersion = "grctool-" + IndexVersion
 
+	mode, err := config.ReplacementMode(is.indexPath, 0o600)
+	if err != nil {
+		return err
+	}
+
 	tempFile, err := os.CreateTemp(dir, ".terraform-index-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp index file: %w", err)
@@ -131,7 +137,7 @@ func (is *IndexStorage) SaveIndex(index *PersistedIndex) (err error) {
 	encoder := json.NewEncoder(gzipWriter)
 	encoder.SetIndent("", "  ") // Pretty print for debuggability
 	encodeErr := encoder.Encode(index)
-	if stageErr := errors.Join(encodeErr, gzipWriter.Close(), tempFile.Sync(), tempFile.Close()); stageErr != nil {
+	if stageErr := errors.Join(encodeErr, gzipWriter.Close(), tempFile.Chmod(mode), tempFile.Sync(), tempFile.Close()); stageErr != nil {
 		return fmt.Errorf("failed to write index: %w", stageErr)
 	}
 

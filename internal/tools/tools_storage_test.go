@@ -452,6 +452,29 @@ func TestStorageWriteTool_Execute(t *testing.T) {
 	})
 }
 
+func TestStorageWriteToolReplacesWithoutChangingTheOriginalInode(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "output.txt")
+	require.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+	require.NoError(t, os.Chmod(path, 0o660))
+	original, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, original.Close()) })
+
+	tool := NewStorageWriteTool(newTestConfig(dir), testhelpers.NewStubLogger())
+	_, _, err = tool.Execute(context.Background(), map[string]interface{}{
+		"path": "output.txt", "content": "replacement",
+	})
+	require.NoError(t, err)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o660), info.Mode().Perm())
+	previous := make([]byte, len("original"))
+	_, err = original.ReadAt(previous, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "original", string(previous))
+}
+
 // ---------------------------------------------------------------------------
 // common_types utility functions
 // ---------------------------------------------------------------------------

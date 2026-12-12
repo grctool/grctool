@@ -44,11 +44,14 @@ func TestRequestStoresWritePrivateFiles(t *testing.T) {
 			info, err := os.Stat(filepath.Dir(file))
 			require.NoError(t, err)
 			require.Zero(t, info.Mode().Perm()&0077)
-			require.NoError(t, os.Chmod(file, 0644))
-			require.NoError(t, test.save(dir))
 			info, err = os.Stat(file)
 			require.NoError(t, err)
 			require.Zero(t, info.Mode().Perm()&0077)
+			require.NoError(t, os.Chmod(file, 0o660))
+			require.NoError(t, test.save(dir))
+			info, err = os.Stat(file)
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o660), info.Mode().Perm())
 		})
 	}
 }

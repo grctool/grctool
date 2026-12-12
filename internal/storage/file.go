@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/utils"
@@ -321,26 +322,6 @@ func (fs *FileStorage) saveJSONFile(path string, data interface{}) error {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	// Write beside the target and rename, so a crash cannot leave a truncated
-	// entity file in place of a good one. Each write has its own temp file
-	// (mode 0600), so two processes saving one entity cannot collide. The temp
-	// name does not end in .json, so List never reports it.
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("failed to write file %s: %w", path, err)
-	}
-	_, err = tmp.Write(jsonData)
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("failed to write file %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("failed to replace file %s: %w", path, err)
-	}
-
-	return nil
+	// A separate staging file leaves the previous entity intact on write failure.
+	return config.WriteEntityFile(path, jsonData)
 }

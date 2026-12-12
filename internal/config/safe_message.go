@@ -118,14 +118,51 @@ func findKeyLine(node *yaml.Node, keys []string) int {
 	return 0
 }
 
-// WriteNewFile replaces path by renaming a temporary file in the same
-// directory. It refuses a symbolic link, so the write cannot follow one.
-func WriteNewFile(path string, data []byte, mode os.FileMode) (err error) {
-	if info, inspectErr := os.Lstat(path); inspectErr == nil && info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%s is a symbolic link; grctool will not write through it", path)
-	} else if inspectErr != nil && !os.IsNotExist(inspectErr) {
-		return fmt.Errorf("stat %s: %w", path, inspectErr)
+// ReplacementMode returns the permissions for a replacement or a new file.
+// Links and special files cannot be replaced through this write path.
+func ReplacementMode(path string, newMode os.FileMode) (os.FileMode, error) {
+	info, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+		return newMode, nil
+	case err != nil:
+		return 0, fmt.Errorf("stat %s: %w", path, err)
+	case !info.Mode().IsRegular():
+		return 0, fmt.Errorf("%s is not a regular file; grctool will not replace it", path)
+	default:
+		return info.Mode().Perm(), nil
 	}
+}
+
+// WriteNewFile atomically writes path, keeping the permissions of a regular
+// file already there. New files use mode.
+func WriteNewFile(path string, data []byte, mode os.FileMode) error {
+	return writeReplacement(path, data, mode, true)
+}
+
+// WriteEntityFile atomically replaces a JSON entity record without forcing an
+// individual disk flush for each record in an import or sync.
+func WriteEntityFile(path string, data []byte) error {
+	return writeReplacement(path, data, 0o600, false)
+}
+
+func writeReplacement(path string, data []byte, mode os.FileMode, flush bool) error {
+	replacement, err := ReplacementMode(path, mode)
+	if err != nil {
+		return err
+	}
+	return writeFile(path, data, replacement, flush)
+}
+
+// WritePrivateFile always gives the resulting file owner-only permissions.
+func WritePrivateFile(path string, data []byte) error {
+	if _, err := ReplacementMode(path, 0o600); err != nil {
+		return err
+	}
+	return writeFile(path, data, 0o600, true)
+}
+
+func writeFile(path string, data []byte, mode os.FileMode, flush bool) (err error) {
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
 	sharedRead := mode & 0o044
@@ -144,7 +181,12 @@ func WriteNewFile(path string, data []byte, mode os.FileMode) (err error) {
 		}
 	}()
 	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Chmod(mode), tmp.Sync(), tmp.Close()); err != nil {
+	modeErr := tmp.Chmod(mode)
+	var syncErr error
+	if flush && writeErr == nil && modeErr == nil {
+		syncErr = tmp.Sync()
+	}
+	if err := errors.Join(writeErr, modeErr, syncErr, tmp.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {

@@ -17,6 +17,7 @@ package tools
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -415,19 +416,31 @@ func readLocalEvidenceFile(path, dataDir string) ([]byte, error) {
 }
 
 func writeStorageFile(root *os.Root, relative, content string) (err error) {
-	file, err := root.OpenFile(relative, os.O_WRONLY|os.O_CREATE, 0600)
+	mode := os.FileMode(0o600)
+	if info, err := root.Lstat(relative); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", filepath.Join(root.Name(), relative))
+		}
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	staged := filepath.Join(filepath.Dir(relative), ".storage-"+rand.Text())
+	file, err := root.OpenFile(staged, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, file.Close()) }()
-	if modeErr := file.Chmod(0600); modeErr != nil {
-		return modeErr
+	defer func() {
+		if removeErr := root.Remove(staged); removeErr != nil && !os.IsNotExist(removeErr) {
+			err = errors.Join(err, fmt.Errorf("remove staged storage file: %w", removeErr))
+		}
+	}()
+	_, writeErr := file.WriteString(content)
+	if err := errors.Join(writeErr, file.Chmod(mode), file.Sync(), file.Close()); err != nil {
+		return err
 	}
-	if truncateErr := file.Truncate(0); truncateErr != nil {
-		return truncateErr
-	}
-	_, err = file.WriteString(content)
-	return err
+	return root.Rename(staged, relative)
 }
 
 // Name returns the tool name

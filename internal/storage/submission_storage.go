@@ -110,6 +110,16 @@ func publishSubmissionMetadata(path string, data []byte) (err error) {
 }
 
 func publishSubmissionMetadataAt(root *os.Root, path string, data []byte) (err error) {
+	mode := os.FileMode(0o600)
+	if info, err := root.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", filepath.Join(root.Name(), path))
+		}
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect %s: %w", filepath.Join(root.Name(), path), err)
+	}
+
 	name := filepath.Join(filepath.Dir(path), ".submission-"+rand.Text())
 	tmp, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -121,7 +131,7 @@ func publishSubmissionMetadataAt(root *os.Root, path string, data []byte) (err e
 		}
 	}()
 	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
+	if err := errors.Join(writeErr, tmp.Chmod(mode), tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("write submission metadata: %w", err)
 	}
 	if err := root.Rename(name, path); err != nil {

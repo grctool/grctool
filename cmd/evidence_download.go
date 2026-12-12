@@ -1144,6 +1144,13 @@ func publishEvidenceFile(tmp, dest, hash string, replace bool) (bool, error) {
 			return false, differingEvidenceFile(filepath.Base(dest))
 		}
 	}
+	mode, err := config.ReplacementMode(dest, 0o600)
+	if err != nil {
+		return false, err
+	}
+	if err := os.Chmod(tmp, mode); err != nil {
+		return false, fmt.Errorf("set permissions for %s: %w", dest, err)
+	}
 	if err := os.Rename(tmp, dest); err != nil {
 		return false, fmt.Errorf("publish %s: %w", filepath.Base(dest), err)
 	}

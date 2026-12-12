@@ -59,3 +59,14 @@ func TestStorageFollowup_EvidenceLinksHaveActionableErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestStorageFollowup_ReplacementKeepsPermissions(t *testing.T) {
+	dir, _ := layoutWorkspace(t)
+	mustRun(t, dir, "control", "add", "--ref", "CC6.2", "--name", "Existing control", "--framework", "SOC2")
+	registry := filepath.Join(dir, "data", "docs", "control_registry.csv")
+	require.NoError(t, os.Chmod(registry, 0o660))
+	mustRun(t, dir, "control", "add", "--ref", "CC6.3", "--name", "New control", "--framework", "SOC2")
+	info, err := os.Stat(registry)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o660), info.Mode().Perm())
+}

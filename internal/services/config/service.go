@@ -50,7 +50,7 @@ func (s *ServiceImpl) InitializeConfig(outputPath string, force bool) error {
 	// default file is text. 0600 is below the umask so a later credential
 	// write is not group-readable. The write is a temp file renamed into
 	// place, and it refuses a symbolic link.
-	if err := config.WriteNewFile(outputPath, []byte(defaultConfigTemplate), 0o600); err != nil {
+	if err := config.WritePrivateFile(outputPath, []byte(defaultConfigTemplate)); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 	return nil
@@ -153,7 +153,7 @@ func (s *ServiceImpl) SaveConfigFile(cfg map[string]interface{}, outputPath stri
 	if err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
-	if err := config.WriteNewFile(outputPath, data, 0600); err != nil {
+	if err := config.WritePrivateFile(outputPath, data); err != nil {
 		return fmt.Errorf("failed to create config file: %w", err)
 	}
 
