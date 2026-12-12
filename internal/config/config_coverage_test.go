@@ -149,7 +149,6 @@ func TestConfig_Validate_DefaultValues(t *testing.T) {
 	assert.Equal(t, 30*time.Second, cfg.Tugboat.Timeout)
 	assert.Equal(t, 10, cfg.Tugboat.RateLimit)
 	assert.Equal(t, "csv", cfg.Evidence.Generation.DefaultFormat)
-	assert.Equal(t, 50, cfg.Evidence.Generation.MaxToolCalls)
 	assert.Equal(t, 2, cfg.Evidence.Quality.MinSources)
 	// Zero is within [0,1] range, so defaults are not applied
 	assert.Equal(t, 0.0, cfg.Evidence.Quality.MinCompletenessScore)
@@ -289,10 +288,9 @@ func TestConfig_Validate_InterpolationDefaultsExtended(t *testing.T) {
 	err := cfg.Validate()
 	require.NoError(t, err)
 
-	assert.True(t, cfg.Interpolation.Enabled)
 	assert.NotNil(t, cfg.Interpolation.Variables)
 	flat := cfg.Interpolation.GetFlatVariables()
-	assert.Equal(t, "Seventh Sense", flat["organization.name"])
+	assert.Empty(t, flat, "a name nobody configured is not made up")
 }
 
 func TestConfig_Validate_PreservesExistingInterpolation(t *testing.T) {

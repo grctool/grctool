@@ -478,7 +478,7 @@ func configureDriveSync(gp *gdrive.GDriveSyncProvider, cfg *config.Config, pc co
 		return err
 	}
 	var variables map[string]string
-	if cfg != nil {
+	if cfg != nil && cfg.Interpolation.Enabled {
 		variables = cfg.Interpolation.GetFlatVariables()
 	}
 	local := map[string]*domain.Policy{}

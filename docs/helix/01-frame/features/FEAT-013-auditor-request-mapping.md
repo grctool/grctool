@@ -32,8 +32,8 @@ Evidence tasks prepopulated by Tugboat (FEAT-007) are a starting corpus. They
 do not fully match the auditor's list. This feature is how an operator closes
 that gap quickly: map existing tasks onto the asks, augment the local task
 set where the ask is uncovered, collect from upstream sources (FEAT-008),
-summarize what was gathered (FEAT-009's prompt assembly is the current
-synthesis path; this feature owns the package and the summary record), and
+summarize what was gathered (this feature owns the package and the summary
+record; a person or outside agent may rewrite the summary, FEAT-009), and
 keep the collection time against the task's schedule (FEAT-003).
 
 The master index stays authoritative. Augmented tasks are GRCTool-native.
@@ -66,19 +66,20 @@ not show that evidence was collected on the schedule the task requires.
   including tasks whose external id is a Tugboat id. A task may support
   more than one request. Mapping is explicit; title similarity may be
   suggested, but a suggestion is not a mapping until the operator accepts it.
-- FR-003: Show coverage: requests with no task, requests with tasks, and
-  tasks that support no request.
+- FR-003: Show coverage: requests with no task, requests with tasks and how
+  far those tasks have evidence in the window, and tasks that support no
+  request, as specified under Coverage.
 - FR-004: Augment the master index by creating or editing an evidence task
   locally so an uncovered request becomes covered. New tasks allocate a
   native reference through the append-only ledger. The provider task list
   is not rewritten.
 - FR-005: Collect evidence for a mapped task from upstream tools (FEAT-008).
-  The package records which tool ran, the parameters, and the source
-  metadata the tool already returns.
-- FR-006: Store a summary of what that collection gathered. The summary
-  cites sources. GRCTool may assemble it from tool output. It does not call
-  a model API. A human or external agent may replace or extend the summary
-  (FEAT-009).
+  The collection record names each tool that ran, its parameter `task_ref`, a
+  digest of its output, and the type and resource of the source the tool
+  returned. Other source metadata is not stored.
+- FR-006: Store a summary of what that collection gathered. GRCTool assembles
+  it from the tool output and names the source. It does not call a model API. A
+  human or external agent may replace or extend the summary.
 - FR-007: Record the collection against the task's schedule. The record
   includes the time the collection ran and the schedule period it satisfies
   (the task's collection interval and the scheduled window). A later run for
@@ -135,7 +136,7 @@ request` does not run a collection tool.
 | `grctool request remove AR-0001` | Drops that request and its mappings. Does not delete evidence tasks. |
 | `grctool request map AR-0001 ET-0047` | Records an explicit mapping. The task's native id and any Tugboat external id stay as they are. Mapping the same pair again changes nothing. |
 | `grctool request unmap AR-0001 ET-0047` | Removes that one link. The task stays in the master index. |
-| `grctool request coverage --period Q1-2026` | Uncovered requests, covered requests with their task refs, and tasks that support no request in that period. |
+| `grctool request coverage --period Q1-2026` | For each request: uncovered; mapped, no evidence; partly covered, with the tasks without evidence; or covered. Then the tasks that support no request in that period. Optional `--window`. See Coverage. |
 | `grctool request suggest --period Q1-2026` | Title-similarity candidates. Writes no mapping. |
 | `grctool request task add --for AR-0001 --name "..." --interval quarterly` | Allocates a new `ET-NNNN` through the evidence-task ledger, maps it to that request, stores no provider external id, and does not write a provider document. `--control` (repeatable) and `--framework` set the task's links and framework (FEAT-012). |
 | `grctool request task edit ET-0047` | Changes the local `--name`, `--interval` or `--framework` only. No provider document write. |
@@ -151,13 +152,46 @@ including requests in different periods.
 A missing request id or task ref fails. The command does not contact a
 provider to resolve either.
 
-Default output is a table. `--output json` prints the same records so the
-list, the coverage gaps, and the suggestions can be scripted.
+`list`, `coverage` and `suggest` print a table by default, and with `--output
+json` the same records, so they can be scripted. A command that adds or changes
+a record prints that record as JSON.
 
 The request list and its mappings live locally with the master index, in a
 git-friendly form, separate from evidence-task files. They are not provider
 documents. The file layout is an implementation choice; the behavior above
 is the requirement.
+
+## Coverage
+
+`grctool request coverage` says what is still missing for the requests of a
+period. It writes nothing and calls no provider.
+
+| State | When |
+|-------|------|
+| uncovered | No task is mapped to the request |
+| mapped, no evidence | Tasks are mapped and none has evidence in its window |
+| partly covered | Some mapped tasks have evidence in their window. The others are named with the window |
+| covered | Every mapped task has evidence in its window |
+| unused | A task that supports no request of the period |
+
+- The window is the one `grctool evidence update` and `grctool evidence package`
+  use: the current window of the task's collection interval (see Current window).
+  Tasks of one request may have different windows. `--window 2026-Q3` names one
+  for every task; an invalid label exits 2.
+- A window has evidence by the rule of those commands: at least one evidence
+  file, also one in `.submitted/` or `archive/`. A collection record whose files
+  are gone is no evidence.
+- A task without a window, such as a weekly one, has no evidence, and the reason
+  is given. `--window` settles it.
+- A folder that cannot be given to a task, or cannot be read, counts as no
+  evidence for that task and is named.
+- The quality of the evidence is not judged. `grctool evidence review` shows the
+  score.
+- In JSON, `Uncovered`, `Covered` and `Unused` stay as they were: `Covered` lists
+  every request that has a task, with `Request` and `TaskRefs`. Each entry also
+  has `Status` (`covered`, `partly covered` or `mapped, no evidence`) and
+  `Tasks`, with `TaskRef`, `Window`, `HasEvidence` and, for a task without,
+  `Reason`.
 
 ## Collection update
 
@@ -216,28 +250,31 @@ already accepts.
 `--window 2026-Q3` overrides that label for every selected task. The value
 must be a shipped window label or the command fails before any capture.
 
-A window counts as having evidence when a package collection record exists
-for that task and window, or when the task's window directory already
-contains at least one evidence file. An empty directory does not count.
+A window counts as having evidence when the task's window directory contains
+at least one evidence file, also in `.submitted/` or `archive/`. An empty
+directory does not count, and neither does a collection record whose files are
+gone.
 
 ### What it does for each task
 
 | Situation | Action |
 |-----------|--------|
 | No evidence in the window, and the task has a tool mapping | Capture, write the package record, then evaluate |
+| A collection record exists but its files are gone | Treated as no evidence |
 | Evidence is already in the window, and that window has no stored evaluation | Evaluate only. Do not capture again |
-| An evaluation is already stored for that window | Skip |
+| An evaluation is stored, but files were added, changed or removed since | Evaluate again. Do not capture again |
+| An evaluation is stored and still fits the files | Skip |
 | Capture is required and the task has no tool mapping | Blocked. No empty record is written |
 | Capture fails | No package record. The task stays a gap. Other tasks continue |
 | Evaluation fails | The collection record stays. The failure is reported. Other tasks continue |
 
 Capture runs the mapped FEAT-008 tools and writes their output into the
 window directory evidence generation already uses. The package record for
-that window stores the tool names, parameters, source metadata, a summary
-assembled from the tool output, the collection timestamp, and the window
-(FR-005 through FR-007). A later window appends. This command does not
-overwrite an earlier window, and it does not write a second record when the
-window already has evidence.
+that window stores the tool names, the parameter `task_ref`, a digest of each
+output, the type and resource of its source, a summary assembled from the tool
+output, the collection timestamp, and the window (FR-005 through FR-007). A
+later window appends. This command does not overwrite an earlier window, and it
+does not write a second record when the window already has evidence.
 
 The summary is not a model rewrite. Evaluation is the FEAT-010 scorer:
 completeness, requirements match, quality, and control alignment. It does
@@ -273,12 +310,11 @@ evidence-writer` write per-task files under `evidence/<task-id>/<window>/`.
 `grctool evidence update` stores the source-attributed summary, the
 collection time, and the window. `grctool evidence evaluate` stores a score.
 `grctool evidence generate --all` walks the task corpus, not the auditor's
-list. Nothing today emits the annotated list or the one-folder-per-item zip.
-This command is that assembly. It is not a FEAT-008 tool.
+list. This command assembles those pieces into the annotated list and the zip
+with one folder per item. It is not a FEAT-008 tool.
 
-It is also not the multi-framework `evidence package --framework` command
-described in older compliance notes. This command takes no `--framework`
-flag and does not merge frameworks into one narrative.
+It takes no `--framework` flag and does not merge frameworks into one
+narrative.
 
 ### Input
 
@@ -416,7 +452,13 @@ when the period, the window, `--output`, or the `--from` file is invalid.
   maps the task to the request, then the mapping is stored and the task's
   native id and Tugboat external id are both unchanged.
 - Given three requests and a mapping on only the first, when the operator
-  asks for coverage, then the first is covered and the other two are gaps.
+  asks for coverage, then the first is not a gap and the other two are.
+- Given a request mapped to two tasks of which one has evidence in its window,
+  when the operator asks for coverage, then the request is partly covered and
+  the other task is named; with evidence for both it is covered, and with none it
+  is mapped without evidence (`TestCoverage_TellsMappedFromPartlyAndFullyCovered`).
+- Given `--window`, when the operator asks for coverage, then the evidence of
+  that window decides, and nothing is written (same test).
 - Given a task mapped to no request, when the operator asks for coverage,
   then that task is listed as unused by the request list.
 
@@ -562,7 +604,7 @@ without learning the task corpus.
 - Pushing augmented tasks or summaries to Tugboat as documents.
 - First-party LLM API synthesis (hx-c912ba38, FEAT-009).
 - Interactive conflict adjudication and multi-framework control models.
-- Provider-neutral evidence retrieval from Tugboat's archive (FEAT-011 US-117).
+- Retrieving evidence that was submitted earlier. That is `grctool evidence download` (FEAT-011).
 
 ## Dependencies
 

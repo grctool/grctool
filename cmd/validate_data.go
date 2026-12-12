@@ -30,13 +30,19 @@ import (
 // validateDataCmd represents the validate-data command
 var validateDataCmd = &cobra.Command{
 	Use:   "validate-data",
-	Short: "Validate the completeness and quality of synchronized data",
-	Long: `Validate that the inbound Tugboat interface data meets quality requirements:
+	Short: "Check the stored policies, controls and evidence tasks",
+	Long: `Check the records in the local data folder, whether they came from a provider or
+were written here. No provider is called.
 
-- Every policy, control, and evidence task should have id, name, description, and detailed content
-- Policies should have substantial content (10+ lines, many with 100+ lines)  
+- Every policy, control and evidence task should have an ID, a name and a description
+- Policies should have substantial content (10+ lines, many with 100+ lines)
 - Every control should be linked to one or more policies
-- Data integrity and relationship validation`,
+- Links between records should lead to a stored record, and files should be readable
+
+The report counts the records and issues of each provider by the provider IDs
+stored with the records, and the records without a provider. A record that two
+providers have is counted for both. --detailed and --json name, for each issue,
+the record and its ID at each provider.`,
 	RunE: runValidateData,
 }
 
@@ -216,6 +222,12 @@ func displayValidationSummary(cmd *cobra.Command, report *validation.ValidationR
 		report.Summary.TotalPolicies, report.Summary.TotalControls, report.Summary.TotalEvidenceTasks)
 	cmd.Printf("Issues: %d critical, %d warnings\n\n", report.Summary.CriticalIssues, report.Summary.Warnings)
 
+	cmd.Printf("Records by Provider:\n")
+	for _, line := range report.ProviderLines() {
+		cmd.Printf("  %s\n", line)
+	}
+	cmd.Println()
+
 	// Display detailed validation results
 	cmd.Printf("Policy Validation:\n")
 	cmd.Printf("  Content Completeness: %.1f%% (%d/%d with content)\n",
@@ -245,7 +257,7 @@ func displayValidationSummary(cmd *cobra.Command, report *validation.ValidationR
 				cmd.Printf("... and %d more issues\n", len(report.Issues)-20)
 				break
 			}
-			cmd.Printf("  [%s] %s: %s\n", issue.Type, issue.Category, issue.Description)
+			cmd.Printf("  [%s] %s: %s\n", issue.Type, issue.Category, issue.Text())
 		}
 	}
 }

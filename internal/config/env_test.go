@@ -67,3 +67,23 @@ func TestLoad_EmptyDocumentedEnvIsUnset(t *testing.T) {
 	assert.Equal(t, "https://from-file.example", cfg.Tugboat.BaseURL)
 	assert.Equal(t, "file-org", cfg.Tugboat.OrgID)
 }
+
+// FEAT-005 US-052: the GitHub tools' token, repository and rate limit all come
+// from the configuration, the token through a placeholder.
+func TestLoad_GitHubToolSettings(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), ".grctool.yaml")
+	body := "storage:\n  data_dir: " + filepath.Dir(path) + "\nevidence:\n  tools:\n    github:\n" +
+		"      enabled: true\n      api_token: ${FIXTURE_GITHUB_TOKEN}\n      repository: example/repo\n      rate_limit: 7\n"
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	t.Setenv("FIXTURE_GITHUB_TOKEN", "fixture")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, GitHubToolConfig{Enabled: true, APIToken: "fixture", Repository: "example/repo", RateLimit: 7,
+		IncludeWorkflows: cfg.Evidence.Tools.GitHub.IncludeWorkflows, IncludeIssues: cfg.Evidence.Tools.GitHub.IncludeIssues,
+		MaxIssues: cfg.Evidence.Tools.GitHub.MaxIssues}, cfg.Evidence.Tools.GitHub)
+}

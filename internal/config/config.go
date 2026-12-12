@@ -596,9 +596,17 @@ func BindDocumentedEnv() {
 	_ = viper.BindEnv("logging.level", "LOG_LEVEL")
 }
 
+// newConfig holds the settings for which zero or false in the file means just
+// that, and not that they were left out.
+func newConfig() Config {
+	config := Config{Interpolation: InterpolationConfig{Enabled: true}}
+	config.Evidence.Generation.MaxToolCalls = 50
+	return config
+}
+
 // Load loads the configuration from viper
 func Load() (*Config, error) {
-	var config Config
+	config := newConfig()
 
 	BindDocumentedEnv()
 
@@ -630,7 +638,7 @@ func Load() (*Config, error) {
 // LoadWithoutValidation loads the configuration without validation
 // Useful for templates or incomplete configurations
 func LoadWithoutValidation() (*Config, error) {
-	var config Config
+	config := newConfig()
 
 	BindDocumentedEnv()
 
@@ -883,8 +891,8 @@ func (c *Config) validateCore() error {
 	if c.Evidence.Generation.PromptDir == "" {
 		c.Evidence.Generation.PromptDir = "evidence/prompts" // default
 	}
-	if c.Evidence.Generation.MaxToolCalls <= 0 {
-		c.Evidence.Generation.MaxToolCalls = 50 // default
+	if c.Evidence.Generation.MaxToolCalls < 0 {
+		return ValueError("evidence.generation.max_tool_calls", "0 or more")
 	}
 	if c.Evidence.Generation.DefaultFormat == "" {
 		c.Evidence.Generation.DefaultFormat = "csv" // default per spec
@@ -961,24 +969,10 @@ func (c *Config) validateCore() error {
 		c.Logging = *DefaultLoggingConfig()
 	}
 
-	// Validate Interpolation configuration
-	// Enable interpolation by default
-	c.Interpolation.Enabled = true
-
-	// Set defaults
+	// Validate Interpolation configuration. Whether it is on was decided when
+	// the file was read: see newConfig.
 	if c.Interpolation.Variables == nil {
 		c.Interpolation.Variables = make(map[string]interface{})
-	}
-	// Add default organization name mapping if not specified
-	flatVars := c.Interpolation.GetFlatVariables()
-	if _, exists := flatVars["organization.name"]; !exists && len(c.Interpolation.Variables) == 0 {
-		// Only set default if no variables are configured at all
-		c.Interpolation.Variables = map[string]interface{}{
-			"organization": map[string]interface{}{
-				"name": "Seventh Sense",
-			},
-			"Organization Name": "Seventh Sense",
-		}
 	}
 
 	// Check for circular references in variable definitions

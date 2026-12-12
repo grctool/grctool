@@ -1352,7 +1352,7 @@ func TestGenerateClaudeInstructions(t *testing.T) {
 		Name:        "Access Control Evidence",
 	}
 
-	instructions := evidence.GenerateClaudeInstructions(task, "2025-Q4")
+	instructions := evidence.GenerateClaudeInstructions(task, "2025-Q4", "markdown")
 	assert.Contains(t, instructions, "ET-0001")
 	assert.Contains(t, instructions, "Access Control Evidence")
 	assert.NotEmpty(t, instructions)

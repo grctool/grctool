@@ -40,7 +40,7 @@ storage:
 interpolation:
   enabled: true
   variables:
-    # Template variables (used in {{key}} format)
+    # Used as {{organization.name}} or [organization.name]. Names are lower case.
     "organization.name": "Your Organization"
     "support.email": "support@example.com"
     "security.email": "security@example.com"
@@ -50,15 +50,6 @@ interpolation:
     "ceo.name": "CEO Name"
     "cto.name": "CTO Name"
     "ciso.name": "CISO Name"
-
-    # Display name variables (used in [Display Name] format)
-    "Organization Name": "Your Organization"
-    "Company Name": "Your Organization"
-    "Support Email": "support@example.com"
-    "Security Email": "security@example.com"
-    "Security Team": "security@example.com"
-    "Company Phone": "+1 (555) 123-4567"
-    "Company Address": "123 Business St, Suite 100, City, State 12345"
 
 # Evidence Generation Configuration (AI-powered)
 evidence:

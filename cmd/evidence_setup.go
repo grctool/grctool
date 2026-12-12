@@ -28,6 +28,8 @@ var evidenceSetupCmd = &cobra.Command{
 	Short: "Configure collector URL for evidence submission",
 	Long: `Configure the Tugboat collector URL for an evidence task.
 
+An upload needs more than this URL. 'grctool evidence submit --help' lists it.
+
 The task identifier can be either:
   - ET reference: ET-0001, ET-0047 (case-insensitive)
   - Tugboat task ID: 327992, 327993 (numeric)
@@ -154,9 +156,9 @@ func runEvidenceSetup(cmd *cobra.Command, args []string) error {
 	cmd.Printf("  Config file: %s\n", configPath)
 	cmd.Println()
 	cmd.Println("Next steps:")
-	cmd.Println("  1. Set TUGBOAT_API_KEY environment variable")
-	cmd.Println("  2. Configure username/password in config or environment")
-	cmd.Printf("  3. Submit evidence: grctool evidence submit %s\n", taskRef)
+	cmd.Println("  1. Set tugboat.base_url, org_id, username and password in the config file")
+	cmd.Println("  2. Set the TUGBOAT_API_KEY environment variable")
+	cmd.Printf("  3. Submit evidence (preview): grctool evidence submit %s\n", taskRef)
 
 	return nil
 }

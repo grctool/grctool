@@ -184,6 +184,11 @@ func (pat *PromptAssemblerTool) Execute(ctx context.Context, params map[string]i
 
 	// Add tool information to the context
 	evidenceContext.AvailableTools = pat.getAvailableTools()
+	if only, ok := params["tools"].([]string); ok && len(only) > 0 {
+		evidenceContext.AvailableTools = slices.DeleteFunc(evidenceContext.AvailableTools, func(tool ToolInfo) bool {
+			return !slices.Contains(only, tool.Name)
+		})
+	}
 
 	// Generate the prompt using template-based approach
 	promptText := pat.generateTemplatePrompt(evidenceContext, outputFormat)

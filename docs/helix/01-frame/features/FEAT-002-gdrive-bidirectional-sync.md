@@ -31,9 +31,12 @@ Criteria marked **not verified** need real Google.
 
 ## Problem Statement
 
-Compliance teams collaborate on policies and controls in Google Docs and Sheets. GRCTool is evolving to become the system of record for compliance data (ADR-010), but the current Google Workspace integration (`google_workspace.go`) is read-only -- it extracts evidence from Docs, Sheets, Drive, and Forms but cannot write back.
+This section is the situation before the feature was built. What exists now is
+under *Implementation status*.
 
-This creates a gap: policies and controls managed in GRCTool's master index cannot be published to Google Drive for collaborative review, and edits made by compliance team members in Google Docs are invisible to GRCTool. Organizations need their compliance artifacts accessible in the tools their teams already use, while maintaining GRCTool as the authoritative source.
+Compliance teams collaborate on policies and controls in Google Docs and Sheets. GRCTool holds the system of record for compliance data (ADR-010), but the Google Workspace tool (`google_workspace.go`) only reads: it extracts evidence and cannot write back.
+
+Without a sync, policies and controls from the master index cannot be published to Google Drive for review, and edits made in Google Docs are invisible to GRCTool. Organizations need their compliance artifacts in the tools their teams already use, while GRCTool stays the authoritative source.
 
 **Implementation status (2026-12-12):** A bidirectional Google Drive
 `SyncProvider` is implemented in `internal/providers/gdrive/`. It publishes
@@ -93,7 +96,7 @@ Without bidirectional sync, teams face:
 - [x] No run overwrites an edited Doc: `--keep-local REFERENCE=CHANGE` sends the local text over exactly the change that was shown, and does nothing else. `--direction outbound`, `local_wins` and `newest_wins` leave such a Doc alone.
 - [x] An accepted policy pull updates the document title and body. Control and evidence Sheets use the spreadsheet ID and Reference ID together to identify a row. Pulls update only the fields carried in the corresponding rows and preserve local-only data. Links are never read from a Sheet, and a pull keeps the local file's line endings.
 - [x] Conflicts (both local and remote changed since last sync) are detected and surfaced to the user with diff context. An upgrade can recover the last synced copy from Drive revision history. **Not verified:** real Google's revision history.
-- Conflict resolution follows the policy configured in `.grctool.yaml` (local_wins, remote_wins, manual, newest_wins).
+- The policy configured in `.grctool.yaml` (local_wins, remote_wins, manual, newest_wins) settles conflicts in rows of the control and evidence Sheets. It never settles a policy text: an edited Doc or an existing local policy is changed only with `--keep-local` or `--accept`, as above.
 
 ### US-4: Read-only auditor access via shared Drive folder
 
@@ -104,8 +107,8 @@ Without bidirectional sync, teams face:
 **Acceptance criteria:**
 - A designated "auditor" folder in Google Drive contains the latest published policies and evidence summaries. **Not verified:** needs real Google.
 - The folder is configurable and can be shared with external email addresses at the Viewer permission level. **Not verified:** needs real Google.
-- Content in the auditor folder is refreshed on each sync cycle.
-- [x] Sensitive or draft policies can be excluded with `auditor_exclude` reference globs, `auditor_exclude_statuses` policy or lifecycle statuses, or `auditor_exclude_tags`. The provider withdraws excluded auditor copies and suppresses uploads of the excluded policies.
+- A cycle that publishes refreshes the auditor folder. It is left alone by `--direction inbound`, `--keep-local`, `--dry-run` and `--skip-auditor`.
+- [x] Sensitive or draft policies can be excluded with `auditor_exclude` reference globs, `auditor_exclude_statuses` policy or lifecycle statuses, or `auditor_exclude_tags`. The provider withdraws the auditor copies it made itself and suppresses uploads of the excluded policies. It does not touch other files in the folder.
 
 ### US-5: Selective sync scope
 
@@ -144,7 +147,7 @@ Without bidirectional sync, teams face:
 | AC-5 | Sync scope filtering correctly includes/excludes policies based on configuration | Unit tests for filter logic |
 | AC-6 | [x] Sync allows up to 60 Sheets reads and 60 Sheets writes per user in a rolling minute and 12,000 Drive requests per UTC day, honoring Retry-After | Quota simulator and built-binary tests with a loopback API. Counters persist in the user cache per Google project. **Not verified** against real Google's limits. |
 | AC-7 | [x] Repeated publishes with unchanged input send no provider writes | Built-binary test publishing twice against a loopback API |
-| AC-8 | Existing read-only Google Workspace evidence collection is unaffected | Regression test suite for `google-workspace` tool |
+| AC-8 | The `google-workspace` tool stays read-only and does not use this provider | Unit tests with a mock server. They do not compare its results from before and after this feature |
 
 ## Sync safety and limits
 

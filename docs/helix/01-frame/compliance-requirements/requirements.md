@@ -5,7 +5,7 @@ category: "requirements"
 tags: ["compliance", "soc2", "iso27001", "security", "requirements"]
 related: ["product-requirements", "user-stories", "security-requirements"]
 created: 2025-01-10
-updated: 2025-01-10
+updated: 2026-12-12
 helix_mapping: "Consolidated from 06-Compliance/ framework documents"
 ---
 
@@ -13,7 +13,9 @@ helix_mapping: "Consolidated from 06-Compliance/ framework documents"
 
 ## Overview
 
-GRCTool is designed to automate compliance evidence collection for multiple security frameworks, with primary focus on SOC 2 Type II audits and support for ISO 27001. This document outlines the compliance requirements that drive product development and feature prioritization.
+GRCTool helps to collect compliance evidence, with primary focus on SOC 2 Type II audits and support for ISO 27001. This document outlines the compliance requirements that drive product development and feature prioritization.
+
+Numbers here, such as task counts, coverage and automation percentages, are planning targets. None is a measured result of GRCTool, and GRCTool makes no promise about the outcome of an audit.
 
 ## SOC 2 Compliance Framework
 
@@ -221,7 +223,7 @@ Personal information is collected, used, retained, disclosed, and disposed of in
 - Stakeholder notification and preparation
 
 #### Evidence Collection (4-6 weeks before)
-- Automated evidence generation for all supported tasks
+- Evidence from the tools GRCTool has, and prompts for what a person or agent writes
 - Manual evidence collection coordination
 - Evidence review and validation
 - Quality assurance and correction
@@ -338,270 +340,57 @@ Personal information is collected, used, retained, disclosed, and disposed of in
 - Framework-specific customization options
 - Unified reporting and dashboard capabilities
 
-## Real-World Implementation Examples
+## Working an Audit With GRCTool
 
-### SOC 2 Type II Audit Scenario: SaaS Company
+These commands exist. The [quick start](../../../../README.md#quick-start-without-a-provider)
+goes through them from a policy to a package, without any provider. The same
+steps serve SOC 2 and ISO 27001; `--framework` on a control or task is a label.
 
-#### Background
-**Company**: CloudVault Technologies (fictional)
-**Service**: SaaS document management platform
-**Audit Timeline**: 12-month period ending December 31, 2024
-**Trust Services Criteria**: Security, Availability, Confidentiality
+| Step | Command |
+|------|---------|
+| Record what the auditor asked for | `grctool request add --period first-audit --statement "..."` |
+| Find tasks that may answer it, and map them | `grctool request suggest --period first-audit`, `grctool request map AR-0001 ET-0001` |
+| Add a task for what nothing answers | `grctool request task add --for AR-0001 --name "..."` |
+| See what is still missing | `grctool request coverage --period first-audit` |
+| Collect and score what tools can collect | `grctool evidence update --period first-audit` |
+| Get the prompt for evidence a person or agent writes | `grctool evidence generate ET-0001 --with-tool-data` |
+| Save written or manual evidence | `grctool tool evidence-writer --task-ref ET-0001 --title "..." --file access.csv --format csv --source-type manual` |
+| Review the score | `grctool evidence review ET-0001` |
+| See deadlines, overdue control tests and policy reviews | `grctool schedule status`, `grctool lifecycle status --period first-audit` |
+| Check the local records | `grctool validate-data --detailed` |
+| Build the answer for the auditor | `grctool evidence package --period first-audit --output auditor-package.zip --strict` |
 
-#### Evidence Collection Workflow Using GRCTool
+`evidence generate` takes one task, or `--all` for every pending one.
+`evidence package` takes the requests of one period and no framework. Approval,
+redaction and the conversation with the auditor are done by people outside the
+program.
 
-##### Pre-Audit Phase (8 weeks before)
-```bash
-# Initialize compliance baseline
-./bin/grctool sync
-./bin/grctool evidence generate-baseline --framework=soc2 --criteria=security,availability,confidentiality
+### When Something Is Missing
 
-# Review coverage gaps
-./bin/grctool tool evidence-coverage-analyzer --output-format=json > baseline-coverage.json
-```
+- **A tool fails**: `grctool evidence update` names the tool and goes on with the
+  other tasks. `grctool auth status` shows the sign-ins; `grctool config validate`
+  checks the configuration. The Terraform tools read files; they do not connect
+  to a cloud account.
+- **A request has no evidence**: `grctool request coverage` names the tasks
+  without evidence. Collect by hand and save with `evidence-writer`, or let the
+  package say what is missing: without `--strict` a gap does not stop it.
 
-**Key Evidence Tasks Automated:**
-- **ET-0001**: Access Control Configuration
-  - Terraform scanner validates IAM policies
-  - 47 infrastructure components analyzed
-  - 95% compliance rate achieved
+### Proposals
 
-- **ET-0015**: Encryption Implementation
-  - Database encryption at rest validated
-  - TLS 1.3 enforced for all endpoints
-  - Key rotation policies documented automatically
+None of this exists. Each needs its own feature spec before anyone builds it.
 
-- **ET-0029**: System Monitoring
-  - CloudWatch logs aggregated and analyzed
-  - 99.97% uptime demonstrated
-  - Incident response times < 15 minutes
-
-##### Evidence Generation Phase (4-6 weeks before)
-```bash
-# Generate evidence packages by control area
-./bin/grctool evidence generate ET-0001 ET-0002 ET-0003  # Access controls
-./bin/grctool evidence generate ET-0015 ET-0016 ET-0017  # Encryption
-./bin/grctool evidence generate ET-0029 ET-0030 ET-0031  # Monitoring
-
-# Check what each auditor request still lacks
-./bin/grctool request coverage --period <period>
-```
-
-**Evidence Quality Metrics:**
-- **Completeness**: 92% automated evidence collection
-- **Timeliness**: Daily collection for critical controls
-- **Accuracy**: 99.3% data integrity validation
-- **Sufficiency**: Multi-source validation for 85% of controls
-
-##### Audit Support Phase (2 weeks before)
-```bash
-# Generate auditor-ready packages
-./bin/grctool evidence package --auditor-format --framework=soc2
-./bin/grctool evidence export --format=xlsx --include-metadata
-
-# Create audit trails
-./bin/grctool audit-trail generate --period="2024-01-01,2024-12-31"
-```
-
-#### Audit Results
-- **No exceptions** on automated evidence tasks
-- **3 minor observations** on manual processes
-- **15-day audit completion** (30% faster than industry average)
-- **Clean SOC 2 Type II opinion** issued
-
-### ISO 27001 Implementation Scenario: Financial Services
-
-#### Background
-**Organization**: SecureFinance Corp (fictional)
-**Scope**: Core banking platform and customer portal
-**Implementation Timeline**: 18-month ISO 27001 certification project
-**Key Controls**: A.9 (Access Control), A.12 (Operations Security), A.14 (System Acquisition)
-
-#### ISMS Implementation with HELIX
-
-##### Phase 1: Risk Assessment and Treatment (Frame)
-```bash
-# Conduct automated asset discovery
-./bin/grctool tool terraform-analyzer --scope=production --output=asset-inventory.json
-
-# Analyze security controls implementation
-./bin/grctool tool github-security-features --repository=core-banking --comprehensive
-```
-
-**Risk Assessment Results:**
-- **142 assets** identified across 3 environments
-- **27 high-risk findings** requiring immediate attention
-- **85% automation coverage** for technical controls
-
-##### Phase 2: Control Implementation (Design/Build)
-```bash
-# Implement access control automation
-./bin/grctool evidence generate ET-0045  # A.9.1.1 Access control policy
-./bin/grctool evidence generate ET-0046  # A.9.1.2 Access to networks and network services
-./bin/grctool evidence generate ET-0047  # A.9.2.1 User registration and de-registration
-
-# Monitor operations security
-./bin/grctool evidence generate ET-0089  # A.12.1.1 Documented operating procedures
-./bin/grctool evidence generate ET-0090  # A.12.1.2 Change management
-```
-
-**Control Implementation Metrics:**
-- **134 controls** mapped to evidence tasks
-- **89% technical controls** fully automated
-- **11% administrative controls** requiring manual procedures
-
-##### Phase 3: Monitoring and Review (Iterate)
-```bash
-# Monthly control effectiveness review
-./bin/grctool evidence review-effectiveness --period=monthly --framework=iso27001
-
-# Continuous improvement tracking
-./bin/grctool metrics dashboard --kpi=control-effectiveness,incident-response,risk-treatment
-```
-
-**Certification Results:**
-- **Zero non-conformities** during Stage 2 audit
-- **2 opportunities for improvement** identified
-- **ISO 27001 certificate** achieved in 16 months
-- **35% cost reduction** versus manual approach
-
-### Multi-Framework Compliance Scenario: Healthcare Technology
-
-#### Background
-**Organization**: HealthTech Innovations (fictional)
-**Compliance Requirements**: SOC 2 (all criteria), ISO 27001, HIPAA
-**Challenge**: Overlapping requirements across multiple frameworks
-**Solution**: Unified evidence collection using cross-framework mapping
-
-#### Unified Evidence Collection Strategy
-
-##### Framework Mapping Analysis
-```bash
-# Analyze control overlaps
-./bin/grctool tool framework-mapper --frameworks=soc2,iso27001,hipaa --output=control-matrix.json
-
-# Optimize evidence collection
-./bin/grctool evidence optimize-collection --frameworks=soc2,iso27001,hipaa
-```
-
-**Cross-Framework Efficiency:**
-- **78% evidence reuse** across frameworks
-- **65% reduction** in total evidence collection effort
-- **Single source of truth** for shared controls
-
-##### Integrated Audit Preparation
-```bash
-# Generate multi-framework evidence packages
-./bin/grctool evidence package --frameworks=soc2,iso27001,hipaa --format=unified
-
-# Create framework-specific views
-./bin/grctool evidence export --framework=soc2 --auditor-format
-./bin/grctool evidence export --framework=iso27001 --certification-format
-./bin/grctool evidence export --framework=hipaa --compliance-format
-```
-
-**Audit Coordination Results:**
-- **Simultaneous audit execution** for SOC 2 and ISO 27001
-- **Shared evidence base** reduced auditor review time by 40%
-- **Consistent control implementation** across all frameworks
-- **Triple certification** achieved within 8-month period
-
-## Troubleshooting Common Scenarios
-
-### Scenario 1: Evidence Collection Failure
-
-**Problem**: Terraform scanner fails to connect to AWS account
-
-**Symptoms**:
-```bash
-./bin/grctool evidence generate ET-0001
-# ERROR: AWS authentication failed - invalid credentials
-```
-
-**Resolution Workflow**:
-```bash
-# 1. Verify authentication
-./bin/grctool auth status
-./bin/grctool tool terraform-analyzer --dry-run --verbose
-
-# 2. Check credential configuration
-cat ~/.grctool.yaml | grep -A 5 "aws:"
-
-# 3. Re-authenticate if needed
-./bin/grctool auth refresh --provider=aws
-
-# 4. Retry with debug logging
-./bin/grctool evidence generate ET-0001 --debug --retry=3
-```
-
-**Prevention**:
-- Implement credential rotation automation
-- Set up monitoring for authentication failures
-- Create backup credential mechanisms
-
-### Scenario 2: Incomplete Evidence Coverage
-
-**Problem**: Manual evidence tasks blocking audit preparation
-
-**Symptoms**:
-```bash
-# Requests with no collected evidence show up here
-./bin/grctool request coverage --period <period>
-```
-
-**Resolution Workflow**:
-```bash
-# 1. Identify manual tasks
-./bin/grctool tool evidence-task-list --status=manual --framework=soc2
-
-# 2. Create collection schedule
-./bin/grctool evidence schedule-manual --tasks=ET-0038,ET-0039 --assignee=compliance@company.com
-
-# 3. Track completion status
-./bin/grctool evidence status --include-manual --format=dashboard
-
-# 4. Generate partial evidence package
-./bin/grctool evidence package --include-partial --note="Manual tasks in progress"
-```
-
-**Best Practices**:
-- Start manual evidence collection 12 weeks before audit
-- Assign clear ownership for each manual task
-- Create standardized templates for manual evidence
-- Implement approval workflows for manual submissions
-
-### Scenario 3: Performance Degradation
-
-**Problem**: Evidence generation taking too long for large environments
-
-**Symptoms**:
-```bash
-./bin/grctool evidence generate ET-0001
-# Taking >30 minutes for single evidence task
-```
-
-**Resolution Workflow**:
-```bash
-# 1. Enable performance profiling
-./bin/grctool evidence generate ET-0001 --profile --timeout=60m
-
-# 2. Analyze bottlenecks
-./bin/grctool tool performance-analyzer --evidence-task=ET-0001
-
-# 3. Optimize collection scope
-./bin/grctool evidence generate ET-0001 --scope=critical-only --parallel=4
-
-# 4. Implement incremental collection
-./bin/grctool evidence generate ET-0001 --incremental --since="24h"
-```
-
-**Performance Optimization**:
-- Use parallel processing for independent tasks
-- Implement incremental evidence collection
-- Cache stable evidence between runs
-- Filter scope to essential resources only
+- A baseline run for a whole framework, and a report of evidence coverage by
+  control or framework
+- An audit-trail export over all commands (`sync audit-log` covers provider syncs)
+- A mapping between frameworks, and one package for several of them
+- Export of evidence to XLSX or to an auditor's own format
+- Reports on control effectiveness over time, and a metrics dashboard
+- Assignment and tracking of manual collection
+- Incremental collection, and profiling of slow collections
 
 ## Success Metrics and KPIs
+
+Targets. None has been measured.
 
 ### Evidence Collection Effectiveness
 
@@ -652,4 +441,4 @@ cat ~/.grctool.yaml | grep -A 5 "aws:"
 
 ---
 
-*This compliance framework drives all product development priorities and ensures GRCTool meets the stringent requirements of modern security audits and compliance programs. The real-world examples demonstrate proven implementation patterns and measurable success criteria for GRC automation initiatives.*
+*This framework guides product priorities. It describes targets, not results.*

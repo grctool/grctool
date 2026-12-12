@@ -196,6 +196,7 @@ func validateStoredRelationships(store *storage.Storage) (*RelationshipValidatio
 	var uncheckedTaskRefs int
 
 	for _, policy := range policies {
+		first := len(issues)
 		for _, ctrl := range policy.Controls {
 			if ctrl.ID == "" {
 				continue
@@ -215,9 +216,11 @@ func validateStoredRelationships(store *storage.Storage) (*RelationshipValidatio
 				Description: fmt.Sprintf("Policy '%s' references missing control %s", policy.Name, ctrl.ID),
 			})
 		}
+		ofRecord(issues[first:], policy.ReferenceID, policy.ExternalIDs)
 	}
 
 	for _, control := range controls {
+		first := len(issues)
 		for _, task := range control.RelatedEvidenceTasks {
 			if task.ID == "" {
 				continue
@@ -236,9 +239,11 @@ func validateStoredRelationships(store *storage.Storage) (*RelationshipValidatio
 				Description: fmt.Sprintf("Control '%s' references missing evidence task %s", control.Name, task.ID),
 			})
 		}
+		ofRecord(issues[first:], control.ReferenceID, control.ExternalIDs)
 	}
 
 	for _, task := range tasks {
+		first := len(issues)
 		linked := false
 		for _, controlRef := range task.Controls {
 			if controlRef == "" {
@@ -279,6 +284,7 @@ func validateStoredRelationships(store *storage.Storage) (*RelationshipValidatio
 				Description: fmt.Sprintf("Evidence task '%s' references missing policy %s", task.Name, policyRef),
 			})
 		}
+		ofRecord(issues[first:], task.ReferenceID, task.ExternalIDs)
 		if linked {
 			validation.EvidenceWithControls++
 		}

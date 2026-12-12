@@ -319,7 +319,7 @@ func TestEvidencePrepareCommand(t *testing.T) {
 		},
 		{
 			name: "prepare with output directory",
-			args: []string{"327992", "--output-dir", "/tmp/evidence"},
+			args: []string{"327992", "--output-dir", filepath.Join(t.TempDir(), "out")},
 			checkFunc: func(t *testing.T, output string, err error) {
 				// In test environment, we expect this to fail since there's no synced data
 				if err != nil {
@@ -332,7 +332,7 @@ func TestEvidencePrepareCommand(t *testing.T) {
 		},
 		{
 			name: "prepare all with options",
-			args: []string{"--all", "--auto-submit", "--output-dir", "/tmp/evidence"},
+			args: []string{"--all", "--auto-submit", "--output-dir", filepath.Join(t.TempDir(), "out")},
 			checkFunc: func(t *testing.T, output string, err error) {
 				// Bulk generation is not yet implemented, expect error
 				if err != nil {
@@ -361,8 +361,9 @@ func TestEvidencePrepareCommand(t *testing.T) {
 			cmd.Flags().Bool("all", false, "prepare evidence for all pending tasks")
 			cmd.Flags().Bool("auto-submit", false, "automatically submit after preparation")
 			cmd.Flags().String("output-dir", "", "directory to save prepared evidence")
-			cmd.Flags().StringSlice("tools", []string{"terraform", "github"}, "tools to use for evidence collection")
-			cmd.Flags().String("format", "json", "output format")
+			cmd.Flags().Bool("with-tool-data", false, "run the tools")
+			cmd.Flags().StringSlice("tools", nil, "tools to use for evidence collection")
+			cmd.Flags().String("format", "csv", "output format")
 
 			cmd.SetArgs(tt.args)
 

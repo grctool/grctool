@@ -841,7 +841,7 @@ func (c *Config) Validate() error
 | `tugboat.timeout` | Must be > 0 | 30s |
 | `tugboat.rate_limit` | Must be > 0 | 10 |
 | `evidence.generation.default_format` | Must be "csv" or "markdown" | "csv" |
-| `evidence.generation.max_tool_calls` | Must be > 0 | 50 |
+| `evidence.generation.max_tool_calls` | 0 or more | 50 |
 | `evidence.quality.min_completeness_score` | Must be 0.0-1.0 | 0.7 |
 | `evidence.quality.min_quality_score` | Must be 0.0-1.0 | 0.8 |
 | `evidence.terraform.atmos_path` | Must exist on filesystem if set | Empty |

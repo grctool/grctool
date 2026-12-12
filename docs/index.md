@@ -89,7 +89,7 @@ Essential reference materials that support all HELIX phases:
 
 - **🔐 Automated Browser Authentication** - Safari-based login with automatic cookie extraction (macOS)
 - **📊 Data Synchronization** - Download policies, controls, and evidence tasks via REST API
-- **🤖 AI-Powered Evidence Generation** - Uses Claude AI to intelligently generate compliance evidence
+- **Evidence prompts** - Assembles the prompt and context a person or an outside agent writes evidence from. GRCTool calls no model
 - **🔍 Evidence Analysis** - Maps relationships between evidence tasks, controls, and policies
 - **🛡️ Security Control Mapping** - Automated mapping of infrastructure to compliance controls
 - **📄 Multiple Output Formats** - Generate evidence in CSV or Markdown formats

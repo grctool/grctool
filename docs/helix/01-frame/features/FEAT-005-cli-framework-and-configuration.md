@@ -7,7 +7,7 @@ related: ["prd", "FEAT-006", "FEAT-007"]
 status: "Implemented"
 priority: "P0"
 created: 2026-04-01
-updated: 2026-04-01
+updated: 2026-12-12
 backfill: true
 ---
 
@@ -43,15 +43,15 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 - FR-004: Configuration validation with connectivity checks
 - FR-005: Redacted configuration display (mask tokens, keys, passwords)
 - FR-006: Structured logging with configurable levels, outputs, and field redaction
-- FR-007: Global flags (verbosity, output format) available to all commands
+- FR-007: Global flags for verbosity, logging and the configuration file. There is no global output format: commands that print more than one have their own `--output` or `--json` flag
 - FR-008: Help text and usage documentation for every command and subcommand
-- FR-009: Version information with build metadata (version, commit, build time)
+- FR-009: Version information with build metadata (version, commit, build time). A build without the release flags shows them as unknown
 - FR-010: Template variable interpolation for organization-specific values in policies and controls
 
 ### Non-Functional Requirements
 
-- **Performance**: CLI commands start and produce initial output within 1 second
-- **Security**: Sensitive fields (password, token, key, secret, api_key, cookie) are redacted in all log output; config files use 0600 permissions
+- **Performance**: CLI commands start and produce initial output within 1 second (target, not measured)
+- **Security**: Values of log fields named password, token, key, secret, api_key or cookie are redacted, and credentials in logged URLs are removed. Free text is not searched for every possible secret. Config files use 0600 permissions
 - **Reliability**: Configuration initialization is idempotent — safe to run multiple times
 - **Usability**: Commands follow POSIX conventions; help text is discoverable via `--help` on any command
 
@@ -70,7 +70,7 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 - [x] `grctool config init` creates `.grctool.yaml` with documented defaults
 - [x] Init is idempotent — running multiple times does not overwrite existing configuration
 - [x] Init generates a `CLAUDE.md` guide file for AI assistant context
-- [x] Default configuration includes all supported sections with commented examples
+- [ ] Default configuration includes all supported sections with commented examples (it has the common ones; the reference and `configs/example.yaml` describe the rest)
 
 ### US-052: Configure Evidence Tools [FEAT-005]
 
@@ -82,9 +82,9 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 
 - [x] Terraform tool paths, include/exclude patterns are configurable
 - [x] GitHub token, repository, rate limits are configurable
-- [x] Google Workspace credentials and shared drive ID are configurable
-- [x] Tools can be individually enabled/disabled
-- [x] Sensitive values support `${ENV_VAR}` substitution
+- [x] The Google credentials file is configurable for the Google Docs tool. `google-workspace` takes `--credentials-path`, then the standard places, then `GOOGLE_APPLICATION_CREDENTIALS`. `shared_drive_id` is read from the configuration but no tool uses it
+- [ ] Tools can be individually enabled/disabled (there are switches for the Terraform, GitHub and Google families only)
+- [x] Sensitive values support `${ENV_VAR}` substitution. An optional token whose variable is not set is taken as not configured, without a message
 
 ### US-053: Validate Configuration [FEAT-005]
 
@@ -107,10 +107,11 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 
 **Acceptance Criteria:**
 
-- [x] `{{organization.name}}` and `{{Organization}}` are replaced in policy/control content
+- [x] `{{organization.name}}` and `[organization.name]` are replaced in policy and control texts by the value configured under `interpolation.variables` (`TestInterpolation_EveryOutputFollowsTheSetting`)
 - [x] Custom variables are configurable in `.grctool.yaml` under `interpolation.variables`
-- [x] Interpolation can be globally disabled via `interpolation.enabled: false`
-- [x] Variables are substituted during evidence generation and markdown rendering
+- [x] `interpolation.enabled: false` leaves every name unfilled in every command that shows, assembles or publishes a text. Without the setting, names are filled in (`TestInterpolation_EveryOutputFollowsTheSetting`, `TestDriveInterpolationCanBeDisabled`)
+- [x] Variables are substituted in evidence prompts, summaries, `view` commands, generated documents and Drive publications. Stored JSON keeps the names
+- [x] The names recognised are the paths of the configured keys, joined with dots and in lower case. `{{Organization}}` and `[Organization Name]` are not filled in from a configuration. An unknown name stays in the text, and stops a Drive publication
 
 ### US-055: Structured Logging [FEAT-005]
 
@@ -131,8 +132,8 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 ## Edge Cases and Error Handling
 
 - Missing `.grctool.yaml`: Commands that require configuration fail with a clear message directing the user to run `grctool config init`
-- Malformed YAML: Parse errors include line numbers and field context
-- Undefined environment variables in `${VAR}` substitutions: Logged as warning, value left as empty string
+- Malformed YAML: The command stops with the parser's message
+- Undefined environment variables in `${VAR}` substitutions: An optional token counts as not configured. Nothing is logged
 - Conflicting flag and config values: CLI flags take precedence over config file values
 
 ---
@@ -141,10 +142,10 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 
 | Metric | Target | Status |
 |--------|--------|--------|
-| Command discoverability | Every command has `--help` with examples | Met |
-| Config initialization time | < 1 second | Met |
-| Sensitive field redaction | Zero credentials in log output | Met |
-| Template variable coverage | 408+ substitution points across 40 policies | Met |
+| Command discoverability | Every command has `--help` | Met (`TestCLIReferenceMatchesBinary`). Not every one has an example |
+| Config initialization time | < 1 second | Not measured |
+| Sensitive field redaction | No credentials in log output | Tested for named fields and URLs |
+| Template variable coverage | Every configured name is filled in | Tested on fixtures; no count over a real policy set |
 
 ---
 

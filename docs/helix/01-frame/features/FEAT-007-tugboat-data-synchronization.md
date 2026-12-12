@@ -41,9 +41,9 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - FR-002: Every sync reads every record of the selected types, because no Tugboat request for changes only is known. A record that did not change is not written: neither its JSON file, nor its document, nor the reference ledger. The time of a sync is not a change; when each record was last seen is kept in `docs/sync_times`. `--incremental` is accepted and does the same as a sync without it
 - FR-003: Selective sync by resource type (`--policies`, `--controls`, `--evidence`). Procedures cannot be synced: `--procedures` is refused before anything is contacted or recorded
 - FR-004: `--force` is accepted and does the same as a sync without it: no sync relies on a cache
-- FR-005: Deterministic file naming: `{ReferenceID}_{NumericID}_{SanitizedName}.json`
+- FR-005: Deterministic file naming: `{ReferenceID}_{ID}_{SanitizedName}.json`, where `ID` is the local ID, a text. It is the Tugboat number, or `tugboat-<number>` when another record uses that number (FR-014)
 - FR-006: Sync metadata tracking (last sync time, entity hashes, provider source)
-- FR-007: Sync summary with statistics (new, updated, unchanged, errors)
+- FR-007: Sync summary with total, synced, detailed and error counts for each type. New, updated and unchanged records are not counted apart
 - FR-008: Sync validation checking data integrity post-sync
 - FR-009: Rate limiting with configurable requests-per-second
 - FR-010: Relationship preservation between policies, controls, and evidence tasks
@@ -59,10 +59,10 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 
 ### Non-Functional Requirements
 
-- **Performance**: Full sync of 200+ policies, 1000+ controls, 500+ evidence tasks completes within 5 minutes
-- **Reliability**: >99% success rate with automatic retries on transient failures; partial sync failures do not corrupt previously synced data
-- **Storage**: ~50MB for typical organization; JSON files optimized for git diff readability
-- **Security**: Bearer token transmitted only over HTTPS; credentials never included in synced data files
+- **Performance**: Full sync of 200+ policies, 1000+ controls, 500+ evidence tasks completes within 5 minutes (target, not measured on a real organization)
+- **Reliability**: A request to Tugboat that fails is not repeated within the run; run the sync again. Partial sync failures do not corrupt previously synced data
+- **Storage**: JSON files optimized for git diff readability
+- **Security**: Tugboat's address is HTTPS unless the configuration names another one, as tests with a local server do. Credentials are never included in synced data files
 
 ---
 
@@ -78,9 +78,9 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 
 - [x] `grctool sync` downloads all policies, controls, and evidence tasks
 - [x] Each entity is stored as a separate JSON file in the data directory
-- [x] Files use deterministic naming: `{ReferenceID}_{NumericID}_{SanitizedName}.json`
-- [x] Sync reports total entities synced, time elapsed, and any errors
-- [x] Synced data includes all metadata: assignments, tags, frameworks, relationships
+- [x] Files use deterministic naming: `{ReferenceID}_{ID}_{SanitizedName}.json`
+- [x] Sync reports the totals per type, the time it took, and any errors
+- [x] Synced data includes the metadata an answer carries: assignments, tags, frameworks, relationships
 
 ### US-072: Repeated Sync Without Noise [FEAT-007]
 
@@ -90,7 +90,7 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 
 **Acceptance Criteria:**
 
-- [x] Unchanged files are not rewritten by any sync (preserving git status); only the files in `docs/sync_times` change
+- [x] A Tugboat sync does not rewrite unchanged records (preserving git status); only the files in `docs/sync_times` change. `sync provider` also writes an audit file for each run
 - [x] A record is compared with the stored one by content, without the time of the sync
 - [x] An unchanged record does not become stale in `sync status` while syncs still see it
 - [x] `--incremental` and its help say that every record is read. Fetching changed records only is not supported: no Tugboat request for it is known
@@ -106,7 +106,7 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - [x] `grctool sync --policies` syncs only policies
 - [x] `grctool sync --controls` syncs only controls
 - [x] `grctool sync --evidence` syncs only evidence tasks
-- [x] Flags can be combined for multi-type selective sync
+- [x] Flags can be combined for multi-type selective sync (`TestSync_SelectedTypesAndIncremental`)
 
 ### US-074: Sync Validation [FEAT-007]
 
@@ -119,7 +119,7 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - [x] `grctool sync validate` checks synced file integrity
 - [x] Validates the number of entities linked to Tugboat against API totals; records of other providers and local ones are not counted, and no generated document is expected for them
 - [x] Reports missing, extra, or corrupted files
-- [x] `grctool sync summary` shows sync statistics and timing
+- [x] `grctool sync summary` shows the last sync, how fresh the data is, and counts
 
 ### US-075: View Policies and Controls [FEAT-007]
 
@@ -133,17 +133,17 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - [x] `grctool policy view <policy-id>` displays full policy details in markdown
 - [x] `grctool control list` lists all synced controls with categories and frameworks
 - [x] `grctool control view <control-id>` displays control details with related evidence tasks
-- [x] `grctool evidence list` lists evidence tasks with filtering (status, framework, assignee, etc.)
+- [x] `grctool evidence list` lists evidence tasks, synced and local, with filtering (status, framework, assignee, etc.)
 - [x] `grctool evidence view <task-id>` displays task details with requirements and guidance
 
 ---
 
 ## Edge Cases and Error Handling
 
-- Authentication expired during sync: Fail with clear re-auth message; do not partially overwrite files
-- Rate limit exceeded: Respect Tugboat API rate limit headers; exponential backoff on 429 responses
-- Network interruption: Resume capability for large syncs; partial results preserved
-- Duplicate reference IDs from API: Deterministic deduplication based on numeric ID
+- Authentication expired during sync: Fail with an authentication error; records already stored stay
+- Rate limit: At most `tugboat.rate_limit` requests a second are sent. A 429 answer is an error for that record or listing (FR-017)
+- Network interruption: What was stored stays. The next sync reads everything again; there is no checkpoint to resume from
+- Duplicate reference IDs from API: Deterministic deduplication based on the ID
 - Special characters in entity names: Sanitized to filesystem-safe characters in filenames
 - Empty API responses: Treated as "no entities" rather than an error; logged as warning
 
@@ -153,10 +153,10 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 
 | Metric | Target | Status |
 |--------|--------|--------|
-| Full sync reliability | >99% success rate | Met |
-| Data completeness | 100% of Tugboat entities present locally after sync | Met |
+| Full sync reliability | >99% success rate | Not measured |
+| Data completeness | 100% of Tugboat entities present locally after sync | Not measured; an incomplete listing is reported (FR-018) |
 | File naming determinism | Identical sync runs produce identical filenames | Met |
-| VCR test coverage | All API interactions recorded for deterministic testing | Met |
+| Tests | Sync behaviour tested against local fake servers and recordings | Met; not every request has a recording |
 
 ---
 
@@ -174,7 +174,7 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - Real-time streaming or webhook-based sync
 - Sync with non-Tugboat compliance platforms — see FEAT-004
 - Conflict resolution for concurrent modifications — see FEAT-004
-- Evidence file synchronization (only metadata is synced)
+- Uploading evidence files (FEAT-010). Submitted files are saved by a full sync (FR-012, FEAT-011)
 
 ---
 

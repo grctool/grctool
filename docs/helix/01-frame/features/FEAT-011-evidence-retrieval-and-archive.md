@@ -17,13 +17,13 @@ backfill: true
 
 | Field | Value |
 |-------|-------|
-| Status | Implemented (backfilled; gaps recorded below) |
+| Status | Implemented (backfilled). **Preview**: tested only against fake servers, never against the real Tugboat Logic |
 | Priority | P1 |
 | Provider scope | Registry-based retrieval with a Tugboat adapter |
 | Implementation | `cmd/evidence_download.go`, `internal/tugboat/submissions.go`, `internal/naming/evidence_paths.go`, `internal/registry/` |
 
-**Implementation status (2026-08-27):** `grctool evidence download` is live,
-reachable, and doing real work — it queries Tugboat's evidence-attachment API,
+**Implementation status (2026-08-27):** `grctool evidence download` can be
+called in the built program. It queries Tugboat's evidence-attachment API,
 downloads file attachments through signed URLs, fetches URL submissions
 (resolving Tugboat SPA URLs through the API), renders text-only submissions to
 markdown with a provenance header, and files everything under the per-task,
@@ -87,7 +87,7 @@ integration. Live tenant validation remains outstanding.
 - FR-001: Retrieve evidence submissions for a single task via `grctool evidence download <task-ref>`, accepting an `ET-NNNN` reference (case-insensitive) or a provider-native task ID
 - FR-002: Bulk selection across many tasks via `--category` (configured categories with built-in defaults), `--search <keyword>`, or `--all`
 - FR-003: Window selection via `--window` with a year, half-year, quarter, or month
-- FR-004: Explicit date-range selection via `--start-date` / `--end-date` (`YYYY-MM-DD`), each defaulting to an open bound when only one is supplied
+- FR-004: Explicit date-range selection via `--start-date` / `--end-date` (`YYYY-MM-DD`). When only one is supplied the other side is not limited: the provider is asked from 2013-01-01, or up to tomorrow (UTC)
 - FR-005: Inventory mode via `--list-only`, showing available submissions without writing files
 - FR-006: Artifact-class filter via `--type file|url|text`
 - FR-007: Retrieval of three artifact classes: file attachments (fetched through the provider's signed download URL), URL submissions (content fetched and saved), and text-only submissions (rendered to markdown)
@@ -136,7 +136,7 @@ integration. Live tenant validation remains outstanding.
 
 **Acceptance Criteria:**
 
-- [x] A task is looked up in Tugboat only by its Tugboat ID. A numeric task ID stands in for it only on a record an earlier version synced from Tugboat; a number from another provider is not used, also by `sync` (`TestReviewB6_DownloadUsesOnlyTheTugboatID`)
+- [x] A task is looked up in Tugboat only by its Tugboat ID. A numeric task ID stands in for it only on a record of an early version that has no external ID of any provider and no sync metadata (FEAT-007 FR-014). Once a record has an external ID, also one added later, it needs the Tugboat one. A number from another provider is not used, also by `sync` (`TestReviewB6_DownloadUsesOnlyTheTugboatID`)
 - [x] Date bounds are calendar days. A collected date with a time counts as its day (`TestReviewB13_LastDayOfTheWindowIsIncluded`). The provider is asked for one day more than the range, because it may compare times with the start of the last day; whole days are then chosen locally (`TestRecheckS2_LastDayDoesNotDependOnTheService`)
 - [x] `--list-only` lists submissions and writes nothing to the archive
 - [x] The listing shows submission ID, artifact class (file/url/text), collected date, and filename/URL/notes excerpt
@@ -154,7 +154,7 @@ integration. Live tenant validation remains outstanding.
 
 - [x] `--window 2025-Q3` retrieves only submissions whose collected date falls in that quarter
 - [x] `--start-date` / `--end-date` accept an explicit `YYYY-MM-DD` range
-- [x] Supplying only one bound leaves the other open
+- [x] Supplying only one bound leaves the other open, within the dates of FR-004
 - [x] Retrieved artifacts are filed into the window directory derived from each submission's own collected date, so a mixed result set lands in the correct windows
 - [x] An unparseable `--window` value is rejected — with valid forms (`TestEvidenceDownload_InvalidWindowShowsAcceptedForms`, `TestWindowToDateRangeRejectsInvalidAndSupportsSharedForms`)
 
@@ -212,11 +212,11 @@ integration. Live tenant validation remains outstanding.
 **Acceptance Criteria:**
 
 - [x] `evidence download` resolves an `interfaces.EvidenceSubmitter` from the provider registry instead of constructing `tugboat.Client` directly
-- [x] A `--provider` flag selects which registered provider to retrieve from; with no flag, providers whose capabilities include evidence tasks are used
+- [x] A `--provider` flag selects which registered provider to retrieve from. Without it the one provider that can serve evidence is used; when there are several, the command stops and asks for `--provider`
 - [x] A provider that does not implement `EvidenceSubmitter` is reported as unsupported rather than failing obscurely
 - [x] Tasks are addressed by master-index reference ID, with the provider-native ID resolved from `ExternalIDs[provider]`, removing the numeric-ID requirement
 - [x] Attachments are handled as provider-neutral `interfaces.Attachment` values, with Tugboat SPA-URL resolution living behind the Tugboat provider rather than in the command
-- [x] `SyncService.resolveEvidenceSubmitter` no longer hard-codes `"tugboat"`, so both retrieval surfaces select providers the same way
+- [ ] `grctool sync` selects the provider the same way (it is a Tugboat command: it builds the Tugboat provider itself and then saves files with the same code)
 
 Providers without the evidence submission capability receive an actionable error.
 
@@ -244,15 +244,15 @@ Providers without the evidence submission capability receive an actionable error
 
 ## Known Gaps
 
-These are shipped-behavior gaps found while writing this spec, recorded rather
-than papered over. Each maps to an unchecked criterion above.
+These gaps were found while writing this spec. All are closed for
+`evidence download`.
 
 | # | Gap | Evidence | Impact |
 |---|-----|----------|--------|
-| G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `GetEvidenceAttachmentsByTaskAndWindow` sends the requested range and defaults the end to the current day | Current-period evidence is no longer silently omitted when no `--window` is passed. |
+| G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `GetEvidenceAttachmentsByTaskAndWindow` sends the requested range. Its defaults are 2013-01-01 and tomorrow in UTC | Current-period evidence is no longer silently omitted when no `--window` is passed. |
 | G2 | ~~Downloaded file attachments carry no provenance~~ **Satisfied** | `downloadAttachmentsWithSubmitter` writes a `<filename>.provenance.json` sidecar (via `buildAttachmentProvenance`) recording submitter, submission ID, collected date, and submitted-on date for every downloaded file attachment; missing sidecars are backfilled after comparing previously unrecorded files with the provider (grctool-4bf5e9ac) | File attachments now carry the same provenance as text submissions. |
 | G3 | ~~`--output json` produces no JSON~~ **Satisfied** | `displaySubmissions` builds one `submissionRow` per attachment (via `buildSubmissionRows`, shared with the table renderer) and, for `--list-only --output json`, marshals a `submissionsListDocument` (task ref, task name, submissions, totals) to `cmd.OutOrStdout()`; per-task headers and the run summary are suppressed outside `table` format (grctool-8637c572) | `--list-only --output json` is now parseable by downstream tooling. |
-| G4 | ~~Retrieval bypasses the provider-neutral `EvidenceSubmitter` port~~ **Satisfied** | Both retrieval and sync resolve providers from the registry; coverage includes provider selection and task external IDs | Any configured provider implementing the port can serve retrieval. |
+| G4 | ~~Retrieval bypasses the provider-neutral `EvidenceSubmitter` port~~ **Satisfied** for `evidence download` | The command resolves the provider from the registry; tests cover provider selection and task external IDs. `sync` uses the Tugboat provider directly | Any configured provider implementing the port can serve retrieval. |
 
 Retrieval now rejects malformed windows, supports configurable category keywords, and tracks URL retrieval checksums in submission metadata. A failed URL fetch is retried on a later run.
 
@@ -262,12 +262,11 @@ Retrieval now rejects malformed windows, supports configurable category keywords
 
 | Metric | Target | Status |
 |--------|--------|--------|
-| Retrieval completeness within an explicit window | 100% of provider submissions in the requested window archived | Met when `--window` or a date range is supplied |
-| Retrieval completeness with no date flags | 100% of submissions archived | Covered by all-history pagination tests (G1) |
+| Retrieval completeness | Every submission that is supported, dated, in range and not withdrawn is archived, or named as not saved | Tested against fake servers |
 | Idempotence | Re-run downloads zero file or text artifacts already present | Covered for files, text and URLs with matching checksums |
 | Error isolation | One failing task or attachment never aborts a run | Met |
-| Provenance coverage | 100% of archived artifacts carry submitter, collected date, and submission ID | **Met** — text submissions via markdown header, file attachments via `.provenance.json` sidecar (G2) |
-| Machine-readable output | `--output json` parseable by downstream tooling | **Met** — `--list-only --output json` (G3) |
+| Provenance coverage | Archived files and texts carry submitter, collected date, and submission ID | **Met** — text submissions via markdown header, file attachments via `.provenance.json` sidecar (G2) |
+| Machine-readable output | `--output json` parseable by downstream tooling | **Met** — `--list-only --output json` writes one JSON document after another, one per task (G3) |
 | Provider neutrality | Retrieval works for any registered provider implementing `EvidenceSubmitter` | Implemented; live provider validation remains outstanding |
 
 ---

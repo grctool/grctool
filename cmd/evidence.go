@@ -28,7 +28,6 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
-	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/formatters"
 	"github.com/grctool/grctool/internal/interpolation"
 	"github.com/grctool/grctool/internal/logger"
@@ -98,9 +97,29 @@ var evidenceMapCmd = &cobra.Command{
 
 var evidenceGenerateCmd = &cobra.Command{
 	Use:   "generate [task-id]",
-	Short: "Generate evidence using coordinated tools",
-	Long:  `Generate evidence for a specific task using coordinated tool analysis of your infrastructure and documentation.`,
-	RunE:  runEvidenceGenerate,
+	Short: "Build the prompt and context a person or agent writes evidence from",
+	Long: `Build the prompt, instructions and template for one evidence task, or with
+--all for every pending one. No model is called and no evidence is written: a
+person or an outside agent writes it.
+
+The files go to <data_dir>/evidence/<task>/<window>/.context/. With --output-dir
+they go to <output-dir>/<task>/<window>/.context/ and nothing is written in the
+data folder. When the files of an earlier run are replaced, the command says so.
+
+--format is the format the prompt, the instructions and the template ask the
+writer for. Without it, evidence.generation.default_format decides.
+
+--with-tool-data also runs tools and saves their output in tool_outputs/ beside
+the prompt: those named with --tools, or else those that fit the task's text. At
+most evidence.generation.max_tool_calls (default 50) run for each task. A tool
+that fails or is not run is named, and the rest goes on. --tools without
+--with-tool-data runs nothing. It limits the tools the prompt lists.
+
+Examples:
+  grctool evidence generate ET-0001 --window 2026-Q4 --format markdown
+  grctool evidence generate --all --with-tool-data --output-dir ./prompts`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runEvidenceGenerate,
 }
 
 var evidenceReviewCmd = &cobra.Command{
@@ -113,8 +132,21 @@ var evidenceReviewCmd = &cobra.Command{
 
 var evidenceSubmitCmd = &cobra.Command{
 	Use:   "submit [task-id]",
-	Short: "Submit evidence to Tugboat Logic",
-	Long: `Submit completed evidence to Tugboat Logic for compliance review.
+	Short: "Upload evidence to Tugboat Logic (preview)",
+	Long: `Upload the evidence files of a window to a task's Tugboat Logic collector.
+
+Preview: uploads have only been tested against fake servers, never against the
+real Tugboat Logic. Check the collector after an upload.
+
+An upload needs all of these, in .grctool.yaml unless it says otherwise:
+  tugboat.base_url          address of Tugboat Logic
+  tugboat.org_id            your organization's ID
+  tugboat.username          user name of the custom integration
+  tugboat.password          its password, or a placeholder such as
+                            ${TUGBOAT_PASSWORD}
+  tugboat.collector_urls    one address per task, saved by 'evidence setup'
+  TUGBOAT_API_KEY           the integration's API key, environment only
+Signing in with 'auth login' does not replace the user name, password or key.
 
 Tugboat Logic files evidence under its collected date. The date recorded when
 the evidence was collected is sent if it lies in the window. For a past window
@@ -200,13 +232,13 @@ func init() {
 	}
 
 	// Evidence generate flags
-	evidenceGenerateCmd.Flags().Bool("all", false, "generate evidence for all pending tasks")
-	evidenceGenerateCmd.Flags().StringSlice("tools", []string{}, "tools to use for evidence collection (auto-detect if empty)")
-	evidenceGenerateCmd.Flags().String("format", "csv", "output format (csv, markdown)")
-	evidenceGenerateCmd.Flags().String("output-dir", "", "directory to save generated evidence")
+	evidenceGenerateCmd.Flags().Bool("all", false, "build the context of every pending task")
+	evidenceGenerateCmd.Flags().StringSlice("tools", []string{}, "tools to list in the prompt, and to run with --with-tool-data (chosen from the task text if empty)")
+	evidenceGenerateCmd.Flags().String("format", "csv", "evidence format the writer is asked for (csv, markdown)")
+	evidenceGenerateCmd.Flags().String("output-dir", "", "folder to write to instead of the data folder")
 	evidenceGenerateCmd.Flags().String("window", "", "evidence collection window (e.g., 2025-Q4)")
-	evidenceGenerateCmd.Flags().Bool("context-only", false, "only generate context document, don't prompt for generation")
-	evidenceGenerateCmd.Flags().Bool("with-tool-data", false, "execute applicable tools and collect data during context generation")
+	evidenceGenerateCmd.Flags().Bool("context-only", false, "leave out the next steps after the files are written")
+	evidenceGenerateCmd.Flags().Bool("with-tool-data", false, "run the tools and save their output beside the prompt")
 
 	// Evidence review flags
 	evidenceReviewCmd.Flags().String("window", "", "evidence collection window (e.g., 2025-Q4)")
@@ -341,6 +373,19 @@ func runEvidenceGenerate(cmd *cobra.Command, args []string) error {
 		Tools:     must(cmd.Flags().GetStringSlice("tools")),
 		Format:    must(cmd.Flags().GetString("format")),
 		OutputDir: must(cmd.Flags().GetString("output-dir")),
+
+		WithToolData: must(cmd.Flags().GetBool("with-tool-data")),
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+	if !cmd.Flags().Changed("format") {
+		options.Format = cfg.Evidence.Generation.DefaultFormat
+	}
+	cmd.SilenceUsage = true
+	if err := checkGenerateOptions(&options, args, cfg); err != nil {
+		return err
 	}
 
 	return processEvidenceGeneration(cmd, evidenceService, options, args, ctx)
@@ -381,42 +426,6 @@ func processEvidenceGeneration(cmd *cobra.Command, evidenceService interface{}, 
 	return processSingleTaskGeneration(cmd, taskRef, window, contextOnly, options)
 }
 
-// executeApplicableTools executes applicable tools and saves their output
-func executeApplicableTools(task *domain.EvidenceTask, toolNames []string, outputDir string, cfg *config.Config) error {
-	if len(toolNames) == 0 {
-		return nil // No tools to execute
-	}
-
-	for _, toolName := range toolNames {
-		tool, err := tools.GetTool(toolName)
-		if err != nil {
-			// Skip unknown tools - don't fail the entire operation
-			continue
-		}
-
-		// Execute tool
-		ctx := context.Background()
-		request := createToolRequestForEvidence(task, toolName, cfg)
-
-		result, _, err := tool.Execute(ctx, request)
-		if err != nil {
-			// Log error but continue with other tools
-			// Don't fail the entire operation for one tool failure
-			continue
-		}
-
-		// Save tool output as JSON
-		outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.json", toolName))
-		data := []byte(result)
-
-		if err := os.WriteFile(outputFile, data, 0600); err != nil {
-			continue
-		}
-	}
-
-	return nil
-}
-
 // createToolRequestForEvidence creates a tool request based on task and tool type
 func createToolRequestForEvidence(task *domain.EvidenceTask, toolName string, cfg *config.Config) map[string]interface{} {
 	// Create a basic request structure for the tool
@@ -427,6 +436,9 @@ func createToolRequestForEvidence(task *domain.EvidenceTask, toolName string, cf
 		"task_ref":    task.ReferenceID,
 		"task_name":   task.Name,
 		"description": task.Description,
+		// The caller saves the result. Some tools would also save a copy of
+		// their own in the data folder.
+		"save_to_file": false,
 	}
 
 	// Tool-specific request customization
@@ -478,30 +490,9 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 		return nil // Skip assembly context generation
 	}
 
-	// Generate comprehensive assembly context
-	assemblyContext, err := generateAssemblyContext(task, window, options.Tools, cfg, storage)
+	assemblyPaths, err := assembleTaskContext(task, window, options, cfg, storage)
 	if err != nil {
-		return fmt.Errorf("failed to generate assembly context: %w", err)
-	}
-
-	// Save comprehensive assembly materials to root directory
-	assemblyPaths, err := saveAssemblyContext(task, window, assemblyContext, cfg.Storage.DataDir)
-	if err != nil {
-		return fmt.Errorf("failed to save assembly context: %w", err)
-	}
-
-	events.Raise(events.PostGenerate)
-
-	// Execute tools if requested
-	withToolData, _ := cmd.Flags().GetBool("with-tool-data")
-	if withToolData && len(assemblyContext.ApplicableTools) > 0 {
-		cmd.PrintErrf("🔧 Executing %d applicable tool(s)...\n", len(assemblyContext.ApplicableTools))
-		if err := executeApplicableTools(task, assemblyContext.ApplicableTools, assemblyPaths.ToolDataDir, cfg); err != nil {
-			// Log warning but continue
-			cmd.PrintErrf("⚠️  Warning: Some tools failed to execute: %v\n", err)
-		} else {
-			cmd.Printf("✅ Tool data collected in: %s\n", assemblyPaths.ToolDataDir)
-		}
+		return err
 	}
 
 	// Output success with new structure
@@ -509,6 +500,12 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 	cmd.Printf("📄 Assembly prompt: %s\n", assemblyPaths.PromptFile)
 	cmd.Printf("📋 Claude instructions: %s\n", assemblyPaths.InstructionsFile)
 	cmd.Printf("📝 Evidence template: %s\n", assemblyPaths.TemplateFile)
+	if note := assemblyPaths.replacedNote(); note != "" {
+		cmd.Printf("♻️  %s\n", note)
+	}
+	if options.WithToolData {
+		assemblyPaths.Data.print(cmd, "", assemblyPaths.ToolDataDir)
+	}
 
 	if !contextOnly {
 		cmd.Println("\nNext steps:")
@@ -566,7 +563,17 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		}
 	}
 
-	if len(pendingTasks) == 0 {
+	// A task whose file cannot be read is not in the list. It may be pending.
+	problems, err := storage.EvidenceTaskFileProblems()
+	if err != nil {
+		return fmt.Errorf("failed to list evidence tasks: %w", err)
+	}
+	var failedTasks []string
+	for _, problem := range problems {
+		failedTasks = append(failedTasks, fmt.Sprintf("%s (cannot be read)", problem.Path))
+	}
+
+	if len(pendingTasks) == 0 && len(problems) == 0 {
 		cmd.Println("No pending evidence tasks found.")
 		return nil
 	}
@@ -575,16 +582,15 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 	cmd.PrintErrln("Generating comprehensive assembly contexts:")
 
 	// Track results
-	var successCount, failureCount int
-	var failedTasks []string
+	var successCount, replacedCount int
+	failureCount := len(problems)
 
 	// Process each task with assembly context
 	for i, task := range pendingTasks {
 		taskNum := i + 1
 		cmd.Printf("  [%d/%d] %s - %s", taskNum, len(pendingTasks), task.ReferenceID, task.Name)
 
-		// Generate COMPREHENSIVE assembly context (not minimal)
-		assemblyContext, err := generateAssemblyContext(&task, window, options.Tools, cfg, storage)
+		assemblyPaths, err := assembleTaskContext(&task, window, options, cfg, storage)
 		if err != nil {
 			cmd.PrintErrf(" ⚠️  Failed: %v\n", err)
 			cmd.Println()
@@ -593,25 +599,27 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 			continue
 		}
 
-		// Save assembly materials
-		_, err = saveAssemblyContext(&task, window, assemblyContext, cfg.Storage.DataDir)
-		if err != nil {
-			cmd.PrintErrf(" ⚠️  Failed to save: %v\n", err)
-			cmd.Println()
-			failureCount++
-			failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))
-			continue
-		}
-
 		cmd.Printf(" ✅\n")
+		if note := assemblyPaths.replacedNote(); note != "" {
+			cmd.Printf("      ♻️  %s\n", note)
+			replacedCount++
+		}
+		if options.WithToolData {
+			assemblyPaths.Data.print(cmd, "      ", assemblyPaths.ToolDataDir)
+		}
 		successCount++
-		events.Raise(events.PostGenerate)
 	}
 
 	// Display summary
 	cmd.Print("\n" + strings.Repeat("=", 60) + "\n")
 	cmd.Print("Assembly Context Generation Complete\n")
 	cmd.Printf("  ✅ Successful: %d tasks\n", successCount)
+	if options.OutputDir != "" {
+		cmd.Printf("  📁 Written to: %s\n", options.OutputDir)
+	}
+	if replacedCount > 0 {
+		cmd.Printf("  ♻️  Replaced an earlier context: %d tasks\n", replacedCount)
+	}
 	if failureCount > 0 {
 		cmd.Printf("  ⚠️  Failed: %d tasks\n", failureCount)
 		cmd.Println("\nFailed tasks:")
@@ -630,6 +638,10 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		cmd.Println("\n  Example: 'Help me generate all pending evidence'")
 	}
 
+	if failureCount > 0 {
+		cmd.SilenceUsage = true
+		return fmt.Errorf("no context was written for %d of %d tasks", failureCount, len(pendingTasks)+len(problems))
+	}
 	return nil
 }
 
@@ -1111,7 +1123,7 @@ type AssemblyContext struct {
 	ClaudeInstructions  string // How to use materials
 	EvidenceTemplate    string // Structure guide
 	ApplicableTools     []string
-	ToolData            map[string]interface{} // If --with-tool-data
+	OutputDir           string // where to write instead of the data folder
 }
 
 // AssemblyPaths holds file paths for saved assembly materials
@@ -1120,6 +1132,8 @@ type AssemblyPaths struct {
 	InstructionsFile string
 	TemplateFile     string
 	ToolDataDir      string
+	Replaced         time.Time // when the context this one replaced was written
+	Data             toolData  // with --with-tool-data
 }
 
 // PromptAssemblerOutput holds the result from prompt-assembler tool
@@ -1289,21 +1303,24 @@ func displayTugboatManagedMessage(cmd *cobra.Command, task *domain.EvidenceTask)
 }
 
 // generateAssemblyContext generates a comprehensive assembly context for evidence collection
-func generateAssemblyContext(task *domain.EvidenceTask, window string, tools []string, cfg *config.Config, storage *storage.Storage) (*AssemblyContext, error) {
+func generateAssemblyContext(task *domain.EvidenceTask, window string, options evidence.BulkGenerationOptions, cfg *config.Config, storage *storage.Storage) (*AssemblyContext, error) {
 	// 1. Call prompt-assembler tool to get comprehensive prompt
-	promptOutput, err := executePromptAssembler(task, cfg, storage)
+	promptOutput, err := executePromptAssembler(task, options)
 	if err != nil {
 		return nil, fmt.Errorf("prompt-assembler failed: %w", err)
 	}
 
 	// 2. Generate Claude-specific instructions
-	claudeInstructions := evidence.GenerateClaudeInstructions(task, window)
+	claudeInstructions := evidence.GenerateClaudeInstructions(task, window, options.Format)
 
 	// 3. Select/generate evidence template based on task category
 	evidenceTemplate := evidence.SelectEvidenceTemplate(task)
+	if options.Format == "csv" {
+		evidenceTemplate = csvTemplateHead + evidenceTemplate
+	}
 
 	// 4. Identify applicable tools (from prompt or config)
-	applicableTools := identifyApplicableToolsForAssembly(task, tools)
+	applicableTools := identifyApplicableToolsForAssembly(task, options.Tools)
 
 	return &AssemblyContext{
 		Task:                task,
@@ -1312,12 +1329,12 @@ func generateAssemblyContext(task *domain.EvidenceTask, window string, tools []s
 		ClaudeInstructions:  claudeInstructions,
 		EvidenceTemplate:    evidenceTemplate,
 		ApplicableTools:     applicableTools,
-		ToolData:            make(map[string]interface{}),
+		OutputDir:           options.OutputDir,
 	}, nil
 }
 
 // executePromptAssembler calls the prompt-assembler tool to generate a comprehensive prompt
-func executePromptAssembler(task *domain.EvidenceTask, cfg *config.Config, storage *storage.Storage) (*PromptAssemblerOutput, error) {
+func executePromptAssembler(task *domain.EvidenceTask, options evidence.BulkGenerationOptions) (*PromptAssemblerOutput, error) {
 	// Get prompt-assembler tool from registry
 	tool, err := tools.GetTool("prompt-assembler")
 	if err != nil {
@@ -1329,8 +1346,10 @@ func executePromptAssembler(task *domain.EvidenceTask, cfg *config.Config, stora
 		"task_ref":         task.ReferenceID,
 		"context_level":    "comprehensive", // Always comprehensive
 		"include_examples": true,
-		"output_format":    "markdown",
-		"save_to_file":     true,
+		"output_format":    options.Format,
+		"tools":            options.Tools,
+		// The copy goes to the data folder.
+		"save_to_file": options.OutputDir == "",
 	}
 
 	// Execute tool
@@ -1414,7 +1433,13 @@ func parseJSONResult(jsonStr string, target interface{}) error {
 // saveAssemblyContext persists all assembly materials to disk
 func saveAssemblyContext(task *domain.EvidenceTask, window string, ctx *AssemblyContext, dataDir string) (*AssemblyPaths, error) {
 	// Determine evidence directory path
-	windowDir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window)
+	var windowDir string
+	var err error
+	if ctx.OutputDir != "" {
+		windowDir, err = naming.PlainWindowDir(ctx.OutputDir, task.ReferenceID, window)
+	} else {
+		windowDir, err = requests.EvidenceWindowDir(dataDir, task.ReferenceID, window)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1434,6 +1459,10 @@ func saveAssemblyContext(task *domain.EvidenceTask, window string, ctx *Assembly
 		InstructionsFile: filepath.Join(contextDir, "claude-instructions.md"),
 		TemplateFile:     filepath.Join(contextDir, "evidence-template.md"),
 		ToolDataDir:      filepath.Join(contextDir, "tool_outputs"),
+	}
+
+	if info, err := os.Stat(assemblyPaths.PromptFile); err == nil {
+		assemblyPaths.Replaced = info.ModTime()
 	}
 
 	// Save assembly prompt

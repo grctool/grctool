@@ -164,6 +164,12 @@ func (s *ServiceImpl) formatTextReport(report *ValidationReport) string {
 	result.WriteString(fmt.Sprintf("  Critical Issues: %d\n", report.Summary.CriticalIssues))
 	result.WriteString(fmt.Sprintf("  Warnings: %d\n\n", report.Summary.Warnings))
 
+	result.WriteString("RECORDS BY PROVIDER:\n")
+	for _, line := range report.ProviderLines() {
+		result.WriteString("  " + line + "\n")
+	}
+	result.WriteString("\n")
+
 	// Detailed sections
 	result.WriteString("POLICY VALIDATION:\n")
 	result.WriteString(fmt.Sprintf("  Content Completeness: %.1f%%\n", report.Policies.ContentCompleteness))
@@ -187,7 +193,7 @@ func (s *ServiceImpl) formatTextReport(report *ValidationReport) string {
 		result.WriteString("VALIDATION ISSUES:\n")
 		for _, issue := range report.Issues {
 			result.WriteString(fmt.Sprintf("  [%s] %s: %s\n",
-				strings.ToUpper(issue.Type), issue.Category, issue.Description))
+				strings.ToUpper(issue.Type), issue.Category, issue.Text()))
 		}
 	}
 
@@ -209,6 +215,12 @@ func (s *ServiceImpl) formatMarkdownReport(report *ValidationReport) string {
 	result.WriteString(fmt.Sprintf("- **Total Evidence Tasks:** %d\n", report.Summary.TotalEvidenceTasks))
 	result.WriteString(fmt.Sprintf("- **Critical Issues:** %d\n", report.Summary.CriticalIssues))
 	result.WriteString(fmt.Sprintf("- **Warnings:** %d\n\n", report.Summary.Warnings))
+
+	result.WriteString("## Records by Provider\n\n")
+	for _, line := range report.ProviderLines() {
+		result.WriteString("- " + line + "\n")
+	}
+	result.WriteString("\n")
 
 	// Detailed sections
 	result.WriteString("## Policy Validation\n\n")
@@ -233,7 +245,7 @@ func (s *ServiceImpl) formatMarkdownReport(report *ValidationReport) string {
 		result.WriteString("## Validation Issues\n\n")
 		for _, issue := range report.Issues {
 			result.WriteString(fmt.Sprintf("- **%s [%s]:** %s\n",
-				strings.ToUpper(issue.Type), issue.Category, issue.Description))
+				strings.ToUpper(issue.Type), issue.Category, issue.Text()))
 		}
 	}
 
@@ -294,6 +306,9 @@ func (v *DataValidatorImpl) ValidateAll(ctx context.Context) (*ValidationReport,
 
 	// Generate summary
 	report.Summary = v.generateSummary(report)
+	if err := v.countProviders(report); err != nil {
+		return nil, fmt.Errorf("failed to count records by provider: %w", err)
+	}
 
 	return report, nil
 }
@@ -337,6 +352,7 @@ func (v *DataValidatorImpl) ValidatePolicies(ctx context.Context) (*PolicyValida
 
 	totalContentLength := 0
 	for _, policy := range policies {
+		first := len(issues)
 		issues = append(issues, identityIssues("policy", policy.ID, policy.Name, "Policy")...)
 
 		// Check for missing description
@@ -366,6 +382,7 @@ func (v *DataValidatorImpl) ValidatePolicies(ctx context.Context) (*PolicyValida
 				validation.WithExtensiveContent++
 			}
 		}
+		ofRecord(issues[first:], policy.ReferenceID, policy.ExternalIDs)
 	}
 
 	if len(policies) > 0 {
@@ -392,6 +409,7 @@ func (v *DataValidatorImpl) ValidateControls(ctx context.Context) (*ControlValid
 	}
 
 	for _, control := range controls {
+		first := len(issues)
 		issues = append(issues, identityIssues("control", control.ID, control.Name, "Control")...)
 
 		// Check for missing description
@@ -427,6 +445,7 @@ func (v *DataValidatorImpl) ValidateControls(ctx context.Context) (*ControlValid
 				Description: fmt.Sprintf("Control '%s' has no policy links", control.Name),
 			})
 		}
+		ofRecord(issues[first:], control.ReferenceID, control.ExternalIDs)
 	}
 
 	if len(controls) > 0 {
@@ -448,6 +467,7 @@ func (v *DataValidatorImpl) ValidateEvidenceTasks(ctx context.Context) (*Evidenc
 	}
 
 	for _, task := range evidenceTasks {
+		first := len(issues)
 		issues = append(issues, identityIssues("evidence", task.ID, task.Name, "Evidence task")...)
 
 		// Check for missing description
@@ -476,6 +496,7 @@ func (v *DataValidatorImpl) ValidateEvidenceTasks(ctx context.Context) (*Evidenc
 		} else {
 			validation.MissingControlLinks++
 		}
+		ofRecord(issues[first:], task.ReferenceID, task.ExternalIDs)
 	}
 
 	if len(evidenceTasks) > 0 {

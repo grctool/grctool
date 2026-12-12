@@ -359,7 +359,7 @@ func (c *Client) delete(ctx context.Context, endpoint string) error {
 func (c *Client) makeEvidenceRequest(ctx context.Context, method, endpoint string, body io.Reader, contentType string) (*http.Response, error) {
 	// Check credentials are configured
 	if c.username == "" || c.password == "" {
-		return nil, fmt.Errorf("custom evidence integration credentials not configured (username/password)")
+		return nil, fmt.Errorf("custom evidence integration credentials not configured (username/password): set tugboat.username and tugboat.password")
 	}
 	if c.apiKey == "" {
 		return nil, fmt.Errorf("TUGBOAT_API_KEY environment variable not set")

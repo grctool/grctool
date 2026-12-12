@@ -78,7 +78,7 @@ func TestSuggestDoesNotMap(t *testing.T) {
 	got := Suggest("Q1-2026", cat, tasks)
 	require.Len(t, got, 1)
 	assert.Equal(t, req.ID, got[0].RequestID)
-	cov := Cover("Q1-2026", cat, tasks)
+	cov := Cover(CoverageInput{DataDir: t.TempDir(), Period: "Q1-2026", Catalog: cat, Tasks: tasks})
 	require.Len(t, cov.Uncovered, 1)
 }
 

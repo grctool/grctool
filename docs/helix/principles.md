@@ -14,6 +14,8 @@ These principles define the immutable rules that govern the HELIX workflow, ensu
 ### Principle 1: Specification Completeness
 **No implementation shall begin with ambiguous specifications.**
 - All requirements must be clear and testable
+- A criterion is marked done only when a named test or a recorded run shows it
+- A figure nobody measured is a target and is called one
 - Ambiguities must be marked with [NEEDS CLARIFICATION]
 - These markers must be resolved before proceeding to Design
 
@@ -39,7 +41,9 @@ These principles define the immutable rules that govern the HELIX workflow, ensu
 ### Principle 5: Continuous Validation
 **Validation happens continuously, not just at phase gates.**
 - Specifications checked for consistency
-- Implementation checked against specifications
+- Implementation checked against specifications, and whichever is wrong is corrected
+- A command in a specification exists, or is marked as a proposal
+- What only ran against a fake service is called a preview
 - Tests checked for coverage and quality
 
 ### Principle 6: Feedback Integration

@@ -13,7 +13,7 @@ helix_mapping: "Frame phase security requirements - drives Design phase security
 
 **Project**: GRCTool
 **Version**: 1.0
-**Date**: 2026-03-17
+**Date**: 2026-03-17, corrected 2026-12-12
 **Owner**: Engineering Team
 **Security Champion**: Security Engineering Lead
 
@@ -21,7 +21,9 @@ helix_mapping: "Frame phase security requirements - drives Design phase security
 
 ## Overview
 
-This document defines the security requirements for GRCTool, an agentic compliance evidence collection CLI tool. Because GRCTool handles sensitive compliance data, authentication credentials, and integrates with third-party APIs (Tugboat Logic, GitHub, Google Workspace, Claude AI), security is a foundational concern. These requirements inform all design decisions, testing strategies, and operational procedures throughout the development lifecycle.
+This document defines the security requirements for GRCTool, a compliance evidence collection CLI tool. Because GRCTool handles sensitive compliance data and authentication credentials, and integrates with third-party APIs (Tugboat Logic, AccountableHQ, GitHub, Google Workspace), security is a foundational concern. GRCTool calls no model API and holds no key for one. These requirements inform all design decisions, testing strategies, and operational procedures throughout the development lifecycle.
+
+A checked criterion has a test. An unchecked one is a target: it may be built in part, and it is not a claim about a release.
 
 ## Security User Stories
 
@@ -58,8 +60,8 @@ This document defines the security requirements for GRCTool, an agentic complian
   - [ ] Tugboat authentication credentials default to 30-minute expiration
   - [ ] `AuthStatus` tracks `LastValidated` and `ExpiresAt` timestamps
   - [ ] Expired credentials trigger re-authentication prompts rather than silent failures
-  - [ ] `grctool auth status` displays current authentication state, token presence, and validity
-  - [ ] `grctool auth logout` clears all cached authentication data
+  - [x] `grctool auth status` displays current authentication state, token presence, and validity where it was checked (`TestPrintProviderStatus_Authenticated`, `TestPrintProviderStatus_ExpiredIsNotASuccessMark`)
+  - [x] `grctool auth logout` removes the stored Tugboat credentials from the configuration and the sign-in cache (`TestLogout_RemovesInlineProviderCredentialsAndTightensMode`, `TestProviderFree_LogoutExistingCredentials`)
 
 **SEC-004: Authentication Provider Interface**
 - **As a** developer extending GRCTool
@@ -110,7 +112,7 @@ This document defines the security requirements for GRCTool, an agentic complian
 - **I must** protect stored credentials from unauthorized access
 - **So that** authentication secrets are not exposed through configuration files or logs
 - **Acceptance Criteria**:
-  - [ ] API keys are stored via environment variables (`CLAUDE_API_KEY`, `GITHUB_TOKEN`, `TUGBOAT_API_KEY`), never in configuration files
+  - [ ] API keys are given through environment variables (`GITHUB_TOKEN`, `TUGBOAT_API_KEY`) or `${NAME}` placeholders, not written into configuration files
   - [ ] Configuration files use `${ENV_VAR}` placeholder syntax for secrets
   - [ ] The `auth.cache_dir` stores cached authentication data with restricted file permissions
   - [ ] The Tugboat API password supports environment variable substitution
@@ -134,7 +136,7 @@ This document defines the security requirements for GRCTool, an agentic complian
   - [ ] All Tugboat Logic API communication uses HTTPS
   - [ ] All GitHub API communication uses HTTPS
   - [ ] All Google Workspace API communication uses HTTPS with OAuth2
-  - [ ] All Claude AI API communication uses HTTPS
+  - [ ] No prompt or evidence is sent to a model API; GRCTool has no client for one
   - [ ] HTTP client configurations enforce TLS and reject insecure connections
 
 ### Input Validation and Injection Prevention
@@ -332,7 +334,7 @@ This document defines the security requirements for GRCTool, an agentic complian
 
 ### High-Risk Areas
 
-1. **Credential Exposure**: Authentication tokens for Tugboat, GitHub, Google, and Claude AI could be exposed through misconfigured logging, insecure storage, or source code commits. Mitigated by environment variable storage, log redaction, and pre-commit secret detection.
+1. **Credential Exposure**: Authentication tokens for Tugboat, AccountableHQ, GitHub and Google could be exposed through misconfigured logging, insecure storage, or source code commits. Mitigated by environment variable storage, log redaction, and pre-commit secret detection.
 
 2. **API Integration Compromise**: Compromised API tokens could allow unauthorized access to compliance data or infrastructure information. Mitigated by least-privilege scoping, token expiration, and validation.
 

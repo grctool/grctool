@@ -17,7 +17,7 @@ backfill: true
 
 | Field | Value |
 |-------|-------|
-| Status | Implemented (backfilled; gaps recorded below) |
+| Status | Implemented (backfilled) |
 | Priority | P0 |
 | Implementation | `cmd/index.go`, `cmd/provider.go`, `cmd/sync_status.go`, `cmd/validate_data.go`, `internal/providers/registry.go`, `internal/services/validation/`, `internal/storage/` |
 
@@ -32,13 +32,12 @@ The commands honor the separation of concerns fixed in FEAT-004's contract
 decision CD-4: index listing and sync state read the local master index through
 `StorageService`, provider status reads the `ProviderRegistry`, and neither
 borrows the other's data source. `validate-data` is provider-neutral: it
-validates the master index and attributes findings to providers via external IDs
-rather than validating one provider's inbound feed.
+validates the records in the local data folder, also those no provider knows,
+and names the provider of each finding by the external IDs stored with the
+record. No provider is called.
 
-Gaps between shipped behavior and the feature as specified are recorded as
-unchecked acceptance criteria and collected under *Known Gaps*. The remaining
-one: `SyncMetadata.ConflictState` is not per-provider, so a multi-provider
-conflict cannot name which provider it is against.
+The gaps found while writing this document are listed under *Known Gaps*. All
+are closed.
 
 ---
 
@@ -133,7 +132,8 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - FR-032: Control checks: description present, and linkage to at least one policy
 - FR-033: Evidence-task checks: description present, guidance present
 - FR-034: Attribute every finding to the providers the affected entity is linked to via its external IDs, so an issue can be traced to a source without treating any provider as the authority
-- FR-035: Report provider coverage — entity counts per provider, plus a count of entities linked to no provider (native to the master index)
+- FR-035: Report provider coverage: for each provider the number of policies, controls, evidence tasks, records in all, and issues; and the same for records linked to no provider. A record linked to two providers counts for both. An empty external ID is no link
+- FR-035a: JSON names these `providers` and `without_provider`. Each issue has `record`, its reference, and `providers`, the ID at each provider. The fields of earlier versions stay
 - FR-036: Overall completeness score and a status of `pass`, `warning`, or `fail`
 - FR-037: `--detailed` lists individual issues (display-capped, with an "and N more" line); `--json` emits the full report; `--output <path>` writes a text report to a file
 - FR-038: A failing validation exits non-zero so the command is usable as a CI gate
@@ -255,14 +255,14 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 **Acceptance Criteria:**
 
 - [x] `grctool validate-data` validates every policy, control, and evidence task in the index by the same rules, whichever provider it came from — or none
-- [x] The report header and command help describe the subject as the master index, with no provider privileged as the authority
+- [x] The help says that the command checks the records in the local data folder, whichever provider they came from or none, and the report privileges no provider (`TestValidateData_ReportsProviders`)
 - [x] Policies are checked for description presence and content volume
 - [x] Controls are checked for description presence and for linkage to at least one policy
 - [x] Evidence tasks are checked for description and guidance presence
-- [x] Findings carry the providers the affected entity is linked to, so an issue is traceable to a source
-- [x] The report includes provider coverage — entity totals per provider — and a count of entities linked to no provider
+- [x] Findings carry the providers the affected entity is linked to and its ID there, in `--detailed` and `--json` (`TestValidateData_ReportsProviders`)
+- [x] The report includes entity and issue totals per provider and for entities linked to no provider (`TestValidateData_ReportsProviders`)
 - [x] Overall completeness score and a `pass`/`warning`/`fail` status are reported, and the summary counts policies, controls, and evidence tasks
-- [x] Relationship and referential-integrity validation is performed — broken references are critical issues
+- [x] Relationship and referential-integrity validation is performed — broken references are critical issues. When no control is stored at all, the references to controls are one warning, because the controls were probably not synced
 - [x] Entities are checked for the ID and name the help promises. A missing ID is critical. A missing name is a warning
 - [x] The computed substantial (10+ description lines) and extensive (100+ description lines) content-volume counts are surfaced in the report output
 
@@ -294,7 +294,7 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 - [x] `provider status` reads only the `ProviderRegistry`; it makes no claim about local content
 - [x] `validate-data` reads only `StorageService`; provider attribution comes from stored external IDs, never from a live provider call
 - [x] Provider-level aggregate sync timestamps are absent from `ProviderInfo` (CD-1), so no surface can report a misleading single freshness number
-- [x] All four are read-only
+- [x] None of the four changes a record (`TestRecordCommands_ReadOnlyAndFiltered`). `sync status` may note the configured audit periods in `.state/`
 
 ---
 
@@ -306,7 +306,7 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 - **Registry initialized but empty**: distinct message ("No providers registered."), and `[]` under `--json`
 - **Provider connection test fails**: that provider is reported unhealthy; other providers are still tested and reported
 - **Entity with no sync metadata**: appears in `sync status` with an empty sync map and `sync=-`
-- **Entity with no external IDs**: appears in `index list` with `-`, and is counted in validation's "not linked to any provider" total
+- **Entity with no external IDs**: appears in `index list` with `-`, and is counted in validation's total of records without a provider
 - **Unknown `--type` or `--provider` on `index list` or `sync status`**: the command exits with an error that names the valid values
 - **Long entity names**: truncated with a `..` suffix in table output; full values are preserved under `--json`
 - **`--conflicts` with no conflicts**: explicit "No entities with conflicts found." message
@@ -341,14 +341,14 @@ grctool-70ae04e6). No FEAT-012 gap remains open from this list.
 | Metric | Target | Status |
 |--------|--------|--------|
 | Index visibility | 100% of stored entities listable with reference and external IDs | Met |
-| Provider transparency | Every configured provider appears with capabilities and a live health result | Met |
+| Provider transparency | Every registered provider appears with capabilities and a live health result. A provider that is switched off is not registered | Met |
 | Provider diagnosability | An unhealthy provider reports why | Met |
 | Sync freshness visibility | Per-entity, per-provider sync times and hashes reported | Met |
 | Staleness detection | Stale entities identifiable without manual timestamp comparison | Met (G3 satisfied) |
 | Conflict visibility | 100% of entities in a conflict state surfaced | Met (G7 satisfied) |
 | Provider-neutral validation | Validation rules identical for every entity regardless of source provider | Met |
-| Validation as a gate | Non-zero exit on an unusable index | **Not met** (G4) |
-| Referential integrity | Broken policy/control/evidence references detected | **Not met** (G5) |
+| Validation as a gate | Non-zero exit on an unusable index | Met (G4) |
+| Referential integrity | Broken policy/control/evidence references detected | Met (G5) |
 | Scriptability | Every surface offers `--json` | Met |
 | Offline operation | Index, sync-status, and validation succeed with every provider unreachable | Met |
 

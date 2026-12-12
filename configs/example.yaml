@@ -83,12 +83,11 @@ interpolation:
   enabled: true
 
   # Template variables for substitution
-  # Supports nested keys with dot notation: {{organization.name}} or {{Organization}}
+  # A name is the path of its key in lower case: {{organization.name}}.
+  # Names with capitals, such as {{Organization}}, are not filled in.
   variables:
     organization:
-      name: "Seventh Sense"
-    # Alternative format support (legacy)
-    Organization Name: "Seventh Sense"
+      name: "Example Inc."
 
   # Add custom variables as needed:
   # variables:

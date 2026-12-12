@@ -81,6 +81,8 @@ type BulkGenerationOptions struct {
 	Tools     []string `json:"tools"`
 	Format    string   `json:"format"`
 	OutputDir string   `json:"output_dir"`
+	// WithToolData runs the tools and saves their output beside the prompt.
+	WithToolData bool `json:"with_tool_data"`
 }
 
 // SubmissionOptions controls evidence submission behavior

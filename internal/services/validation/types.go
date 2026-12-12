@@ -42,6 +42,20 @@ type ValidationReport struct {
 	Evidence      EvidenceValidation     `json:"evidence"`
 	Relationships RelationshipValidation `json:"relationships"`
 	Issues        []ValidationIssue      `json:"issues"`
+	// Providers holds totals by the provider IDs stored with the records. A
+	// record linked to two providers is counted for both.
+	Providers map[string]ProviderTotals `json:"providers"`
+	// WithoutProvider counts the records linked to no provider.
+	WithoutProvider ProviderTotals `json:"without_provider"`
+}
+
+// ProviderTotals counts records, and the issues found in them.
+type ProviderTotals struct {
+	Policies      int `json:"policies"`
+	Controls      int `json:"controls"`
+	EvidenceTasks int `json:"evidence_tasks"`
+	Total         int `json:"total"`
+	Issues        int `json:"issues"`
 }
 
 // ValidationSummary provides high-level validation results
@@ -101,6 +115,13 @@ type ValidationIssue struct {
 	ID          string `json:"id"`
 	Description string `json:"description"`
 	Details     string `json:"details,omitempty"`
+	// Providers maps each provider the record is linked to, to its ID there.
+	// It is empty for a record without one, and for an issue with a file.
+	Providers map[string]string `json:"providers,omitempty"`
+	// Record is the local reference, such as CC6.1.
+	Record string `json:"record,omitempty"`
+
+	ofRecord bool // the issue is one of a stored record
 }
 
 // ValidationOptions controls validation behavior

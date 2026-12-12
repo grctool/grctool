@@ -116,7 +116,7 @@ while the first really is collecting a task, the second skips that task (status
 
 **Implementation status (2026-12-12):** event-driven schedules fire on change as
 well as on sync (criterion 3). `post_generate` follows a command that writes new
-evidence (`evidence generate`, `evidence update`, `evidence download`, `tool
+evidence (`evidence generate` without `--output-dir`, `evidence update`, `evidence download`, `tool
 evidence-writer`, and sync attachment downloads). `post_change` follows a
 command that changes a policy, control, evidence task, or auditor request; a
 sync that only refreshes its bookkeeping changes nothing. A command raises each
@@ -127,14 +127,12 @@ result of the command. An event name outside `post_sync`, `post_generate`, and
 `post_change` is a configuration error. `schedule run --dry-run` lists the tasks
 and tools it would run (US-007).
 
-Open design differences, none of which change a criterion (the code follows the
-tables in this document): the SD-003 control diagram has an
-`Implemented -> Implemented` `test_fail` self-loop where this document and the
-code have `Tested -> Implemented`; the "Key behaviors" bullet above says an
-untested control "transitions back to Implemented" while its table, and the
-code, go `Effective -> Tested`; the SD-003 audit period diagram has an
-`EvidenceCollection -> EvidenceCollection` `gap_identified` self-loop that this
-document's table and the code do not (the code rejects self-loops).
+Differences from SD-003, where the code follows the tables in this document: the
+SD-003 control diagram has an `Implemented -> Implemented` `test_fail` self-loop
+where this document and the code have `Tested -> Implemented`; the SD-003 audit
+period diagram has an `EvidenceCollection -> EvidenceCollection`
+`gap_identified` self-loop that this document's table and the code do not (the
+code rejects self-loops).
 
 ## Problem Statement
 
@@ -170,9 +168,9 @@ Policies are governance documents that define organizational commitments. They f
 | **Retired** | Policy is no longer in effect | -- (terminal) |
 
 Key behaviors:
-- Published policies have a `review_due_date` derived from their approval date plus the configured review interval (typically annual).
-- When `review_due_date` is approaching (configurable threshold, default 30 days), the scheduler emits a review reminder.
-- Version tracking: each transition to Approved increments the policy version. The approved version is stored as `approved_version` in the lifecycle state, beside the provider's own version text, which it does not change.
+- The review due date is worked out when it is shown: the latest approval date plus the review interval (12 months unless set). It is not a stored field.
+- `schedule status` lists a policy whose due date is near (30 days before, unless set). Nobody is notified, and the policy does not change state.
+- Each transition to Approved raises a counter, `approved_version`, in the lifecycle state. It counts approvals made with GRCTool and does not change the provider's own version text.
 
 ### Control Lifecycle
 
@@ -187,8 +185,8 @@ Controls are specific security requirements that implement policies. They are te
 | **Deprecated** | Control is no longer applicable | -- (terminal) |
 
 Key behaviors:
-- Effective controls have a `next_test_date` based on the testing cadence (quarterly, semi-annual, annual).
-- When a control has not been tested within its testing period, it transitions back to Implemented and is flagged as overdue.
+- The next test date is worked out when it is shown: the latest test date plus the testing cadence (quarterly, semi-annual, annual). It is not a stored field.
+- `schedule status` flags a control that was not tested within its cadence as overdue. It does not change the control's state. An operator records a new test with `lifecycle transition` (`Effective -> Tested`), and a failed one with `Tested -> Implemented`.
 - Control testing may be automated (via evidence collection tools) or manual.
 
 ### Evidence Task Lifecycle
@@ -207,8 +205,8 @@ Evidence tasks are the atomic units of evidence collection. This extends the exi
 
 Key behaviors:
 - The Scheduled and Collecting phases are new; the existing states (`no_evidence`, `generated`, `validated`, `submitted`, `accepted`, `rejected`) map to Collected through Rejected.
-- Scheduled tasks carry a `next_collection_date` computed from their cron expression and audit window.
-- The transition from Scheduled to Collecting is triggered by the scheduler; all other transitions are triggered by explicit commands.
+- The next collection date is worked out from the schedule when it is shown. It is not a stored field.
+- `schedule run` moves a scheduled task to Collecting when it starts, to Collected on success and back to Scheduled on failure. A task left in Collecting by a killed run is settled by the next one. All other transitions are explicit commands.
 
 ### Audit Lifecycle
 

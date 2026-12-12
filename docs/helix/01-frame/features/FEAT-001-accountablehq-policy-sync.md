@@ -54,7 +54,7 @@ tested against fake servers.
 - Each imported policy is assigned a GRCTool canonical ID (POL-NNNN) and mapped to its AccountableHQ external ID in the master index
 - Import is idempotent: re-running import updates existing entries rather than creating duplicates
 - [x] Policy metadata (title, version, owner, approval status, last modified) is preserved during import
-- Import produces a summary report: new policies added, existing policies updated, policies unchanged
+- A sync prints how many records it pulled, pushed, skipped and left unchanged, and how many are in conflict. New and updated records are not counted apart; the audit trail has the action for each one
 - Imported policies are stored in the local filesystem in human-readable format (JSON/Markdown) consistent with existing policy storage conventions
 
 ### US-002: Sync Changes Back to AccountableHQ
@@ -66,7 +66,7 @@ tested against fake servers.
 **Acceptance Criteria**:
 
 - Policies edited locally in GRCTool are pushed to AccountableHQ via the export adapter
-- [x] Export updates only the fields that changed, not the entire policy document
+- [x] Export sends only the values that changed. Where the server takes no partial update, the other values are sent back as the server last gave them
 - [x] Export respects AccountableHQ's API rate limits and handles throttling gracefully
 - [x] Export records the resulting AccountableHQ version/timestamp in the master index sync state
 - [x] A dry-run mode shows what would be pushed without making changes
@@ -80,12 +80,12 @@ tested against fake servers.
 
 **Acceptance Criteria**:
 
-- Sync compares content hashes and timestamps between GRCTool and AccountableHQ for each policy
+- Sync compares the content of each policy with the last copy both sides had in common (see R1 to R7). Times do not decide whether something changed; `newest_wins` uses them to settle a conflict. `--since` does not narrow the comparison
 - When both sides have changed since the last sync, the policy is flagged as a conflict
 - [x] Conflict resolution policy is configurable per-policy or globally: `local_wins`, `remote_wins`, `manual`, `newest_wins` (consistent with ADR-010 conflict policies). Without a last common copy, R3 applies
 - [x] `manual` conflicts are surfaced in CLI output with a diff showing both versions
 - Conflict resolution decisions are recorded in the audit trail
-- No data is overwritten without explicit policy configuration or user confirmation
+- A change made on both sides is not overwritten without a configured conflict policy or an explicit choice. Fields that only AccountableHQ holds are refreshed, and an edit made there in the moment between read and write can be lost (see *The gap that stays open*)
 
 ### US-004: Audit Trail for Sync Operations
 
@@ -98,9 +98,9 @@ tested against fake servers.
 - Every sync operation (import, export, bidirectional) produces a structured log entry
 - [x] Log entries include: timestamp, direction (inbound/outbound/bidirectional), policies affected, fields changed, conflict resolution decisions, operator identity
 - Audit trail is stored locally in a git-friendly format (YAML or JSON) under the data directory
-- Audit trail entries are append-only; previous entries are never modified
+- Each run writes its own file in the audit trail; files of earlier runs are not rewritten (no test compares them byte for byte)
 - `grctool sync audit-log` (or equivalent) can query and display sync history with filtering by date range, direction, and policy ID
-- [x] Audit trail is sufficient for SOC2 evidence of change management controls
+- [ ] Audit trail is sufficient for SOC2 evidence of change management controls (an auditor has to judge this; none has)
 
 ### US-005: Scheduled Automatic Sync
 

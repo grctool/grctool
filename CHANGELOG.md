@@ -19,6 +19,19 @@ if you have a workspace from v0.0.5.
 - Building from source needs Go 1.26 or newer.
 - `TUGBOAT_BASE_URL`, `TUGBOAT_ORG_ID` and `LOG_LEVEL` now override the
   configuration file. They were ignored before. Unset any you did not mean.
+- Without configured variables, `{{organization.name}}` and `[Organization Name]`
+  stay in the text. Earlier versions put a fixed company name there. Set
+  `interpolation.variables.organization.name` to fill in yours.
+- `interpolation.enabled: false` now leaves names such as
+  `{{organization.name}}` unfilled in every command. It was ignored before,
+  except by Google Drive sync. Without the setting they are filled in, as before.
+- `evidence generate` does what its flags say, also with `--all`: `--output-dir`
+  writes there and not in the data folder, `--format` decides what the prompt
+  asks for, `--with-tool-data` runs the tools, and
+  `evidence.generation.max_tool_calls` limits them. They were ignored in part
+  before. Without `--format` or a configured format the prompt now asks for CSV,
+  as the help always said. An unknown tool, another format, or a task together
+  with `--all` is refused. `--all` exits non-zero when a task failed.
 - The `schedules` and `lifecycle.audit_periods` settings are checked every time
   the configuration loads. A bad entry now stops any command.
 - `config show` prints only settings that are known to be harmless, such as
@@ -65,6 +78,9 @@ if you have a workspace from v0.0.5.
 
 **Submitting and packaging**
 
+- Uploading to Tugboat Logic is a preview, tested only against fake servers. It
+  needs `tugboat.base_url`, `org_id`, `username`, `password`, a collector URL
+  for the task, and `TUGBOAT_API_KEY` in the environment.
 - A collector that answers with a redirect is refused, and the upload counts as
   unknown: it may have arrived.
 - `evidence submit` skips files the collector already accepted. `--force` retries
@@ -304,12 +320,21 @@ if you have a workspace from v0.0.5.
   records takes seconds, not up to a minute. A full Tugboat `sync` of 1,000 tasks
   spends about ten seconds on local files, not minutes. It still asks Tugboat
   about each task, at most `tugboat.rate_limit` requests a second (10 unless set).
+- `request coverage` tells requests that are only mapped from those with
+  evidence: `covered`, `partly covered` with the tasks without evidence, and
+  `mapped, no evidence`. `--window` looks at another window. JSON keeps its
+  fields; `Covered` still lists every mapped request and adds `Status` and
+  `Tasks`.
+- `validate-data` counts records and issues for each provider and the records
+  without one, and names the provider and its ID for each issue. JSON keeps its
+  fields.
 - Lifecycle state is stored in `.state/lifecycle_state.yaml` in the data
   directory. An accepted evidence task can be scheduled again.
 
 ### Fixed
 
 - A sync no longer erases lifecycle state.
+- `evidence generate` says when it replaced an earlier context.
 - A Tugboat `sync` and an AccountableHQ pull change only what the answer
   carries. They no longer empty links, tags, assignees, framework, content and
   other fields of your records.

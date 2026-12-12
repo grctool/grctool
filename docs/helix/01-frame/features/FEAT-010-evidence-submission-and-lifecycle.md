@@ -17,7 +17,7 @@ backfill: true
 
 | Field | Value |
 |-------|-------|
-| Status | Implemented |
+| Status | Implemented. Upload is a **preview**: it has only been tested against fake servers, never against the real Tugboat Logic |
 | Priority | P0 |
 | Implementation | `internal/services/submission/`, `internal/services/validation/`, `internal/storage/submission_storage.go`, `internal/tugboat/evidence_submission.go`, `cmd/evidence.go`, `cmd/evidence_setup.go` |
 
@@ -25,13 +25,25 @@ backfill: true
 
 ## Overview
 
-GRCTool provides a complete evidence lifecycle — from generation through evaluation, review, and submission to Tugboat Logic via the Custom Evidence Integration API. Each stage adds quality gates: automated validation scores evidence completeness and quality, human review provides audit-ready assessment, and pre-submission checks ensure evidence meets platform requirements. Collector URLs are configured per evidence task, and submission history is tracked for audit trail purposes.
+GRCTool scores evidence, shows it for review, and uploads it to Tugboat Logic via the Custom Evidence Integration API (preview, tested only against fake servers). The steps are separate commands. None waits for another: evidence can be submitted without a score or an approval, and approval is work people do outside the program. Pre-submission checks stop files the collector would not take. Submission history is kept per window.
+
+An upload needs all of these:
+
+| Setting | What it is |
+|---------|------------|
+| `tugboat.base_url` | address of Tugboat Logic |
+| `tugboat.org_id` | the organization's ID |
+| `tugboat.username`, `tugboat.password` | HTTP Basic credentials of the custom integration; the password may be a `${NAME}` placeholder |
+| `tugboat.collector_urls` | one collector URL per task, saved by `evidence setup` |
+| `TUGBOAT_API_KEY` | the integration's API key, from the environment only |
+
+A browser sign-in (FEAT-006) does not replace them. `evidence submit --help` lists them, and leaving one out sends nothing (`TestEvidenceSubmit_HelpNamesEverySettingAnUploadNeeds`).
 
 `grctool evidence evaluate` remains the scorer. The batch pass that finds tasks with no evidence in the current window, captures it, and then calls this scorer is `grctool evidence update` (FEAT-013). That pass does not submit.
 
 ## Problem Statement
 
-Generated evidence is only valuable if it can be validated, reviewed, and submitted to the compliance platform. Without structured lifecycle management, compliance teams generate evidence but then manually upload it to Tugboat Logic, losing traceability between the generated artifact and the submitted version. Quality varies because there's no automated quality scoring or validation before submission. The lifecycle must enforce a quality-gated pipeline: generate → evaluate → review → submit, with clear status at each stage and a complete audit trail.
+Generated evidence is only valuable if it can be validated, reviewed, and submitted to the compliance platform. Without structured lifecycle management, compliance teams generate evidence but then manually upload it to Tugboat Logic, losing traceability between the generated artifact and the submitted version. Quality varies without scoring or checks before submission. The steps are: write → evaluate → review → submit, with clear status at each stage and a record of every submission. The order is advice; `evidence submit` does not ask for a score or an approval.
 
 ---
 
@@ -47,14 +59,14 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - FR-006: Support Tugboat task ID or GRCTool reference ID (`ET-NNNN` or numeric ID) for setup
 - FR-007: Dry-run mode for setup (`--dry-run`) previewing changes without modifying config
 - FR-008: Pre-submission validation checking evidence completeness and format
-- FR-009: Submission via Custom Evidence Integration API with HTTP Basic Auth
+- FR-009: Submission via Custom Evidence Integration API with HTTP Basic Auth and an `X-API-KEY` header
 - FR-010: Submission history tracking (timestamp, status, response) per task per window
-- FR-011: Evidence quality scoring with completeness, quality, and source richness dimensions
+- FR-011: Evidence scoring: completeness 30%, requirements match 30%, quality 20%, control alignment 20%
 
 ### Non-Functional Requirements
 
-- **Performance**: Evaluation and review complete within 30 seconds; submission within 10 seconds
-- **Security**: Custom Integration API credentials (username/password) stored securely in config; submission over HTTPS only
+- **Performance**: Evaluation and review complete within 30 seconds; submission within 10 seconds (targets, not measured)
+- **Security**: The username and password are in the configuration file, which is readable by its owner only; the API key is never read from a file. `evidence setup` accepts only HTTPS collector URLs of Tugboat Logic. A URL written into the configuration by hand may be HTTP, as the tests use for a local server
 - **Reliability**: Submission failures produce clear error messages with retry guidance; failed submissions do not mark evidence as submitted
 - **Auditability**: Complete submission history with timestamps, statuses, and response data preserved per window in `.submission/history.yaml`
 
@@ -71,10 +83,10 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 **Acceptance Criteria:**
 
 - [x] `grctool evidence evaluate ET-0001 --window 2026-Q4` scores evidence on multiple dimensions
-- [x] Scoring dimensions include: completeness (requirements coverage), quality (reasoning, sources, specificity), readiness (submission-ready)
+- [x] Scoring dimensions are completeness (30%), requirements match (30%), quality (20%) and control alignment (20%)
 - [x] Scores are numeric with clear pass/fail thresholds
-- [x] Specific recommendations for improvement when scores are below threshold
-- [x] Evaluation does not modify the evidence — read-only assessment
+- [x] Specific recommendations for improvement when scores are below threshold (`TestEvaluate_LowScoreSaysWhatToImprove`)
+- [x] Evaluation does not modify the evidence files. It stores its result beside them
 
 ### US-102: Review Evidence [FEAT-010]
 
@@ -86,7 +98,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 - [x] `grctool evidence review ET-0001` displays evidence with review context
 - [x] Review shows: evidence content, quality scores, related controls addressed, sources cited
-- [x] Assessment includes specific strengths and weaknesses
+- [x] Assessment shows the score of each dimension, the issues found and the reasons it is not ready (`TestEvaluate_LowScoreSaysWhatToImprove`)
 - [x] Only a stored evaluation makes evidence ready. Without one the review says `NOT EVALUATED` and gives the command (`TestReviewB18_UnevaluatedEvidenceIsNotReady`)
 - [ ] Output format is human-readable markdown suitable for sharing with auditors (the review is a plain text report, not Markdown)
 
@@ -99,8 +111,8 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 **Acceptance Criteria:**
 
 - [x] `grctool evidence setup ET-0001 --collector-url "https://..."` configures the URL
-- [x] Supports both GRCTool reference IDs (ET-0001) and Tugboat numeric IDs (327992)
-- [x] `--dry-run` previews changes without modifying configuration
+- [x] Supports both GRCTool reference IDs (ET-0001) and, for a synced task, Tugboat numeric IDs (327992) (`TestEvidenceSetup_NumericTaskDryRun`)
+- [x] `--dry-run` previews changes without modifying configuration (same test)
 - [x] Interactive mode prompts for URL when `--collector-url` is omitted (`TestEvidenceSetup_InteractiveURLAndOverwriteConfirmation`)
 - [x] Collector URL is persisted in `.grctool.yaml` under `tugboat.collector_urls`
 - [x] Validation checks URL format before saving
@@ -108,18 +120,20 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 ### US-104: Submit Evidence to Tugboat [FEAT-010]
 
 **As a** compliance manager,
-**I want to** submit approved evidence to Tugboat Logic via the API
+**I want to** submit evidence to Tugboat Logic via the API
 **so that** evidence appears in Tugboat for auditor review without manual upload.
+
+Preview: every criterion here was tested only against fake servers.
 
 **Acceptance Criteria:**
 
 - [x] `grctool evidence submit ET-0001 --window 2026-Q4` submits evidence to the configured collector URL
 - [x] Pre-submission validation checks evidence exists and collector URL is configured
-- [x] Submission uses Custom Evidence Integration API with HTTP Basic Auth
+- [x] Submission uses Custom Evidence Integration API with HTTP Basic Auth and the API key header
 - [x] Success/failure status is clearly reported
 - [x] Each file carries the date it was collected. A past window without a recorded date in it needs `--collected-date`, checked against the window; today's date is never sent for it (`TestReviewB3_UploadCarriesADateInItsWindow`)
 - [x] The same bytes sent again carry the date they were sent with before. `--collected-date` overrides it, and the output names both dates when they differ (`TestRecheckM5_SameBytesKeepTheirDate`)
-- [x] A recorded date counts only for the bytes it was recorded for, when the record has a checksum. `evidence-writer` and `evidence update` record one for every file they write (`TestRecheckM6_*`)
+- [x] A recorded date counts only for the bytes it was recorded for, when the record has a checksum. `evidence-writer` and `evidence update` record one for every file they write (`TestRecheckM6_*`, `TestEvidenceUpdate_RecordsEveryToolFile`)
 - [x] `--dry-run` shows the files, dates and refusals of the run with the same flags, and changes no evidence or submission record (`TestRecheckS1_PreviewIsTheRun`)
 - [x] A file is accepted only on a clear success: see *What a Collector's Answer Means* (`TestReviewB4_*`, `TestRecheckM1_AnswersAreReadByOneTable`)
 - [x] A changed collector address is reported, and nothing is sent to it without `--force`. Only a digest of the address is recorded (`TestReviewB17_ChangedCollectorNeedsForce`, `TestRecheckM3_LatestOutcomeHereCounts`, `TestRecheckM4_EveryPathAndQueryIsItsOwnAddress`)
@@ -136,7 +150,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 - [x] Each submission attempt is recorded with timestamp, status, and response. An accepted file keeps the collector's message, status and ID, with credentials removed (`TestReviewB16_CollectorAnswerIsRecorded`)
 - [x] History is stored per task and window in `.submission/history.yaml`
-- [x] History is append-only — previous entries are never modified
+- [x] A later attempt leaves the entries of earlier ones as they were (`TestEvidenceSubmit_SkipValidationAndHistory`)
 - [x] History includes both successful and failed submission attempts
 
 ### US-106: Validate Evidence Before Submission [FEAT-010]
@@ -148,17 +162,17 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 **Acceptance Criteria:**
 
 - [x] Pre-submission validation runs automatically before `evidence submit`
-- [x] Checks: evidence file exists, format is valid, collector URL is configured, authentication is valid
+- [x] Checks: evidence file exists, type and size are allowed, collector URL, username, password and API key are set. Whether Tugboat accepts the credentials shows only when the first file is sent
 - [x] `evidence submit` reports Markdown narrative warnings for placeholders, empty evidence fields, and missing sources. Warnings allow upload by default (`TestEvidenceSubmit_PrintsNarrativeWarningsWithoutBlocking`).
 - [x] Validation failures block submission with specific error messages
-- [x] `--skip-validation` flag available for override when needed
+- [x] `--skip-validation` sends without these checks; type, size and settings are still checked (`TestEvidenceSubmit_SkipValidationAndHistory`)
 
 ---
 
 ## Edge Cases and Error Handling
 
 - Collector URL not configured for task: Submit fails with clear message directing to `evidence setup`
-- Tugboat API returns authentication error: Fail with message to check `tugboat.username` and `tugboat.password` in config
+- Tugboat API returns authentication error: The file is recorded as failed with the server's answer (HTTP 4xx). Check `tugboat.username`, `tugboat.password` and `TUGBOAT_API_KEY`
 - Evidence file missing or empty: Validation catches before submission attempt
 - Network error, timeout or HTTP 5xx after the file was sent: recorded as unknown, because it may have arrived. Not sent again without `--force`. HTTP 4xx is recorded as failed, unless its body says yes; retryable
 - A window folder whose records (collection plan, generation metadata, submission, history) name another task or window: not scored, reviewed, packaged or submitted. The message names the record and how to settle it. v0.0.5 folders without such records are used (`TestReviewB1_*`, `TestReviewB2_*`)
@@ -183,7 +197,7 @@ Every answer to an upload is read by this table, in `internal/tugboat/collector_
 - **Yes**: `success` is true; `status`, a one-word message, or an answer of one word is `accepted`, `success`, `succeeded`, `successful`, `ok`, `created`, `received`, `submitted`, `complete` or `completed`.
 - **No**: `success` is false; the same places hold `failed`, `failure`, `error`, `errors`, `rejected`, `invalid`, `denied`, `refused` or `unsuccessful`; a text starts with `error:` or `failure:`; or `error` or `errors` holds something. An error field is judged by its type and length: null, false, zero, a blank text and an empty list or object hold nothing.
 - **Unclear**: any other `success` or `status`, or a one-word message such as `pending`. Also a message with a word such as `not`, `failed` or `pending`, and text that starts like JSON or a web page but is not a JSON object or text value.
-- Field names are read without regard to letter case, and a repeated field counts each time. A no, or a word such as `pending`, `queued`, `processing` or `unknown`, also within a status such as `validation_failed`, in an inner object or list keeps a success from being clear. A yes there is not a success. `detail` is read like `message`.
+- Field names are read without regard to letter case, and a repeated field counts each time. A no, or a word such as `pending`, `queued`, `processing` or `unknown`, in an inner object or list keeps a success from being clear. So does any `status` there that is neither a yes nor `open`, `active` or `enabled`, such as `validationFailed`. A yes there is not a success. `detail` is read like `message`.
 
 A connection that breaks after the file was sent is unknown too.
 
@@ -217,18 +231,17 @@ The type and size of every file are checked before the first one is sent.
 
 | Metric | Target | Status |
 |--------|--------|--------|
-| Submission success rate | >95% when evidence passes validation | Met |
-| Validation accuracy | Zero false positives blocking valid evidence | Met |
-| Quality scoring precision | Evaluation scores correlate with auditor acceptance | Met |
-| Submission audit trail | 100% of submissions tracked in history | Met |
-| Setup friction | < 2 minutes per task to configure collector URL | Met |
+| Submission audit trail | Every attempt is recorded in history | Met against fake servers |
+
+Nothing is known yet about how often the real Tugboat Logic accepts an upload, or
+how scores relate to what auditors accept. Neither has been measured.
 
 ---
 
 ## Dependencies
 
 - **FEAT-005**: Configuration (collector URLs, API credentials)
-- **FEAT-006**: Authentication (Tugboat API access for submission)
+- **FEAT-006**: Not used for submission, which has its own credentials
 - **FEAT-007**: Synced data (evidence task metadata for validation)
 - **FEAT-009**: Generated evidence (content to submit)
 - **Tugboat Logic Custom Evidence Integration API**: REST endpoint for evidence submission
@@ -252,7 +265,7 @@ The type and size of every file are checked before the first one is sent.
 - **Implementation**: `internal/services/submission/`, `internal/services/validation/`, `internal/storage/submission_storage.go`, `internal/tugboat/evidence_submission.go`, `cmd/evidence.go`, `cmd/evidence_setup.go`
 
 ### Feature Dependencies
-- **Depends On**: FEAT-005 (config), FEAT-006 (auth), FEAT-007 (synced data), FEAT-009 (generated evidence)
+- **Depends On**: FEAT-005 (config), FEAT-007 (synced data), FEAT-009 (generated evidence)
 - **Depended By**: None currently (terminal in the pipeline)
 
 ---

@@ -179,3 +179,12 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 	}
 	return filepath.Join(evidenceRoot, taskRef, window), nil
 }
+
+// PlainWindowDir is the place of a task window below a folder that is not the
+// evidence folder: <root>/<ref>/<window>. Nothing below root is read.
+func PlainWindowDir(root, taskRef, window string) (string, error) {
+	if err := checkComponents(taskRef, window); err != nil {
+		return "", err
+	}
+	return filepath.Join(root, taskRef, window), nil
+}

@@ -281,38 +281,6 @@ func TestConfig_hasCircularReference(t *testing.T) {
 	}
 }
 
-func TestConfig_Validate_InterpolationDefaults(t *testing.T) {
-	config := &Config{
-		Tugboat: TugboatConfig{
-			BaseURL: "https://test.com",
-			OrgID:   "123",
-		},
-		Interpolation: InterpolationConfig{
-			Enabled: true,
-			// Variables is nil, should get defaults
-		},
-	}
-
-	err := config.Validate()
-	if err != nil {
-		t.Fatalf("Expected no error, got: %v", err)
-	}
-
-	// Check that defaults were set
-	flatVars := config.Interpolation.GetFlatVariables()
-	if len(flatVars) == 0 {
-		t.Error("Expected default variables to be set")
-	}
-
-	if flatVars["organization.name"] == "" {
-		t.Error("Expected default organization.name to be set")
-	}
-
-	if flatVars["Organization Name"] == "" {
-		t.Error("Expected default 'Organization Name' to be set")
-	}
-}
-
 func TestConfig_Validate_InterpolationWithExistingVariables(t *testing.T) {
 	config := &Config{
 		Tugboat: TugboatConfig{

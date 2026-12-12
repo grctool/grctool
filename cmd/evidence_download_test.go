@@ -142,11 +142,13 @@ func TestDownloadAttachmentsWithSubmitter_URLSkipsOnlyMatchingVerifiedArtifact(t
 	require.NoError(t, os.Remove(filepath.Join(dataDir, metadata.RetrievedArtifacts[1].RelativePath)))
 	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, "", false, "quiet")
 	assert.Equal(t, 3, provider.calls, "missing local URL file must be fetched again")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, "", true, "quiet")
+	assert.Equal(t, 4, provider.calls, "--force fetches again")
 	provider.err = errors.New("temporary fetch error")
 	failed := interfaces.Attachment{ID: "url-failed", Type: "url", URL: "https://example.invalid/temporary", CollectedDate: "2025-01-02"}
 	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, "", false, "quiet")
 	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, "", false, "quiet")
-	assert.Equal(t, 5, provider.calls, "failed URL must be retried; a reference file is not a successful retrieval record")
+	assert.Equal(t, 6, provider.calls, "failed URL must be retried; a reference file is not a successful retrieval record")
 	taskDir := task.ReferenceID
 	refPath := filepath.Join(dataDir, "evidence", taskDir, "2025-Q1", "archive", "url_reference_url-failed.txt")
 	refContents, err := os.ReadFile(refPath)

@@ -103,7 +103,7 @@ func TestFEAT013_TaskAddTakesLedgerReference(t *testing.T) {
 	assert.Contains(t, out, `"task_ref": "ET-0048"`)
 
 	coverage := mustRun(t, dir, "request", "coverage", "--period", "2026-Q4")
-	assert.Regexp(t, `covered\s+AR-0001\s+\[ET-0048\]`, coverage)
+	assert.Regexp(t, `mapped, no evidence\s+AR-0001\s+\[ET-0048\]`, coverage)
 	ledger, err := os.ReadFile(filepath.Join(dir, "data", "docs", "evidence_task_registry.csv"))
 	require.NoError(t, err)
 	assert.Contains(t, string(ledger), "ET-0048")

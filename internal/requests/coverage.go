@@ -5,6 +5,7 @@ package requests
 
 import (
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -15,40 +16,111 @@ type Task struct {
 	Interval  string
 }
 
-// Covered is a request that has at least one mapped task.
+// CoverageStatus says how much of a mapped request has evidence.
+type CoverageStatus string
+
+const (
+	StatusCovered    CoverageStatus = "covered"             // every task has evidence
+	StatusPartly     CoverageStatus = "partly covered"      // some tasks have
+	StatusNoEvidence CoverageStatus = "mapped, no evidence" // no task has
+)
+
+// TaskCoverage is one mapped task and whether its window has evidence.
+type TaskCoverage struct {
+	TaskRef     string
+	Window      string
+	HasEvidence bool
+	Reason      string `json:",omitempty"` // why not
+}
+
+// Covered is a request that has at least one mapped task. Status says whether
+// those tasks have evidence.
 type Covered struct {
 	Request  Request
 	TaskRefs []string
+	Status   CoverageStatus
+	Tasks    []TaskCoverage
 }
 
-// Coverage is the gap report for one audit period.
+// Coverage is the gap report for one audit period. Covered lists every mapped
+// request, also those whose evidence is missing.
 type Coverage struct {
 	Uncovered []Request
 	Covered   []Covered
 	Unused    []Task
 }
 
-// Cover reports which requests in the period are mapped, which are not, and
-// which tasks support no request in that period.
-func Cover(period string, catalog Catalog, tasks []Task) Coverage {
+// CoverageInput is what a coverage report is made from.
+type CoverageInput struct {
+	DataDir string
+	Period  string
+	Window  string // for every task, instead of each task's current window
+	Now     time.Time
+	Catalog Catalog
+	Tasks   []Task
+}
+
+// Cover reports which requests in the period have a task, which of those tasks
+// have evidence in their window, and which tasks support no request in that
+// period. It writes nothing.
+func Cover(in CoverageInput) Coverage {
 	var cov Coverage
-	used := map[string]bool{}
-	for _, req := range catalog.InPeriod(period) {
+	used := map[string]TaskCoverage{}
+	for _, req := range in.Catalog.InPeriod(in.Period) {
 		if len(req.TaskRefs) == 0 {
 			cov.Uncovered = append(cov.Uncovered, req)
 			continue
 		}
-		cov.Covered = append(cov.Covered, Covered{Request: req, TaskRefs: append([]string(nil), req.TaskRefs...)})
+		item := Covered{Request: req, TaskRefs: append([]string(nil), req.TaskRefs...), Status: StatusPartly}
+		with := 0
 		for _, ref := range req.TaskRefs {
-			used[ref] = true
+			task, known := used[ref]
+			if !known {
+				task = taskCoverage(in, ref)
+				used[ref] = task
+			}
+			if task.HasEvidence {
+				with++
+			}
+			item.Tasks = append(item.Tasks, task)
 		}
+		switch with {
+		case 0:
+			item.Status = StatusNoEvidence
+		case len(item.Tasks):
+			item.Status = StatusCovered
+		}
+		cov.Covered = append(cov.Covered, item)
 	}
-	for _, task := range tasks {
-		if !used[task.Reference] {
+	for _, task := range in.Tasks {
+		if _, known := used[task.Reference]; !known {
 			cov.Unused = append(cov.Unused, task)
 		}
 	}
 	return cov
+}
+
+// taskCoverage looks at the window evidence package would pack. What counts as
+// evidence is what evidence update takes for it.
+func taskCoverage(in CoverageInput, ref string) TaskCoverage {
+	out := TaskCoverage{TaskRef: ref}
+	var err error
+	if out.Window, err = windowForRef(PackageInput{Window: in.Window, Now: in.Now, Tasks: in.Tasks}, ref); err != nil {
+		out.Reason = err.Error()
+		return out
+	}
+	state, err := CheckWindow(in.DataDir, ref, out.Window, Collection{})
+	switch {
+	case err != nil:
+		out.Reason = err.Error()
+	case state.Unreadable != nil:
+		out.Reason = state.Unreadable.Error()
+	case !state.HasEvidence:
+		out.Reason = "no evidence in " + out.Window
+	default:
+		out.HasEvidence = true
+	}
+	return out
 }
 
 // Suggestion is a title-similarity candidate. It is not a mapping.

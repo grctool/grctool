@@ -57,9 +57,12 @@ var (
 	// What a status, or an answer or message of one word, can say.
 	collectorYes     = []string{"accepted", "success", "succeeded", "successful", "ok", "created", "received", "submitted", "complete", "completed"}
 	collectorNo      = []string{"failed", "failure", "error", "errors", "rejected", "invalid", "denied", "refused", "unsuccessful"}
-	collectorWaiting = []string{"pending", "queued", "processing", "waiting", "awaiting", "unknown"}
+	collectorWaiting = []string{"pending", "queued", "processing", "waiting", "awaiting", "progress", "unknown"}
+	// What else the status of an inner object can be without casting doubt on
+	// a success: that of a task or collector that takes files.
+	collectorNeutral = []string{"open", "active", "enabled"}
 	// Words in a sentence that keep a success from being clear.
-	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable"}, collectorNo, collectorWaiting)
+	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially"}, collectorNo, collectorWaiting)
 )
 
 // collectorAnswer is what an answer says. A field can be there more than once.
@@ -188,13 +191,11 @@ func (a *collectorAnswer) readFields(fields []jsonField, top bool) {
 			a.readInner(field.value)
 		}
 		if !top {
-			// A status of something else in the answer need not be one we know,
-			// but a no or a wait there keeps a success from being clear, also
-			// as one word of it: validation_failed, pending_review.
-			if field.name == "status" {
-				said.sentence(text)
-			}
-			said = collectorAnswer{no: said.no, doubts: said.doubts}
+			// What an inner object says is not the answer, but it can keep a
+			// success from being clear. So does a status we do not know, such
+			// as validationFailed: it may be about the file.
+			neutral := slices.Contains(collectorNeutral, strings.ToLower(strings.TrimSpace(text)))
+			said = collectorAnswer{no: said.no, doubts: said.doubts || field.name == "status" && said.unclear && !neutral}
 		}
 		a.yes, a.no, a.unclear = a.yes || said.yes, a.no || said.no, a.unclear || said.unclear
 		a.doubts = a.doubts || said.doubts

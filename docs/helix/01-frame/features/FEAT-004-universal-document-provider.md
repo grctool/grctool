@@ -60,13 +60,13 @@ Three committed features depend on this framework:
 
 ### In Scope
 
-1. **Unified entity ID model** -- Standardize all domain entity IDs to a single type (string), resolving the `Policy.ID: string` vs `Control.ID: int` / `EvidenceTask.ID: int` inconsistency. Existing numeric IDs become external identifiers.
+1. **Unified entity ID model** -- All domain entity IDs are strings. Numeric IDs in files of earlier versions become quoted strings (`grctool migrate`). The migration does not create external IDs.
 2. **ExternalIDs and SyncMetadata on domain entities** -- Add `ExternalIDs map[string]string` (keyed by provider name) and `SyncMetadata` struct (last sync time, content hash, sync state, conflict state) to `Policy`, `Control`, and `EvidenceTask`.
 3. **DataProvider interface** -- Universal read contract for compliance data sources: `ListPolicies`, `GetPolicy`, `ListControls`, `GetControl`, `ListEvidenceTasks`, `GetEvidenceTask`, with provider identity and capability reporting.
 4. **SyncProvider interface** -- Extends `DataProvider` with `PushPolicy`, `PushControl`, `PushEvidenceTask`, `DeletePolicy`, `DeleteControl`, `DeleteEvidenceTask`, plus `DetectChanges` for bidirectional reconciliation.
 5. **Provider registry** -- Manages registration, lookup, and lifecycle of multiple `DataProvider`/`SyncProvider` instances. Routes sync operations to the correct provider by name. Reports provider health and capabilities.
 6. **Master index** -- Canonical local registry using existing reference ID conventions: `POL-NNNN` for policies, framework codes for controls (e.g., `CC-06.1`, `AC-01`), `ET-NNNN` for evidence tasks. Maps reference IDs to external IDs across all registered providers. Supports lookup in both directions. (Per SD-004/ADR-011, implemented as the existing `StorageService` enriched with `ExternalIDs` and `SyncMetadata` fields.)
-7. **Refactored Tugboat adapter** -- Rewrite the existing `TugboatToDomain` adapter and `SyncService` to implement `DataProvider` (read-only, matching Tugboat's current capabilities), proving the interface design works against a real integration.
+7. **Tugboat as a provider** -- `TugboatDataProvider` implements `DataProvider` (read-only, matching what Tugboat offers) around the existing client and the `TugboatToDomain` adapter.
 
 ### Out of Scope
 
@@ -90,10 +90,10 @@ Three committed features depend on this framework:
 **Acceptance Criteria**:
 
 - All domain entities (`Policy`, `Control`, `EvidenceTask`) use `string` as the type for their primary `ID` field
-- Existing Tugboat numeric IDs are preserved as external identifiers, not lost during migration
+- Existing Tugboat numeric IDs are kept as the local string ID during migration. A record gets its external ID for Tugboat at the next sync; until then its number identifies it (FEAT-007 FR-014)
 - All `StorageService` methods accept and return the unified ID type without requiring callers to convert between `int` and `string`
-- A migration path is documented for existing serialized data (JSON files on disk) that contain numeric IDs
-- The `Relationship` struct in `common.go` (which already uses `string` for `SourceID`/`TargetID`) continues to work without changes
+- A migration path exists for JSON files on disk that contain numeric IDs: `grctool migrate` quotes them. It can be run again without harm
+- The `Relationship` struct in `common.go` keeps `string` for `SourceID`/`TargetID`
 - Unit tests verify round-trip serialization of entities with the new ID type
 
 **Dependencies**: ADR-006 (hexagonal architecture boundary between domain and adapters)
@@ -163,7 +163,7 @@ Three committed features depend on this framework:
 - The index supports bidirectional lookup: native ID to external IDs, and external ID (by provider) to native ID
 - The index is append-only for ID assignment: once a native ID is assigned, it is never reassigned to a different entity
 - Re-running sync with any provider does not create duplicate index entries; existing mappings are updated in place
-- The index file can be committed to git and merged without conflicts under normal operation (no concurrent writes to the same entry)
+- Every record is its own JSON file, so changes to different records do not touch the same file. No test merges branches with git
 - `grctool index list` (or equivalent) displays the index with filtering by entity type and provider. **CONTRACT DECISION (hx-be3a9c50): This is a `StorageService` query — it reads all entities from local storage and displays reference IDs, external IDs, and sync state. It is NOT a ProviderRegistry operation. The CLI command queries `StorageService.GetAll{Policies,Controls,EvidenceTasks}()` and formats entity metadata for display. This keeps the master index concern (local storage) separate from the provider registry concern (remote provider management).**
 
 **Dependencies**: ADR-010 (master index specification)
@@ -181,7 +181,7 @@ Three committed features depend on this framework:
 - `ProviderInfo` includes: `Name string`, `Capabilities ProviderCapabilities`, `Healthy bool`, `LastChecked *time.Time`. **CONTRACT DECISION (hx-be3a9c50): `ProviderInfo` does NOT include `LastSyncTime`. Sync timestamps are per-entity-per-provider, stored in `SyncMetadata` on domain entities and queried via `StorageService`, not aggregated at the provider level. This avoids a misleading single timestamp that would obscure per-entity sync freshness.**
 - `ListProviderInfo(ctx)` composes `ProviderInfo` by iterating registered providers, calling `Name()`, `Capabilities()`, and `TestConnection(ctx)` on each. It runs health checks inline and reports the result. The existing `List() []string` is retained for lightweight name-only queries where health checks are unnecessary.
 - The registry distinguishes between `DataProvider` (read-only) and `SyncProvider` (read-write) registrations via `GetSyncProvider()` and `ListSyncProviders()`
-- The `SyncService` is refactored to iterate over registered providers rather than hard-coding Tugboat
+- Full sync also runs over the registered providers; `sync provider` selects one by name
 - Provider configuration is declarative in `.grctool.yaml` (provider name, type, connection parameters)
 - The registry is safe for concurrent access (multiple goroutines can read provider state)
 - **CLI surface**: `grctool provider status` (or equivalent) calls `ListProviderInfo(ctx)` to display registered providers with their capabilities and health. This is the operator-facing provider management command. It is separate from `grctool index list` (which queries the master index via StorageService) and from `grctool sync status` (which reports entity-level sync metadata).
@@ -196,13 +196,13 @@ Three committed features depend on this framework:
 
 **Acceptance Criteria**:
 
-- A `SyncMetadata` struct is added to the domain package with per-provider map fields: `LastSyncTime map[string]time.Time` (keyed by provider name, e.g., `"tugboat"`, `"accountablehq"`), `ContentHash map[string]string` (content hash per provider for change detection), and `ConflictState string` (using constants: `""` for none, `"local_modified"`, `"remote_modified"`, `"both_modified"`, `"resolved"`)
+- A `SyncMetadata` struct is added to the domain package with maps keyed by provider name: `LastSyncTime`, `ContentHash`, and `ConflictStates`. `ConflictState` is the single value of earlier versions; it is still read and is cleared when a conflict is settled
 - `Policy`, `Control`, and `EvidenceTask` each reference `SyncMetadata` via a pointer field (`*SyncMetadata`)
 - `ContentHash` entries are computed deterministically from entity content (excluding metadata fields) using a stable hashing algorithm (e.g., SHA-256 of canonical JSON), stored per provider
-- `LastSyncTime` entries are updated per provider during sync operations, enabling independent tracking of sync state across multiple providers
-- `ConflictState` is updated automatically during sync operations: set to `""` (none) on successful sync, `"both_modified"` when both local and remote have changed, `"local_modified"` or `"remote_modified"` for one-sided changes, `"resolved"` after conflict resolution
+- The time a provider last had a record is kept per provider: in `LastSyncTime` when the record was written, and in `docs/sync_times` when an unchanged Tugboat record was only seen
+- A provider's entry in `ConflictStates` is `"both_modified"` while a conflict is open and is removed when it is settled or no longer applies. A change on one side only is not recorded as a conflict
 - Sync metadata is persisted to disk alongside the entity (in the entity's JSON file) and displayed in CLI output
-- `grctool sync status` (or equivalent) reports entities grouped by conflict state, highlighting conflicts and stale records
+- `grctool sync status` reports entities by type, marks stale records, and lists open conflicts with their provider in a section of their own (`--conflicts`, `--stale`)
 - Content hash comparison is the primary mechanism for detecting changes (not timestamp-only comparison)
 
 **Dependencies**: ADR-010 (sync state model and conflict detection)
@@ -215,14 +215,14 @@ Three committed features depend on this framework:
 
 **Acceptance Criteria**:
 
-- A `TugboatProvider` struct implements the `DataProvider` interface, wrapping the existing `tugboat.Client`
-- The existing `TugboatToDomain` adapter logic (in `internal/adapters/tugboat.go`) is moved into the `TugboatProvider` implementation
-- The `SyncService` no longer directly imports or references `tugboat.Client`; it interacts exclusively through the `DataProvider` interface via the provider registry
+- `TugboatDataProvider` implements the `DataProvider` interface, wrapping the existing `tugboat.Client`
+- It calls the `TugboatToDomain` adapter, which stays in `internal/adapters/tugboat.go`
+- `SyncService` reads policies, controls and tasks through the provider registry. It still holds a `*tugboat.Client`, for callers that pass one and for saving submitted files
 - All existing sync behavior is preserved: auto-pagination, detail embeds, the three entity types (policies, controls, evidence tasks)
 - The `TugboatProvider` populates `ExternalIDs["tugboat"]` on every entity it returns
 - The `TugboatProvider` computes and sets `SyncMetadata.ContentHash` on every entity it returns
-- Existing integration tests and sync tests continue to pass without modification (or with minimal adapter changes)
-- The `TugboatProvider` is registered by default in the provider registry when Tugboat credentials are configured
+- The integration and sync tests in the repository pass. They do not show that every earlier behaviour is unchanged
+- The `TugboatDataProvider` is registered when a `tugboat` provider is configured, also through the top-level `tugboat` block. Without one it is not
 
 **Dependencies**: ADR-006 (adapter pattern), ADR-010 (provider model), US-003 (DataProvider interface), US-006 (provider registry)
 

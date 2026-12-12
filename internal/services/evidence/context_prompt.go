@@ -140,7 +140,13 @@ func FormatContextAsMarkdown(context *EvidenceGenerationContext, task *domain.Ev
 	return md.String()
 }
 
-func GenerateClaudeInstructions(task *domain.EvidenceTask, window string) string {
+func GenerateClaudeInstructions(task *domain.EvidenceTask, window, format string) string {
+	name := task.ReferenceID + "_Evidence.md"
+	example := markdownEvidenceExample
+	if format == "csv" {
+		name = task.ReferenceID + "_Evidence.csv"
+		example = csvEvidenceExample
+	}
 	return fmt.Sprintf(`# Claude Code Instructions: %s
 
 ## Your Mission
@@ -160,15 +166,15 @@ Help the user generate evidence for **%s** (%s).
    - Section headers and prompts
    - Based on proven evidence patterns
 
-3. **Tool Data** (.context/tool_outputs/ directory, if available)
-   - Pre-collected data from automated tools
-   - Ready for synthesis into evidence
+3. **Tool Data** (.context/tool_outputs/ directory)
+   - Output of automated tools
+   - Use only what "Tool data of this run" below names, or what you collect yourself
 
 ## Dual Output Approach
 
 You will generate TWO outputs:
 
-### 1. Simple Evidence File (%s_Evidence.md - root directory)
+### 1. Simple Evidence File (%s - root directory)
 **Purpose**: Clean, auditor-friendly evidence document
 **Structure**:
 - Header with task description and collection date
@@ -177,24 +183,7 @@ You will generate TWO outputs:
 - Flat file structure (no subfolders) ready for Tugboat upload
 
 **Format Example**:
-`+"```"+`markdown
-## Collection Task 1: Document access provisioning process
-
-**Evidence:** Policy requires manager approval for all access requests
-
-**Source:** `+"`"+`POL-0001-access-control.md`+"`"+`
-**Original Path:** `+"`"+`docs/policies/POL-0001-access-control.md`+"`"+`
-**Last Modified:** 2025-09-15
-**Section:** 3.2 (lines 45-52)
-
-> All access requests must be:
-> 1. Submitted via standardized request form
-> 2. Approved by direct manager
-> 3. Reviewed by security team
-
----
-`+"```"+`
-
+%s
 ### 2. Narrative Background (.context/narrative-background.md)
 **Purpose**: Detailed context and explanations (NOT uploaded to Tugboat)
 **Contents**:
@@ -225,7 +214,7 @@ grctool tool <tool-name> --repository <repo> > .context/tool_outputs/<tool-name>
 `+"```\n"+`
 
 ### Step 4: Generate Simple Evidence File
-Create %s_Evidence.md (root directory) with:
+Create %s (root directory) with:
 - Collection tasks derived from description/guidance
 - Evidence snippets with inline quotes
 - Source file references with relative paths and dates
@@ -254,12 +243,12 @@ Create .context/narrative-background.md with:
 **Path References**: Use relative paths from data directory:
 - ✅ `+"`"+`docs/policies/markdown/POL-0001-access-control.md`+"`"+`
 - ✅ `+"`"+`docs/controls/markdown/AC1-778771.md`+"`"+`
-- ❌ `+"`"+`/Users/erik/Projects/7thsense-ops/isms/docs/policies/POL-0001-access-control.md`+"`"+`
+- ❌ `+"`"+`/home/me/project/docs/policies/POL-0001-access-control.md`+"`"+`
 
 ## Expected Outputs
 
 **Root Directory**: Ready for Tugboat upload
-- %s_Evidence.md (simple, task-focused)
+- %s (simple, task-focused)
 - POL-XXXX-*.md (policy source files in markdown)
 - AC*-*.md (control source files in markdown)
 - Infrastructure/config files (.tf, .yml, .yaml - original source files only, NO JSON)
@@ -273,5 +262,31 @@ Create .context/narrative-background.md with:
 ---
 
 **Need help?** Review the assembly prompt first, then ask questions about available data sources!
-`, task.ReferenceID, task.Name, task.ReferenceID, task.ReferenceID, task.ReferenceID, task.ReferenceID)
+`, task.ReferenceID, task.Name, task.ReferenceID, name, example, name, name)
 }
+
+// CSVEvidenceHeader is the header row asked for when the evidence is to be CSV.
+const CSVEvidenceHeader = "evidence_type,title,source,evidence,verification"
+
+const csvEvidenceExample = "```csv\n" + CSVEvidenceHeader + `
+Policy,Manager approval of access requests,docs/policies/markdown/POL-0001-access-control.md section 3.2,"All access requests must be approved by the direct manager",Open the cited section
+` + "```\n"
+
+const markdownEvidenceExample = "```markdown" + `
+## Collection Task 1: Document access provisioning process
+
+**Evidence:** Policy requires manager approval for all access requests
+
+**Source:** ` + "`" + `POL-0001-access-control.md` + "`" + `
+**Original Path:** ` + "`" + `docs/policies/POL-0001-access-control.md` + "`" + `
+**Last Modified:** 2025-09-15
+**Section:** 3.2 (lines 45-52)
+
+> All access requests must be:
+> 1. Submitted via standardized request form
+> 2. Approved by direct manager
+> 3. Reviewed by security team
+
+---
+` + "```" + `
+`

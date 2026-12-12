@@ -652,3 +652,60 @@ func TestEvidenceSubmit_ForceSendsOnlyNewFilesInMixedWindow(t *testing.T) {
 	assert.Contains(t, string(out), "b.csv: accepted")
 	assert.Equal(t, 2, f.requests(reviewCollector))
 }
+
+// Every setting that submit asks for is named in its help, and leaving any one
+// out sends nothing.
+func TestEvidenceSubmit_HelpNamesEverySettingAnUploadNeeds(t *testing.T) {
+	f, dir := newDownloadFixture(t)
+	const collector = "/api/v0/evidence/collector/100/"
+	settings := []struct{ name, line string }{
+		{"base_url", fmt.Sprintf("base_url: %q", f.server.URL)},
+		{"org_id", `org_id: "42"`},
+		{"username", "username: fixture-user"},
+		{"password", "password: fixture-password"},
+		{"collector_urls", fmt.Sprintf("collector_urls: {ET-0001: %q}", f.server.URL+collector)},
+		{"TUGBOAT_API_KEY", ""},
+	}
+	help, err := evidenceDownloadCommand(t, dir, "submit", "--help").CombinedOutput()
+	require.NoError(t, err)
+	assert.Contains(t, string(help), "only been tested against fake servers")
+	window := filepath.Join(dir, "data", "evidence", "ET-0001", "2025-Q3")
+	require.NoError(t, os.MkdirAll(window, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(window, "access.csv"), []byte("a,b\n1,2\n"), 0o600))
+	f.mu.Lock()
+	f.paths[collector] = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"success":true}`)
+	}
+	f.mu.Unlock()
+	run := func(without string) (string, error) {
+		config := "tugboat:\n"
+		for _, setting := range settings {
+			if setting.name != without && setting.line != "" {
+				config += "  " + setting.line + "\n"
+			}
+		}
+		config += fmt.Sprintf("storage:\n  data_dir: %q\n", filepath.Join(dir, "data"))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".grctool.yaml"), []byte(config), 0o600))
+		cmd := evidenceDownloadCommand(t, dir, "submit", "ET-0001", "--window", "2025-Q3", "--collected-date", "2025-09-15")
+		if without != "TUGBOAT_API_KEY" {
+			cmd.Env = append(cmd.Env, "TUGBOAT_API_KEY=fixture-api-key")
+		}
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	names := map[string]string{"collector_urls": "collector URL"}
+	for _, setting := range settings {
+		assert.Contains(t, string(help), setting.name)
+		out, err := run(setting.name)
+		require.Error(t, err, "without %s: %s", setting.name, out)
+		want := setting.name
+		if names[want] != "" {
+			want = names[want]
+		}
+		assert.Contains(t, out, want, "without %s", setting.name)
+		assert.Zero(t, f.requests(collector), "without %s nothing is sent", setting.name)
+	}
+	out, err := run("")
+	require.NoError(t, err, out)
+	assert.Equal(t, 1, f.requests(collector))
+}

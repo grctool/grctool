@@ -75,10 +75,26 @@ It is not "grctool evidence map" and it is not a collection tool.`,
 
 	coverage := &cobra.Command{
 		Use:   "coverage",
-		Short: "Show uncovered requests, covered requests, and unused tasks",
-		RunE:  runRequestCoverage,
+		Short: "Show which requests have a task and evidence, and unused tasks",
+		Long: `Show what is still missing for the requests of an audit period.
+
+  uncovered            no task is mapped to the request
+  mapped, no evidence  no mapped task has evidence
+  partly covered       some mapped tasks have evidence; the others are named
+  covered              every mapped task has evidence
+  unused               a task that no request of the period uses
+
+Evidence is looked for where evidence update and evidence package look for it:
+in the current window of each task's collection interval, or in the one given
+with --window. Any evidence file counts, also one in .submitted/ or archive/.
+Its quality is not judged; evidence review shows the score.
+
+In JSON, Covered lists every request with a task. Status says which of the last
+three it is, and Tasks says it for each task. This command writes nothing.`,
+		RunE: runRequestCoverage,
 	}
 	coverage.Flags().String("period", "", "audit period")
+	coverage.Flags().String("window", "", "look in this window for every task instead of each task's current window")
 
 	suggest := &cobra.Command{
 		Use:   "suggest",
@@ -218,7 +234,7 @@ func mutateCatalog(cmd *cobra.Command, change func(*config.Config, *storage.Stor
 }
 
 func runRequestCoverage(cmd *cobra.Command, _ []string) error {
-	_, _, cat, tasks, err := loadRequestContext()
+	cfg, _, cat, tasks, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
@@ -226,7 +242,13 @@ func runRequestCoverage(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
-	cov := requests.Cover(period, cat, tasks)
+	window, _ := cmd.Flags().GetString("window")
+	if cmd.Flags().Changed("window") && !requests.ValidWindow(window) {
+		return exitCoded(cmd, 2, fmt.Errorf("invalid window %q", window))
+	}
+	cov := requests.Cover(requests.CoverageInput{
+		DataDir: cfg.Storage.DataDir, Period: period, Window: window, Now: time.Now().UTC(), Catalog: cat, Tasks: tasks,
+	})
 	if wantJSON(cmd) {
 		return writeJSON(cmd.OutOrStdout(), cov)
 	}
@@ -235,7 +257,13 @@ func runRequestCoverage(cmd *cobra.Command, _ []string) error {
 		table = append(table, []string{"uncovered", req.ID, req.Statement})
 	}
 	for _, item := range cov.Covered {
-		table = append(table, []string{"covered", item.Request.ID, fmt.Sprint(item.TaskRefs)})
+		detail := fmt.Sprint(item.TaskRefs)
+		for _, task := range item.Tasks {
+			if !task.HasEvidence {
+				detail += "; " + task.TaskRef + ": " + task.Reason
+			}
+		}
+		table = append(table, []string{string(item.Status), item.Request.ID, detail})
 	}
 	for _, task := range cov.Unused {
 		table = append(table, []string{"unused", task.Reference, task.Name})

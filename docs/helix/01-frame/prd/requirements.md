@@ -5,7 +5,7 @@ category: "requirements"
 tags: ["product", "vision", "goals", "compliance", "grctool"]
 related: ["user-stories", "compliance-requirements", "security-requirements"]
 created: 2025-01-10
-updated: 2026-12-04
+updated: 2026-12-12
 helix_mapping: "Consolidated from 00-Overview/product-overview.md"
 ---
 
@@ -13,35 +13,44 @@ helix_mapping: "Consolidated from 00-Overview/product-overview.md"
 
 ## Product Summary
 
-**GRCTool** is an agentic governance, risk, and compliance (GRC) command-line application that **owns the compliance system of record** and coordinates compliance workflows across pluggable external platforms. It bridges the gap between manual compliance processes and modern infrastructure automation, making evidence generation efficient, accurate, auditable, and easy to hand off between internal teams and auditors. Tugboat Logic, AccountableHQ, and Google Drive are providers GRCTool syncs with — none of them is the authority.
+**GRCTool** is a governance, risk, and compliance (GRC) command-line application that **owns the compliance system of record** as local files. It works with every provider disconnected. It collects evidence from infrastructure, assembles the prompts a person or outside agent writes evidence from, and packages the answer to an auditor's request list. Tugboat Logic, AccountableHQ, and Google Drive are optional providers GRCTool syncs with — none of them is the authority.
 
 ## Current Product Boundary
 
-As of 2026-12-04, GRCTool's primary purpose is **ownership of the compliance
-system of record**, not mirroring an external one. The provider framework,
-registry, and sync orchestrator are in the tree, and `grctool provider status`
-reports whatever the registry was given. AccountableHQ and Google Drive
-provider implementations exist, and startup registers their factories
-(`internal/providers/register`, called from `cmd/root.go` before
-`InitGlobalRegistry`). There is no `internal/providers/builtin` package. The local filesystem holds the authoritative record;
-external platforms hold copies.
+As of v0.1.0, GRCTool's primary purpose is **ownership of the compliance
+system of record**, not mirroring an external one. The local filesystem holds
+the authoritative record; external platforms hold copies. Policies, controls,
+evidence tasks and auditor requests can be written locally, and an evidence
+package can be built, without any provider.
+
+Startup registers the factories of the Tugboat Logic, AccountableHQ and Google
+Drive providers (`internal/providers/register`, called from `cmd/root.go` before
+`InitGlobalRegistry`). `grctool provider status` reports those that are
+configured.
+
+**Previews.** Evidence upload to and download from Tugboat Logic, AccountableHQ
+sync and Google Drive sync have only been tested against fake servers, never
+against the real services. They are called implemented below in that sense only.
 
 Requirements below are current-product requirements unless explicitly marked
-roadmap. Current product with named quality gaps:
+roadmap. Part of the current product:
 
 - Append-only native-ID allocation via reference ledgers (atomic persistence)
-- Audit-period lifecycle state machine (FEAT-003). Operator commands bind it.
-  `schedule status` flags policy reviews and overdue control tests. Schedules
-  are periodic, event-driven, or manual. Lifecycle filters, a completion
-  summary, and the remaining scheduler CLI overrides are still open
-- Evidence packages that answer an auditor request list (FEAT-013, implemented)
+- Audit-period lifecycle state machine and scheduler (FEAT-003). `schedule
+  status` flags policy reviews and overdue control tests. Schedules are
+  periodic, event-driven, or manual. `lifecycle status` filters by period,
+  framework and state and prints completion. `schedule run` takes `--schedule`,
+  `--parallel` and `--dry-run`
+- Auditor requests, their coverage, and evidence packages that answer them
+  (FEAT-013)
 
 The items that remain roadmap are:
 
 - Interactive adjudication of conflicts that automatic strategies cannot settle
 - Multi-framework control models beyond currently supported frameworks
-- First-party LLM API synthesis of evidence narratives (prompt assembly ships;
-  an external agent or human writes the evidence)
+
+GRCTool calling a model API itself is not on the roadmap; it was decided against
+(FEAT-009). A person or external agent writes the evidence.
 
 ## GRCTool as System of Record
 
@@ -67,15 +76,16 @@ authoritative.
 
 Integration points with external systems — Tugboat Logic, AccountableHQ, Google
 Drive, GitHub, Terraform — are **bidirectional** where the provider supports
-writes. GRCTool does not merely pull data in; it pushes data out. Each provider
-declares its capabilities, and the sync orchestrator honors them: Tugboat is
-currently read-only, while AccountableHQ and Google Drive accept writes. No
-provider is the upstream source of truth. The integration model follows a
-hub-and-spoke pattern with the master index at the hub:
+writes. Each provider declares its capabilities, and the sync orchestrator
+honors them: Tugboat documents are read-only and evidence files are uploaded
+separately (preview); AccountableHQ and Google Drive accept writes (preview);
+GitHub and Terraform are only read. No provider is the upstream source of truth.
+The integration model follows a hub-and-spoke pattern with the master index at
+the hub:
 
-- **Inbound**: Import compliance artifacts from external platforms (Tugboat, spreadsheets, other GRC tools) into the master index.
-- **Outbound**: Publish compliance artifacts, evidence, and status to external platforms (Tugboat submission, reporting dashboards, audit portals).
-- **Sync**: Bidirectional reconciliation with conflict detection and resolution for platforms that maintain their own state.
+- **Inbound**: Import policies, controls and evidence tasks from a provider, or policies and controls from JSON files, into the master index.
+- **Outbound**: Publish policies, controls and evidence tasks to AccountableHQ or Google Drive, and upload evidence to Tugboat Logic (all previews).
+- **Sync**: Reconciliation with conflict detection and resolution for AccountableHQ and Google Drive (previews).
 
 ### Data Sovereignty
 
@@ -104,10 +114,10 @@ This enables organizations to adopt GRCTool regardless of their current GRC plat
 An audit is supported by **evidence packages**, not by a separate report
 product and not by the raw task list a provider happened to ship.
 
-Auditors ask for lists of things. Evidence tasks prepopulated by Tugboat
-(or any other provider) are necessary input and routinely do not match that
-list. GRCTool's job is to close the gap quickly: map what already exists,
-augment what does not, collect from the systems that actually hold the
+Auditors ask for lists of things. Evidence tasks that a provider such as Tugboat
+ships can be a useful start, but they are not needed, and they routinely do not
+match that list. GRCTool's job is to close the gap quickly: map what already
+exists, add what does not, collect from the systems that actually hold the
 evidence, summarize it, and show when it was collected relative to that
 evidence's own schedule.
 
@@ -117,9 +127,10 @@ evidence's own schedule.
    list of things the auditor asked for. The list is local. It is not a
    provider payload.
 2. **Map.** Each request maps to zero or more evidence tasks already in the
-   master index, including tasks synced from Tugboat. The operator can see
-   which requests are covered, which are only partly covered, and which
-   existing tasks do not serve any request.
+   master index, including tasks synced from Tugboat. `grctool request coverage`
+   shows which requests have no task (uncovered), which are mapped but have no
+   evidence in the window, which are partly covered and which of their tasks
+   still lack evidence, which are covered, and which existing tasks do not serve any request.
 3. **Augment.** Where the request is not covered, the operator can add or
    adjust evidence tasks in the master index without waiting for the provider
    to create them. New tasks get GRCTool-native IDs from the ledgers.
@@ -127,10 +138,12 @@ evidence's own schedule.
 4. **Collect from upstream.** Covered tasks are collected from the systems
    that hold the evidence (Terraform, GitHub, Google Workspace, and the other
    FEAT-008 tools), not by re-typing a provider's task text.
-5. **Summarize.** Each collection produces a summary of what was gathered,
-   with the tool and source attribution. Narrative synthesis, when needed,
-   stays with a human or external agent (FEAT-009). GRCTool does not call a
-   model API to invent the summary.
+5. **Summarize.** Each collection by `evidence update` stores a summary of what
+   was gathered, with the tool and source attribution. Evidence that a schedule
+   run collected or that was added by hand has no stored summary; the package
+   then says "no summary stored for" the window. Narrative synthesis, when needed, stays with a human or
+   external agent (FEAT-009). GRCTool does not call a model API to invent the
+   summary.
 6. **Time against the schedule.** Every collection is recorded with the time
    it ran and the schedule period it satisfies — the task's collection
    interval and the scheduled window (FEAT-003). A package shows coverage
@@ -152,9 +165,8 @@ The response to the list is `grctool evidence package`. It writes the request
 list with one added column, `included_summary`, and a zip with one folder per
 requested item. The folder holds a description and a copy of the raw evidence
 already collected for the mapped tasks. It does not collect, evaluate, or
-call a model. The per-task files, the stored summary, and the evaluation
-score already exist; this command is the assembly of those pieces against
-the request.
+call a model. It uses the per-task files and, where they exist, the stored
+summary and the evaluation score. A missing one is said in the package.
 
 ### Explicitly not this requirement
 
@@ -176,28 +188,35 @@ Manual compliance evidence collection is:
 
 GRCTool provides:
 - **A local master index** of policies, controls, and evidence tasks, with GRCTool-native IDs as primary keys
-- **Provider sync** with Tugboat Logic (document sync read-only; evidence submit/retrieve separate), AccountableHQ, and Google Drive, plus a registry for additional providers
-- **AI-augmented evidence prompt assembly** — GRCTool writes structured prompts and context; a human or external agent synthesizes the narrative
+- **Provider sync** with Tugboat Logic (documents read-only), and as previews tested only against fake servers: Tugboat evidence upload and download, AccountableHQ, and Google Drive. A registry takes additional providers
+- **Evidence prompt assembly** — GRCTool writes structured prompts and context; a human or external agent writes the narrative
 - **Infrastructure-aware analysis** with Terraform and GitHub integration
 - **Relationship mapping** between policies, controls, and evidence tasks
-- **Auditable, traceable outputs** with reasoning and source attribution
-- **Agentic workflow orchestration** for evidence intake, review, and auditor-ready packaging
+- **Traceable outputs** with source attribution
+- **Audit preparation from request to package** — record requests, map them to tasks, collect, score, and package
 
-## Agentic Workflow Overview
+## Audit Workflow Overview
 
-GRCTool coordinates compliance work across teams and auditors using a predictable flow:
-- **Intake**: Capture audit requests and map them to evidence tasks with ownership.
-- **Collect**: Pull source data, generate drafts, and assemble evidence context.
-- **Review**: Route evidence for internal approval, redaction, and quality checks.
-- **Package**: Produce audit-ready bundles with traceability and metadata.
-- **Respond**: Track auditor follow-ups and link clarifications to evidence history.
+GRCTool does part of this flow. The rest is work people do outside the program.
+
+| Step | What GRCTool does | What people do outside it |
+|------|-------------------|---------------------------|
+| **Intake** | Records auditor requests and maps them to evidence tasks (`request`) | Receive the requests and decide who owns each |
+| **Collect** | Runs evidence tools and assembles prompts and context (`evidence update`, `evidence generate`) | Write narratives and add evidence by hand |
+| **Review** | Scores evidence and shows the score and the next command (`evidence evaluate`, `evidence review`) | Route it for approval, redact it, and approve it |
+| **Package** | Writes the annotated list and the zip (`evidence package`) | Check the package and hand it over |
+| **Respond** | Takes a follow-up as a new request, if someone adds it | Track follow-ups and answer the auditor |
+
+GRCTool has no approval queue, no redaction and no follow-up tracking. Nothing
+waits for an approval: `evidence submit` and `evidence package` run when they
+are called.
 
 ## Key Workflows
 
-- **Evidence intake and triage**: Convert audit requests into owned tasks with required sources.
-- **Evidence collection and enrichment**: Pull data from systems and generate AI-assisted drafts.
-- **Review and approval**: Internal teams review, redact, and approve evidence packages.
-- **Auditor handoff and Q&A**: Deliver audit-ready bundles with traceability and respond to follow-ups.
+- **Evidence intake and triage**: Record audit requests and map them to tasks. Ownership and follow-up stay with people.
+- **Evidence collection**: Pull data from systems and assemble the context that evidence is written from.
+- **Review**: GRCTool scores the evidence. People review, redact and approve it outside the program.
+- **Auditor handoff**: Package the evidence per request. People hand it over and answer questions.
 
 ## Target Audience
 
@@ -206,7 +225,7 @@ GRCTool coordinates compliance work across teams and auditors using a predictabl
 #### Compliance Managers
 - **Need**: Quarterly SOC 2 evidence with minimal manual effort
 - **Benefits**: Guided, repeatable evidence generation process
-- **Use Cases**: Audit preparation, compliance reporting, evidence review
+- **Use Cases**: Audit preparation, evidence review
 
 #### Security Engineers
 - **Need**: Prove control implementations with technical evidence
@@ -226,19 +245,19 @@ GRCTool coordinates compliance work across teams and auditors using a predictabl
 
 #### Engineering Managers
 - **Benefits**: Oversight of compliance status and evidence quality
-- **Value**: Risk visibility and team efficiency metrics
+- **Value**: Visibility of gaps, deadlines and scores
 
 ## Key Features
 
 ### Core Capabilities
 - **Automated Browser Authentication** - Safari-based login with automatic cookie extraction (macOS)
-- **Master-index sync** - Pull and (where the provider allows) push policies, controls, and evidence tasks through registered providers
-- **AI-augmented evidence prompts** - Assemble task context, tool output, and source attribution for a human or external agent to synthesize
+- **Master-index sync** - Pull and (where the provider allows) push policies, controls, and evidence tasks through registered providers. Writes to a provider are previews
+- **Evidence prompts** - Assemble task context, tool output, and source attribution for a human or external agent to write evidence from
 - **Evidence Analysis** - Maps relationships between evidence tasks, controls, and policies
 - **Security Control Mapping** - Automated mapping of infrastructure to compliance controls
-- **Multiple Output Formats** - Generate evidence in CSV or Markdown formats
+- **CSV and Markdown evidence** - `evidence generate --format` sets the format the prompt asks the writer for. The command writes the prompt, not the evidence
 - **Local Data Storage** - JSON-based storage for offline access and analysis
-- **Collaboration and audit handoffs** - Track owners, review status, and audit-ready approvals
+- **Audit handoffs** - Requests, coverage, scores and packages are kept locally. Ownership, approval, redaction and follow-ups are handled by people outside the program
 
 ### Technology Integration
 - **Terraform Analysis** for infrastructure compliance
@@ -248,8 +267,10 @@ GRCTool coordinates compliance work across teams and auditors using a predictabl
 
 ## Success Metrics
 
+These are targets. None has been measured on a real audit.
+
 ### Operational Excellence
-- **Sync reliability**: >99% success rate with automatic retries
+- **Sync reliability**: >99% success rate
 - **Evidence generation**: ≥80% success rate without manual intervention
 - **Test coverage**: ≥80% for core packages with comprehensive CI/CD
 
@@ -313,8 +334,8 @@ GRCTool coordinates compliance work across teams and auditors using a predictabl
 - **Mitigation**: Document manual authentication alternatives, plan cross-platform auth
 
 #### AI Quality Risk
-- **Risk**: Claude AI responses may vary in quality or relevance
-- **Mitigation**: Include reasoning in outputs, multi-source aggregation, review workflows
+- **Risk**: Narratives written by an external agent may vary in quality or relevance
+- **Mitigation**: Source attribution, automated scoring, human review before use
 
 ### Business Risks
 
@@ -332,27 +353,27 @@ GRCTool coordinates compliance work across teams and auditors using a predictabl
 
 ## Future Vision
 
-### Short-term Goals (v1.0)
-- **Evidence submission API** integration with Tugboat Logic
-- **Comprehensive VCR test coverage** for all API interactions
-- **Structured logging** throughout the application
+### Short-term Goals (before v1.0)
+- **Trials against real services** for the previews: Tugboat upload and download, AccountableHQ, Google Drive
 - **Complete documentation** and user guides
 
+Evidence upload, structured logging, batch generation and parallel schedule runs
+exist today. The upload is a preview.
+
 ### Medium-term Goals (v1.1-1.5)
-- **Additional evidence tools** (Google Docs, AWS Config, etc.)
-- **Batch operations** with progress tracking and parallelism
+- **Additional evidence tools** (AWS Config, etc.)
 - **Performance optimization** for large datasets
 - **Enhanced reporting** and analytics
 
-### Long-term Vision (v3.x — still roadmap)
+### Long-term Vision (still roadmap)
 These items are **not** current product. System of record, the master index, the
-provider plugin architecture, and Tugboat as one read-only document provider
-(plus evidence submit/retrieve) are current — see Current Product Boundary.
+provider architecture, and Tugboat as a read-only document provider are current —
+see Current Product Boundary.
+
 
 - **Real-time compliance monitoring** with continuous evidence collection
 - **Multi-framework support** (ISO 27001, PCI DSS, HITRUST) beyond currently supported frameworks
 - **Interactive conflict adjudication** for cases automatic strategies cannot settle
-- **First-party LLM API synthesis** of evidence narratives
 - **Bidirectional Tugboat document sync** (Tugboat `SupportsWrite` remains false; evidence submission is a separate path)
 - **Web interface** for non-technical users
 - **Integration marketplace** for common tools and platforms
@@ -360,36 +381,36 @@ provider plugin architecture, and Tugboat as one read-only document provider
 ## Feature Registry
 
 ### Implemented (Backfilled)
+
+**Preview** means tested only against fake servers.
+
 | Feature | Name | Priority | Status |
 |---------|------|----------|--------|
 | FEAT-005 | CLI Framework & Configuration Management | P0 | Implemented |
 | FEAT-006 | Browser-Based Authentication | P0 | Implemented |
 | FEAT-007 | Tugboat Logic Data Synchronization | P0 | Implemented |
-| FEAT-008 | Evidence Collection Tool Framework (30 tools) | P0 | Implemented |
-| FEAT-009 | AI-Powered Evidence Generation | P0 | Partially Implemented (prompt assembly; synthesis external) |
-| FEAT-010 | Evidence Submission & Lifecycle Management | P0 | Implemented |
-| FEAT-011 | Evidence Retrieval & Archive | P1 | Implemented (gaps recorded in spec) |
-| FEAT-012 | System-of-Record Operations | P0 | Implemented (gaps recorded in spec) |
+| FEAT-008 | Evidence Collection Tool Framework | P0 | Implemented |
+| FEAT-009 | Evidence Prompt and Context Assembly | P0 | Partially Implemented (prompt assembly; evidence is written outside the program) |
+| FEAT-010 | Evidence Submission & Lifecycle Management | P0 | Implemented; upload is a preview. It needs the Tugboat base URL, organization ID, username, password, a collector URL for the task, and `TUGBOAT_API_KEY` |
+| FEAT-011 | Evidence Retrieval & Archive | P1 | Implemented; download is a preview |
+| FEAT-012 | System-of-Record Operations | P0 | Implemented, with the provider of each record in the validation report |
 | FEAT-013 | Auditor Request Mapping and Evidence Packages | P0 | Implemented |
 
 FEAT-011 and FEAT-012 were backfilled from their feature specs
 (`FEAT-011-evidence-retrieval-and-archive.md` and
 `FEAT-012-system-of-record-operations.md`), which record commands that were
-live and functional but unspecified. Both specs
-record shipped behavior, with the gaps between shipped behavior and the intended
-feature carried as unchecked acceptance criteria rather than silently claimed as
-done. FEAT-011 is explicitly Tugboat-scoped as shipped: `grctool evidence
-download` constructs a Tugboat client directly and requires numeric provider IDs,
-so provider-neutral retrieval through `interfaces.EvidenceSubmitter` is recorded
-as an unimplemented user story, not as current product.
+live and functional but unspecified. Retrieval is provider-neutral: `grctool
+evidence download` uses the one registered provider that can submit and return
+evidence (`interfaces.EvidenceSubmitter`), or the one named with `--provider`.
+Tugboat Logic is the only such provider today.
 
 ### Planned / In Progress
 | Feature | Name | Priority | Status | Notes |
 |---------|------|----------|--------|-------|
-| FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | In Progress | SyncProvider in `internal/providers/accountablehq/` lists and pushes policies, controls, and evidence tasks; remaining scope is live-tenant validation (hx-c9966d70), not missing entity methods |
-| FEAT-002 | Google Drive Bidirectional Sync | P1 | In Progress | Bidirectional SyncProvider in `internal/providers/gdrive/`; `grctool sync provider` runs the cycle; remaining scope is live-tenant validation (hx-c9966d70), not a missing factory in this feature |
+| FEAT-001 | AccountableHQ Bidirectional Policy Sync | P1 | Preview, in progress | `grctool sync provider accountablehq` lists and pushes policies, controls, and evidence tasks. Tested only against fake servers; the endpoints are assumed. Remaining: a trial against a real tenant (hx-c9966d70) |
+| FEAT-002 | Google Drive Bidirectional Sync | P1 | Preview, in progress | `grctool sync provider gdrive` runs the cycle. Tested only against a fake server. Remaining: a trial against real Google (hx-c9966d70) |
 | FEAT-003 | Document & Audit Lifecycle Scheduler | P0 | Implemented | All stories and criteria are implemented and tested. Policy, control, and task lifecycle state lives in `.state/lifecycle_state.yaml` with a transition history, survives sync, and is read by every lifecycle command; `schedule run` moves tasks scheduled -> collecting -> collected (or back to scheduled on failure); accepted tasks can return to scheduled for the next period |
-| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. Startup registers `tugboat`, `accountablehq`, and `gdrive` factories (`internal/providers/register`, called from `cmd/root.go` before `InitGlobalRegistry`). No `internal/providers/builtin` package. |
+| FEAT-004 | Universal Document Provider Framework | P0 | In Progress | Append-only ledgers for policies, controls, and evidence tasks ship in `internal/registry`. Startup registers the `tugboat`, `accountablehq`, and `gdrive` factories |
 
 ## References
 

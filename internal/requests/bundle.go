@@ -655,6 +655,16 @@ func dataFolders(dataDir string) ([]os.FileInfo, error) {
 	return folders, nil
 }
 
+// InDataFolder reports whether a folder is the data folder or lies in it, also
+// through a link.
+func InDataFolder(dataDir, folder string) (bool, error) {
+	roots, err := dataFolders(dataDir)
+	if err != nil {
+		return false, err
+	}
+	return insideAny(filepath.Join(folder, "file"), roots)
+}
+
 // insideAny reports whether path, or where it leads, lies in one of the folders.
 func insideAny(path string, folders []os.FileInfo) (bool, error) {
 	abs, err := filepath.Abs(path)

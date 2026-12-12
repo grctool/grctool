@@ -122,8 +122,9 @@ grctool auth login
 grctool sync
 ```
 
-To upload evidence, set a collector URL for each task with
-`grctool evidence setup`, and set `TUGBOAT_API_KEY`. See
+To upload evidence (preview), also set `tugboat.org_id`, `tugboat.username` and
+`tugboat.password`, a collector URL for each task with `grctool evidence setup`,
+and the environment variable `TUGBOAT_API_KEY`. See
 [Submitting evidence](docs/reference/cli-commands.md#evidence-submit).
 
 ### AccountableHQ (Preview)
@@ -214,6 +215,11 @@ logging:
   level: info
   format: text
 ```
+
+Texts can hold names such as `{{organization.name}}`. Set them under
+`interpolation.variables`, or leave them unfilled with
+`interpolation.enabled: false`. See
+[the names GRCTool recognises](docs/reference/cli-commands.md#template-names).
 
 | Environment variable | Use |
 |---|---|

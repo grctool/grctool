@@ -67,6 +67,26 @@ The same command as `init`.
 | `--output string`, `-o` | output file path (default ".grctool.yaml") |
 | `--skip-claude-md` | skip CLAUDE.md generation |
 
+<a id="template-names"></a>
+
+#### Names in policy and control texts
+
+Commands that show, assemble or publish a text fill in names written as `{{organization.name}}` or `[organization.name]`. The stored files keep the name.
+
+```yaml
+interpolation:
+  enabled: true
+  variables:
+    organization:
+      name: Example Inc.
+    custom:
+      contact: security@example.com
+```
+
+- A name is the path of its key under `variables`, joined with dots and in lower case: `{{organization.name}}`, `{{custom.contact}}`. Configuration keys are read in lower case, so `{{Organization}}`, `{{organization.Name}}` and `[Organization Name]` are not filled in from your variables.
+- Spaces inside the braces do not matter. A name that is not configured stays in the text. A Drive publication refuses a text with an unknown `{{...}}`.
+- `enabled: false` leaves every name as it is, in every command. Without the setting, names are filled in.
+
 <a id="config-show"></a>
 
 #### grctool config show
@@ -486,15 +506,29 @@ grctool request suggest --period first-audit
 
 #### grctool request coverage
 
-Show uncovered requests, covered requests and unused tasks.
+Show what is still missing for the requests of a period. Nothing is written.
+
+| State | Meaning |
+|---|---|
+| uncovered | no task is mapped to the request |
+| mapped, no evidence | no mapped task has evidence |
+| partly covered | some mapped tasks have evidence; the tasks without are named |
+| covered | every mapped task has evidence |
+| unused | a task that no request of the period uses |
+
+Evidence is looked for where `evidence update` and `evidence package` look for it: in the current window of each task, or in the one given with `--window`. Any evidence file counts, also one in `.submitted/` or `archive/`. Its quality is not judged. An invalid window exits 2.
+
+In JSON, `Covered` lists every request that has a task, as before. `Status` is one of the three states with a task, and `Tasks` holds `TaskRef`, `Window`, `HasEvidence` and `Reason` for each one.
 
 ```bash
 grctool request coverage --period first-audit
+grctool request coverage --period first-audit --window 2026-Q3 --output json
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--period string` | audit period |
+| `--window string` | look in this window for every task instead of each task's current window |
 
 <a id="request-remove"></a>
 
@@ -616,21 +650,29 @@ grctool evidence map
 
 `grctool evidence generate [task-id]`
 
-Build the context and prompt for a task. No model is called. The prompt lists the linked controls, with reference, name and description, and the linked policies.
+Build the prompt, instructions and template for a task, or with `--all` for every pending one. No model is called and no evidence is written: a person or an outside agent writes it. The prompt lists the linked controls, with reference, name and description, and the linked policies.
+
+- The files go to `evidence/<task>/<window>/.context/` in the data folder. With `--output-dir` they go to `<output-dir>/<task>/<window>/.context/` and nothing is written in the data folder, which the directory must lie outside of. When the files of an earlier run are replaced, the command says so.
+- `--format` is the format the prompt, instructions and template ask the writer for. Without it, `evidence.generation.default_format` decides, and then `csv`.
+- `--with-tool-data` also runs tools and saves their output in `tool_outputs/` beside the prompt: the tools named with `--tools`, or else those that fit the task's text. At most `evidence.generation.max_tool_calls` (50 unless set; 0 runs none) run for each task. A tool that fails or is not run is named, and the rest goes on.
+- `--tools` without `--with-tool-data` runs nothing. It limits the tools the prompt lists.
+- Refused before anything is written: a task together with `--all`, another format, an unknown tool, and a tool that writes or calls a provider instead of reading evidence.
+- With `--all`, a task that fails, or whose file cannot be read, is named and the others go on. The command then exits non-zero.
 
 ```bash
-grctool evidence generate ET-0001 --window 2026-Q4 --context-only
+grctool evidence generate ET-0001 --window 2026-Q4 --format markdown
+grctool evidence generate --all --with-tool-data --output-dir ./prompts
 ```
 
 | Flag | Meaning |
 |---|---|
-| `--all` | generate evidence for all pending tasks |
-| `--context-only` | only generate context document, don't prompt for generation |
-| `--format string` | output format (csv, markdown) (default "csv") |
-| `--output-dir string` | directory to save generated evidence |
-| `--tools strings` | tools to use for evidence collection (auto-detect if empty) |
+| `--all` | build the context of every pending task |
+| `--context-only` | leave out the next steps after the files are written |
+| `--format string` | evidence format the writer is asked for (csv, markdown) (default "csv") |
+| `--output-dir string` | folder to write to instead of the data folder |
+| `--tools strings` | tools to list in the prompt, and to run with `--with-tool-data` (chosen from the task text if empty) |
 | `--window string` | evidence collection window (e.g., 2025-Q4) |
-| `--with-tool-data` | execute applicable tools and collect data during context generation |
+| `--with-tool-data` | run the tools and save their output beside the prompt |
 
 <a id="evidence-update"></a>
 
@@ -757,7 +799,7 @@ grctool evidence migrate
 
 `grctool evidence setup <task-identifier>`
 
-Save the Tugboat collector URL for a task. Find it in Tugboat under Custom Integrations, Evidence Services, Copy URL.
+Save the Tugboat collector URL for a task. An upload needs more settings: see [`evidence submit`](#evidence-submit). Find the URL in Tugboat under Custom Integrations, Evidence Services, Copy URL.
 
 ```bash
 grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/" --dry-run
@@ -775,7 +817,18 @@ grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com
 
 `grctool evidence submit [task-id]`
 
-**Preview: tested only against a fake server.** Upload a window to the task's Tugboat collector. Needs `TUGBOAT_API_KEY` and a collector URL.
+**Preview: tested only against a fake server.** Upload a window to the task's Tugboat collector.
+
+An upload needs all of these. Signing in with `auth login` does not replace the username, password or key.
+
+| Setting | What it is |
+|---|---|
+| `tugboat.base_url` | address of Tugboat Logic |
+| `tugboat.org_id` | your organization's ID |
+| `tugboat.username` | user name of the custom integration |
+| `tugboat.password` | its password, or a placeholder such as `${TUGBOAT_PASSWORD}` |
+| `tugboat.collector_urls` | one address per task, saved by [`evidence setup`](#evidence-setup) |
+| `TUGBOAT_API_KEY` | the integration's API key; environment variable only |
 
 - Accepted files move to `.submitted/` and are not sent again.
 - `--dry-run` shows the files, dates and refusals of the run with the same flags, and writes nothing.
@@ -1047,7 +1100,7 @@ grctool migrate --dry-run
 
 ### grctool validate-data
 
-Check completeness of policies, controls and tasks. Exits non-zero on a critical issue (an unreadable `docs/link_edits.json` is one), or below `--fail-below`.
+Check the policies, controls and tasks in the local data folder, whether they came from a provider or were written here. No provider is called. The report counts the records and issues of each provider by the provider IDs stored with the records, and the records without a provider. A record that two providers have counts for both. `--detailed` and `--json` name the record and its ID at each provider for every issue. Exits non-zero on a critical issue (an unreadable `docs/link_edits.json` is one), or below `--fail-below`.
 
 ```bash
 grctool validate-data --detailed

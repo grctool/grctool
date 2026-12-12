@@ -17,7 +17,6 @@ import (
 	"github.com/grctool/grctool/internal/gdocs"
 	"github.com/grctool/grctool/internal/logger"
 	grcsync "github.com/grctool/grctool/internal/sync"
-	"github.com/spf13/viper"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer/html"
@@ -26,14 +25,9 @@ import (
 
 var _ grcsync.FieldProvider = (*GDriveSyncProvider)(nil)
 
-// ConfigureDocuments supplies the variables and the synced policies for this run.
+// ConfigureDocuments supplies the variables, nil when none are filled in, and the synced policies for this run.
 func (p *GDriveSyncProvider) ConfigureDocuments(variables map[string]string, policies map[string]*domain.Policy) {
 	p.variables = variables
-	// Config validation supplies the default, so read the explicit override
-	// from the loaded settings before expanding templates.
-	if viper.InConfig("interpolation.enabled") && !viper.GetBool("interpolation.enabled") {
-		p.variables = nil
-	}
 	p.localPolicies = policies
 }
 

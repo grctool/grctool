@@ -8,6 +8,15 @@ Provide ONLY the evidence artifacts listed below. Do NOT include analysis, inter
 1. **Evidence Items** - List each piece of evidence with source reference
 2. **Verification Notes** - Brief notes on how auditors can verify (optional, max 1-2 sentences per item)
 
+{{- if eq .OutputFormat "csv"}}
+
+**Output Structure:** one CSV file, with this header and one row per evidence item. Quote a value that holds a comma, a quote or a line break.
+```csv
+evidence_type,title,source,evidence,verification
+[Evidence Type],[Brief Title],[System/Tool/File],"[Actual configuration, log entry, API response, or data]",[How auditors can verify this]
+```
+{{- else}}
+
 **Output Structure:**
 ```markdown
 ## Evidence Items
@@ -21,6 +30,7 @@ Provide ONLY the evidence artifacts listed below. Do NOT include analysis, inter
 ### [Next Evidence Item]
 ...
 ```
+{{- end}}
 
 **Critical Instructions:**
 - ✅ DO: Provide actual configs, logs, API outputs, file contents, terraform resources
