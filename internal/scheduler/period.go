@@ -248,25 +248,22 @@ func LoadAuditPeriods(cfgs []config.AuditPeriodConfig, stateDir string, now time
 	}
 
 	store := lifecycle.NewPeriodStore(stateDir)
-	state, err := store.Load()
-	if err != nil {
-		return nil, err
-	}
-
 	sm := lifecycle.NewAuditPeriodStateMachine()
-	for _, p := range periods {
-		if stored, ok := state.Periods[p.Name]; ok && sm.IsValidState(stored.State) {
-			p.State = stored.State
-			p.History = stored.History
-			p.UpdatedAt = stored.UpdatedAt
-		} else {
-			p.UpdatedAt = now
+	err = store.Update(func(state *lifecycle.AuditPeriodState) error {
+		for _, p := range periods {
+			if stored, ok := state.Periods[p.Name]; ok && sm.IsValidState(stored.State) {
+				p.State = stored.State
+				p.History = stored.History
+				p.UpdatedAt = stored.UpdatedAt
+			} else {
+				p.UpdatedAt = now
+			}
+			state.Periods[p.Name] = p
 		}
-		state.Periods[p.Name] = p
-	}
-
-	state.UpdatedAt = now
-	if err := store.Save(state); err != nil {
+		state.UpdatedAt = now
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 

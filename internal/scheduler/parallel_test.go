@@ -202,7 +202,7 @@ func TestScheduler_ConcurrentStateUpdatesAreNotLost(t *testing.T) {
 
 	entries, err := filepathGlob(dir)
 	require.NoError(t, err)
-	assert.Equal(t, []string{stateFileName}, entries, "no temp files are left behind")
+	assert.Equal(t, []string{stateFileName, stateFileName + ".lock"}, entries, "only the state file and its lock file remain, no temp files")
 }
 
 func filepathGlob(dir string) ([]string, error) {

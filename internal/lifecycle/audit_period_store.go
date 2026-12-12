@@ -16,12 +16,14 @@
 package lifecycle
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
 
+	"github.com/grctool/grctool/internal/filelock"
 	"gopkg.in/yaml.v3"
 )
 
@@ -66,14 +68,39 @@ func (s *PeriodStore) Load() (*AuditPeriodState, error) {
 		return nil, fmt.Errorf("reading audit period state file: %w", err)
 	}
 
+	// An existing file that is empty or has no periods key is corrupt, not
+	// "no periods": the next write would replace what it used to hold.
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("audit period state file %s is corrupt: it is empty (restore it or remove it; it was not modified)", s.statePath())
+	}
+	state.Periods = nil
 	if err := yaml.Unmarshal(data, state); err != nil {
-		return nil, fmt.Errorf("parsing audit period state file: %w", err)
+		return nil, fmt.Errorf("audit period state file %s is corrupt (fix or remove it; it was not modified): %w", s.statePath(), err)
 	}
 	if state.Periods == nil {
-		state.Periods = make(map[string]*AuditPeriod)
+		return nil, fmt.Errorf("audit period state file %s is corrupt: it has no periods key (restore it or remove it; it was not modified)", s.statePath())
 	}
 
 	return state, nil
+}
+
+// Update runs fn on the current state and saves the result, holding a
+// cross-process lock for the whole load, change and save so concurrent grctool
+// processes cannot lose each other's changes. Nothing is saved if fn fails.
+func (s *PeriodStore) Update(fn func(*AuditPeriodState) error) error {
+	lock, err := filelock.Acquire(s.statePath()+".lock", filelock.DefaultTimeout)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	state, err := s.Load()
+	if err != nil {
+		return err
+	}
+	if err := fn(state); err != nil {
+		return err
+	}
+	return s.Save(state)
 }
 
 // Save writes audit period state to disk, creating the state directory if
@@ -133,40 +160,37 @@ func (s *PeriodStore) Upsert(p *AuditPeriod, now time.Time) error {
 		return err
 	}
 
-	state, err := s.Load()
-	if err != nil {
-		return err
-	}
-	if p.UpdatedAt.IsZero() {
-		p.UpdatedAt = now
-	}
-	state.Periods[p.Name] = p
-	state.UpdatedAt = now
-	return s.Save(state)
+	return s.Update(func(state *AuditPeriodState) error {
+		if p.UpdatedAt.IsZero() {
+			p.UpdatedAt = now
+		}
+		state.Periods[p.Name] = p
+		state.UpdatedAt = now
+		return nil
+	})
 }
 
 // Transition applies a validated state change to the named period and persists
 // the result. It returns an error if the period is unknown or the transition is
 // not permitted by the audit period state machine.
 func (s *PeriodStore) Transition(name string, to State, at time.Time, reason string) (*AuditPeriod, error) {
-	state, err := s.Load()
+	var out *AuditPeriod
+	err := s.Update(func(state *AuditPeriodState) error {
+		p, ok := state.Periods[name]
+		if !ok {
+			return fmt.Errorf("audit period %q not found", name)
+		}
+		if err := p.Transition(to, at, reason); err != nil {
+			return err
+		}
+		state.UpdatedAt = at
+		out = p
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	p, ok := state.Periods[name]
-	if !ok {
-		return nil, fmt.Errorf("audit period %q not found", name)
-	}
-	if err := p.Transition(to, at, reason); err != nil {
-		return nil, err
-	}
-
-	state.UpdatedAt = at
-	if err := s.Save(state); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return out, nil
 }
 
 // Active returns the periods that are currently accepting scheduled evidence

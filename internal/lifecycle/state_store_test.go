@@ -159,3 +159,61 @@ func TestEvidenceEntity_CompleteAfterAcceptance(t *testing.T) {
 		t.Fatal("AcceptedBefore applies to evidence tasks only")
 	}
 }
+
+// A zero-byte file or one without the entities key is corrupt, never "no
+// state": the next write would replace whatever it held.
+func TestEntityStateStore_EmptyOrKeylessFileIsCorrupt(t *testing.T) {
+	for name, content := range map[string]string{
+		"zero bytes":  "",
+		"whitespace":  "\n  \n",
+		"no key":      "updated_at: 2026-01-01T00:00:00Z\n",
+		"null key":    "entities: null\n",
+		"other shape": "- a\n- b\n",
+	} {
+		st := NewEntityStateStore(t.TempDir())
+		if err := os.WriteFile(st.Path(), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.Load(); err == nil {
+			t.Errorf("%s: Load must fail", name)
+		}
+		if _, err := st.Transition(NewPolicyStateMachine(), "p", "", PolicyReview, "", time.Now()); err == nil {
+			t.Errorf("%s: Transition must fail", name)
+		}
+		if got, _ := os.ReadFile(st.Path()); string(got) != content {
+			t.Errorf("%s: file rewritten: %q", name, got)
+		}
+	}
+	// A saved file with no entities is valid and loads.
+	st := NewEntityStateStore(t.TempDir())
+	if _, err := st.Transition(NewPolicyStateMachine(), "p", "", PolicyReview, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Load(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPeriodStore_EmptyOrKeylessFileIsCorrupt(t *testing.T) {
+	for name, content := range map[string]string{
+		"zero bytes": "",
+		"no key":     "updated_at: 2026-01-01T00:00:00Z\n",
+		"null key":   "periods: null\n",
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, auditPeriodStateFile)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ps := NewPeriodStore(dir)
+		if _, err := ps.Load(); err == nil {
+			t.Errorf("%s: Load must fail", name)
+		}
+		if err := ps.Update(func(*AuditPeriodState) error { return nil }); err == nil {
+			t.Errorf("%s: Update must fail", name)
+		}
+		if got, _ := os.ReadFile(path); string(got) != content {
+			t.Errorf("%s: file rewritten: %q", name, got)
+		}
+	}
+}

@@ -16,11 +16,13 @@
 package lifecycle
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
+
+	"github.com/grctool/grctool/internal/filelock"
 
 	"gopkg.in/yaml.v3"
 )
@@ -116,9 +118,6 @@ type EntityStateStore struct {
 	stateDir string
 }
 
-// entityStoreMu serializes read-modify-write cycles within a process.
-var entityStoreMu sync.Mutex
-
 // NewEntityStateStore creates a store rooted at the given state directory.
 func NewEntityStateStore(stateDir string) *EntityStateStore {
 	return &EntityStateStore{stateDir: stateDir}
@@ -129,23 +128,34 @@ func (s *EntityStateStore) Path() string {
 	return filepath.Join(s.stateDir, entityStateFile)
 }
 
+// lockPath is the lock file held across load, validate and save, so
+// concurrent grctool processes cannot lose each other's updates.
+func (s *EntityStateStore) lockPath() string { return s.Path() + ".lock" }
+
 // Load reads the state file. A missing file is an empty state. An unreadable
 // or corrupt file is an error naming the file; it is never treated as empty,
 // so a later write cannot overwrite it.
 func (s *EntityStateStore) Load() (*EntityStateFile, error) {
-	f := &EntityStateFile{Entities: map[EntityType]map[string]*EntityRecord{}}
+	f := &EntityStateFile{}
 	data, err := os.ReadFile(s.Path())
 	if err != nil {
 		if os.IsNotExist(err) {
+			f.Entities = map[EntityType]map[string]*EntityRecord{}
 			return f, nil
 		}
 		return nil, fmt.Errorf("reading lifecycle state file %s: %w", s.Path(), err)
+	}
+	// An existing file that is empty (for example truncated by a crash) or has
+	// no entities key is corrupt, not "no state": the next write would
+	// otherwise replace whatever it used to hold.
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("lifecycle state file %s is corrupt: it is empty (restore it or remove it; it was not modified)", s.Path())
 	}
 	if err := yaml.Unmarshal(data, f); err != nil {
 		return nil, fmt.Errorf("lifecycle state file %s is corrupt (fix or remove it; it was not modified): %w", s.Path(), err)
 	}
 	if f.Entities == nil {
-		f.Entities = map[EntityType]map[string]*EntityRecord{}
+		return nil, fmt.Errorf("lifecycle state file %s is corrupt: it has no entities key (restore it or remove it; it was not modified)", s.Path())
 	}
 	for t, m := range f.Entities {
 		for k, r := range m {
@@ -173,8 +183,11 @@ func (s *EntityStateStore) save(f *EntityStateFile) error {
 // and only matters when the file has no record for the entity. It returns the
 // state the entity was in.
 func (s *EntityStateStore) Transition(sm *StateMachine, key, legacy string, to State, reason string, at time.Time) (State, error) {
-	entityStoreMu.Lock()
-	defer entityStoreMu.Unlock()
+	lock, err := filelock.Acquire(s.lockPath(), filelock.DefaultTimeout)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Release()
 
 	f, err := s.Load()
 	if err != nil {

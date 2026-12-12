@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,13 +51,16 @@ func TestLoadState_EmptyFile(t *testing.T) {
 	}
 	s := NewScheduler(cfgs, dir, testhelpers.NewStubLogger())
 
-	state, err := s.LoadState()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	// A zero-byte file (for example truncated by a crash) is corrupt, not
+	// "no schedules", so the next write cannot silently replace it.
+	if _, err := s.LoadState(); err == nil || !strings.Contains(err.Error(), stateFile) {
+		t.Fatalf("expected an error naming %s, got %v", stateFile, err)
 	}
-	// Should return empty state with initialized Schedules map.
-	if state.Schedules == nil {
-		t.Error("expected non-nil Schedules map")
+	if err := s.MarkCompleted("hourly", time.Now()); err == nil {
+		t.Fatal("MarkCompleted must fail on a corrupt state file")
+	}
+	if data, _ := os.ReadFile(stateFile); len(data) != 0 {
+		t.Fatalf("file was modified: %q", data)
 	}
 }
 
@@ -73,12 +77,9 @@ func TestLoadState_NilSchedulesMap(t *testing.T) {
 	cfgs := []config.ScheduleConfig{}
 	s := NewScheduler(cfgs, dir, testhelpers.NewStubLogger())
 
-	state, err := s.LoadState()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if state.Schedules == nil {
-		t.Error("expected non-nil Schedules map after loading null schedules")
+	// No schedules key (null) is corrupt, not an empty state.
+	if _, err := s.LoadState(); err == nil || !strings.Contains(err.Error(), "no schedules key") {
+		t.Fatalf("expected a corrupt-file error, got %v", err)
 	}
 }
 

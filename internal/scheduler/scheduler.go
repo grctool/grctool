@@ -20,14 +20,15 @@
 package scheduler
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 	"gopkg.in/yaml.v3"
@@ -174,79 +175,77 @@ func (s *Scheduler) SchedulesForEvent(event string) []Schedule {
 	return matched
 }
 
-// stateMu serializes read-modify-write of the schedule state file within one
-// process, so concurrent MarkCompleted and MarkFailed calls cannot overwrite
-// each other. It does not coordinate separate grctool processes.
-var stateMu sync.Mutex
-
-// MarkCompleted records a successful schedule execution.
-func (s *Scheduler) MarkCompleted(name string, now time.Time) error {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-
+// updateState loads the schedule state, applies fn, and saves it while holding
+// a cross-process lock, so concurrent MarkCompleted and MarkFailed calls, in
+// this or another grctool process, cannot overwrite each other.
+func (s *Scheduler) updateState(fn func(*SchedulerState)) error {
+	lock, err := filelock.Acquire(s.statePath()+".lock", filelock.DefaultTimeout)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
 	state, err := s.LoadState()
 	if err != nil {
 		return fmt.Errorf("loading state: %w", err)
 	}
-
-	ss, ok := state.Schedules[name]
-	if !ok {
-		ss = &ScheduleState{Name: name}
-		state.Schedules[name] = ss
-	}
-
-	ss.LastRun = now
-	ss.RunCount++
-	ss.LastError = ""
-
-	// Compute next due time from the schedule's cron expression.
-	for _, sched := range s.schedules {
-		if sched.Name == name {
-			next, err := NextRun(sched.Cron, now)
-			if err == nil {
-				ss.NextDue = next
-			}
-			break
-		}
-	}
-
-	state.UpdatedAt = now
+	fn(state)
 	return s.SaveState(state)
+}
+
+// MarkCompleted records a successful schedule execution.
+func (s *Scheduler) MarkCompleted(name string, now time.Time) error {
+	return s.updateState(func(state *SchedulerState) {
+		ss, ok := state.Schedules[name]
+		if !ok {
+			ss = &ScheduleState{Name: name}
+			state.Schedules[name] = ss
+		}
+
+		ss.LastRun = now
+		ss.RunCount++
+		ss.LastError = ""
+
+		// Compute next due time from the schedule's cron expression.
+		for _, sched := range s.schedules {
+			if sched.Name == name {
+				next, err := NextRun(sched.Cron, now)
+				if err == nil {
+					ss.NextDue = next
+				}
+				break
+			}
+		}
+
+		state.UpdatedAt = now
+	})
 }
 
 // MarkFailed records a failed schedule execution.
 func (s *Scheduler) MarkFailed(name string, now time.Time, errMsg string) error {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-
-	state, err := s.LoadState()
-	if err != nil {
-		return fmt.Errorf("loading state: %w", err)
-	}
-
-	ss, ok := state.Schedules[name]
-	if !ok {
-		ss = &ScheduleState{Name: name}
-		state.Schedules[name] = ss
-	}
-
-	ss.LastRun = now
-	ss.RunCount++
-	ss.LastError = errMsg
-
-	// Compute next due time from the schedule's cron expression.
-	for _, sched := range s.schedules {
-		if sched.Name == name {
-			next, err := NextRun(sched.Cron, now)
-			if err == nil {
-				ss.NextDue = next
-			}
-			break
+	return s.updateState(func(state *SchedulerState) {
+		ss, ok := state.Schedules[name]
+		if !ok {
+			ss = &ScheduleState{Name: name}
+			state.Schedules[name] = ss
 		}
-	}
 
-	state.UpdatedAt = now
-	return s.SaveState(state)
+		ss.LastRun = now
+		ss.RunCount++
+		ss.LastError = errMsg
+
+		// Compute next due time from the schedule's cron expression.
+		for _, sched := range s.schedules {
+			if sched.Name == name {
+				next, err := NextRun(sched.Cron, now)
+				if err == nil {
+					ss.NextDue = next
+				}
+				break
+			}
+		}
+
+		state.UpdatedAt = now
+	})
 }
 
 // GetStatus returns the state of all schedules.
@@ -274,12 +273,17 @@ func (s *Scheduler) LoadState() (*SchedulerState, error) {
 		return nil, fmt.Errorf("reading state file: %w", err)
 	}
 
-	if err := yaml.Unmarshal(data, state); err != nil {
-		return nil, fmt.Errorf("parsing state file: %w", err)
+	// An existing file that is empty or has no schedules key is corrupt, not
+	// "no schedules": the next write would replace what it used to hold.
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("schedule state file %s is corrupt: it is empty (restore it or remove it; it was not modified)", s.statePath())
 	}
-
+	state.Schedules = nil
+	if err := yaml.Unmarshal(data, state); err != nil {
+		return nil, fmt.Errorf("schedule state file %s is corrupt (fix or remove it; it was not modified): %w", s.statePath(), err)
+	}
 	if state.Schedules == nil {
-		state.Schedules = make(map[string]*ScheduleState)
+		return nil, fmt.Errorf("schedule state file %s is corrupt: it has no schedules key (restore it or remove it; it was not modified)", s.statePath())
 	}
 
 	return state, nil
