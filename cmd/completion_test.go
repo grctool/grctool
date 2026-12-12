@@ -58,7 +58,7 @@ func TestCompleteTaskRefs(t *testing.T) {
 	}
 
 	// Test completion with prefix
-	completions, directive = completeTaskRefs(cmd, []string{}, "ET-00")
+	completions, _ = completeTaskRefs(cmd, []string{}, "ET-00")
 	if len(completions) > 0 {
 		// Verify format includes description
 		for _, comp := range completions {
