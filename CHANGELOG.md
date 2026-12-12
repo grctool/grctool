@@ -83,8 +83,11 @@ if you have a workspace from v0.0.5.
   audit period. `schedule run` exits 1 when some task failed.
 - `evidence update` exits 2 when no audit period covers today and you pass no
   `--period`, `--task` or `--all-tasks`.
-- `sync` exits non-zero when a submitted file, or a task's list of them, could
-  not be saved.
+- `sync` exits non-zero when a listing failed, or when a record, a submitted
+  file or a task's list of them could not be saved. What did succeed stays
+  saved. A failed listing used to exit 0.
+- `sync --procedures` is refused before anything is contacted. It synced nothing
+  and reported success.
 - `sync validate` exits non-zero when a local file is corrupt or missing.
 - `validate-data` exits non-zero on a critical issue, or when the score is below
   `--fail-below` or `validation.fail_below`.
@@ -105,11 +108,39 @@ if you have a workspace from v0.0.5.
   links between policies and controls. Restore those from your backup or version
   control, or add them with `control link`.
 
+**Records from Tugboat Logic**
+
+- Two providers may give unrelated records the same number. `sync` now finds its
+  record by provider and number. Before, it could overwrite an AccountableHQ
+  record of that number, and the next provider sync sent Tugboat's text there. A
+  Tugboat record whose number is in use is stored as `tugboat-<number>`. Records
+  an earlier sync already mixed up are not separated for you.
+- A value GRCTool works out itself, such as a task's priority or category, no
+  longer replaces one you stored. It only fills an empty field. An empty list
+  from Tugboat removes the links however it is written.
+- A local record file that cannot be read is not written over. `sync` names it,
+  syncs the rest and exits non-zero. A record it may hold is not stored until
+  you repair or move the file.
+- The file of a record that did not change is not written. Its
+  `last_sync_time` is therefore the sync that last changed it. `sync status` and
+  `index list` show when it was last seen.
+- `--incremental` and `--force` do the same as a plain `sync`: every sync reads
+  every record. The help now says so.
+- `index list` and `index lookup` no longer take a blank external ID for a link.
+- `sync` removes half-written documents that a stopped `sync` left more than an
+  hour ago.
+
 **Provider sync (AccountableHQ and Google Drive, both Preview)**
 
+- A field that AccountableHQ leaves out of an answer keeps its local value. One
+  it sends empty is cleared.
 - The first sync after an upgrade may report conflicts. Where GRCTool cannot
   prove a local record is unedited, it asks. It no longer trusts edit times.
+  No `conflict_policy`, per-document setting or schedule answers for you, and
+  `newest_wins` never does. Make both copies agree, or run `sync provider` with
+  `--conflict-policy local_wins` or `remote_wins`. The output prints the command.
 - A create with no clear answer is not sent again and is not linked for you.
+  HTTP 429 (too many requests) is a clear refusal, so that create is sent again.
   Use `--link REF=ID` to link it, `--unlink REF` to remove a link, and
   `--retry-create REF` to allow one new create.
 - A linked record that is missing at the provider fails every run until you

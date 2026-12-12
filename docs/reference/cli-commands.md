@@ -1115,9 +1115,15 @@ grctool provider status
 
 Download policies, controls and evidence tasks from Tugboat Logic, and the files submitted there. It needs `tugboat.base_url`.
 
+Every `sync` reads every record of the types you ask for: GRCTool knows no request for changes only. The file of a record that did not change is not written again.
+
+When a listing fails or a record cannot be stored, the rest is still synced and saved. The output names what failed, the sync is recorded as partial, and the command exits non-zero. A local file that cannot be read is never written over. A listed record that such a file may hold is not stored until you repair or move the file.
+
+A record of yours is Tugboat's when its `external_ids` name the Tugboat ID, or when an early version stored it under that number. When another record already uses the number as its ID, the Tugboat record gets its own, `tugboat-<number>`, and links to it use that.
+
 Submitted files are saved as `evidence download` saves them: under a safe name, checked, without replacing a file of yours, and not downloaded again while unchanged. A task's files are filed under the reference of its local record. A file that could not be saved (for example one with no readable collected date) is counted and named, and the command exits non-zero. A submission withdrawn at the provider is not retrieved; a copy saved earlier is kept.
 
-A list answer from Tugboat does not carry every field of a record. `sync` changes only what an answer carries and keeps the rest of your record. The links from tasks to controls come with the task list. Tugboat sends no links between policies and controls, so those are the ones you made.
+A list answer from Tugboat does not carry every field of a record. `sync` changes only what an answer carries and keeps the rest of your record. A field that is sent empty is cleared. A value that GRCTool works out itself, such as the priority or category of a task, fills an empty field and replaces nothing. Three of them follow their source while they are as GRCTool set them: a task's status (from "completed"), its next due date, and a policy description taken from the summary. The links from tasks to controls come with the task list. Tugboat sends no links between policies and controls, so those are the ones you made.
 
 Links that you added or removed with `control link` and `control unlink` are applied to the synced records. When Tugboat's answer differs from such a change, your change is kept and one line for each record says so. A `docs/link_edits.json` that cannot be read stops `sync` before anything is written.
 
@@ -1130,10 +1136,10 @@ grctool sync --dry-run
 | `--controls` | sync controls only |
 | `--dry-run` | show what would be synced without making changes |
 | `--evidence` | sync evidence tasks only |
-| `--force` | force full sync even if data is recent |
-| `--incremental` | perform incremental sync only |
+| `--force` | same as a sync without it: every sync reads every record |
+| `--incremental` | same as a sync without it: every sync reads every record and writes only those that changed |
 | `--policies` | sync policies only |
-| `--procedures` | sync procedures only |
+| `--procedures` | not supported: the command stops without syncing anything |
 
 <a id="sync-provider"></a>
 
@@ -1158,9 +1164,9 @@ grctool sync provider gdrive --direction outbound
 - `conflict_policy`, `policy_conflict_policies`, `--conflict-policy`, `--direction`, schedules and the first sync of a linked Doc do neither. Where `remote_wins`, `local_wins` or `newest_wins` would overwrite a side, the change waits and the output says so. A dry run shows the same report.
 - A waiting change is not an error. It is listed on each run until you settle it. A local edit to a policy whose Doc has not changed is sent with `--direction outbound` as before.
 - New Docs still become new policies, and Sheet rows still update controls and evidence tasks.
-- **Fields and links.** A pull changes only the fields the provider holds. AccountableHQ holds no links, so it changes none. The Drive control sheet shows links in "Mapped Policies" and "Mapped Evidence Tasks"; editing those cells changes no local link. A Drive pull keeps the line endings of the local file.
-- **Conflicts.** When both sides changed, the default `manual` policy shows both and changes nothing. Set `conflict_policy` in the provider settings or `sync.conflict_policy`, or pass `--conflict-policy`. After an upgrade, expect conflicts where GRCTool cannot prove a local record unedited.
-- **Lost creates.** A create with no clear answer is not sent again and is not linked for you. Look in the provider. If the record is there, `--link REF=ID`. If it is not, `--retry-create REF`.
+- **Fields and links.** A pull changes only the fields the provider holds. A field that AccountableHQ leaves out of an answer keeps its local value; one it sends empty is cleared. AccountableHQ holds no links, so it changes none. The Drive control sheet shows links in "Mapped Policies" and "Mapped Evidence Tasks"; editing those cells changes no local link. A Drive pull keeps the line endings of the local file.
+- **Conflicts.** When both sides changed, the default `manual` policy shows both and changes nothing. Set `conflict_policy` in the provider settings or `sync.conflict_policy`, or pass `--conflict-policy`. After an upgrade, expect conflicts where GRCTool cannot prove a local record unedited. Where no last synced copy exists, no setting, schedule or `newest_wins` decides: make both copies agree, or pass `--conflict-policy local_wins` or `remote_wins`, which then decides every conflict of that run.
+- **Lost creates.** A create with no clear answer is not sent again and is not linked for you. HTTP 429 is a refusal, and that create is sent again. Look in the provider. If the record is there, `--link REF=ID`. If it is not, `--retry-create REF`.
 - **Incomplete listings.** When a listing may be incomplete (AccountableHQ ignoring paging and giving no total, for example), the output says why. No record is reported as deleted from it and none is created. Look in the provider: `--link REF=ID` links a record that is there, and `--retry-create REF` sends one create for one that is not.
 - **Unreadable files.** While a local file of a record type cannot be read, no remote record of that type is imported.
 - **Missing records.** A linked record the provider no longer lists fails every run until you restore it or `--unlink` it. `--unlink REF --retry-create REF` publishes it again. An unlinked record is not published again by itself.
@@ -1179,7 +1185,7 @@ grctool sync provider gdrive --direction outbound
 |---|---|
 | `--accept strings` | Google Drive: apply a waiting change to a local policy, as REFERENCE=CHANGE as the report prints it |
 | `--all` | Sync every registered sync provider |
-| `--conflict-policy string` | Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual) |
+| `--conflict-policy string` | Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual). Where no last synced copy exists, only local_wins or remote_wins given here decides |
 | `--direction string` | Sync one way only: inbound (import), outbound (publish), or bidirectional (default) |
 | `--dry-run` | Report what would be synced without writing anything |
 | `--json` | Output in JSON format |
@@ -1194,7 +1200,7 @@ grctool sync provider gdrive --direction outbound
 
 #### grctool sync status
 
-Show each entity's last sync, conflicts and staleness.
+Show each entity's last sync, conflicts and staleness. The last sync is the last time a sync saw the record, also when nothing in it had changed.
 
 ```bash
 grctool sync status

@@ -82,7 +82,7 @@ tested against fake servers.
 
 - Sync compares content hashes and timestamps between GRCTool and AccountableHQ for each policy
 - When both sides have changed since the last sync, the policy is flagged as a conflict
-- [x] Conflict resolution policy is configurable per-policy or globally: `local_wins`, `remote_wins`, `manual`, `newest_wins` (consistent with ADR-010 conflict policies)
+- [x] Conflict resolution policy is configurable per-policy or globally: `local_wins`, `remote_wins`, `manual`, `newest_wins` (consistent with ADR-010 conflict policies). Without a last common copy, R3 applies
 - [x] `manual` conflicts are surfaced in CLI output with a diff showing both versions
 - Conflict resolution decisions are recorded in the audit trail
 - No data is overwritten without explicit policy configuration or user confirmation
@@ -112,7 +112,7 @@ tested against fake servers.
 
 - Sync cadence is configurable in `.grctool.yaml` (e.g., every 6 hours, daily, weekly)
 - Scheduled sync integrates with the GRCTool task scheduler (FEAT-003)
-- Scheduled sync uses the configured conflict resolution policy (no interactive prompts)
+- Scheduled sync uses the configured conflict resolution policy (no interactive prompts); a conflict without a last common copy waits for the operator (R3)
 - [x] Sync failures produce alerts via configured notification channels (log, webhook)
 - [x] A lock mechanism prevents concurrent sync operations from overlapping
 - [x] `grctool sync status` shows the last sync time, next scheduled sync, and any pending conflicts
@@ -146,7 +146,9 @@ already saved.
 Only a create that was sent and got no clear answer is lost. A provider says
 when nothing was sent, and the create is simply tried again next time, or when
 the record was made and a later step failed, and the record is linked and the
-failure reported. A create that sends nothing leaves an earlier lost one, and
+failure reported. An answer that refuses the create is clear, and HTTP 429 (too
+many requests) counts as a refusal: the create is sent again after the wait, and
+by the next sync if it is still refused. A create that sends nothing leaves an earlier lost one, and
 the permission to retry it, as they were.
 
 **R2. The last common copy changes only to what both sides were seen to hold in
@@ -168,6 +170,14 @@ If the read does not prove that the remote is unchanged, and local and remote
 differ, it is a conflict. An upgraded workspace takes a remote change only when
 stored data proves the local record unedited; an edit time proves nothing.
 
+Such a conflict is asked about and nothing is written on either side. A conflict
+policy from the configuration, a per-document setting and a schedule do not
+settle it. Only `--conflict-policy local_wins` or `--conflict-policy remote_wins`
+on the command line does, because that is how the operator answers; it decides
+every conflict of that run. `newest_wins` never settles it, wherever it is set.
+Making both copies agree settles it too. A field that the last common copy lacks
+is treated the same way.
+
 **R4. A write counts as stored only when the answer or a later read contains
 the field with the sent value.** A field missing from the answer is not
 confirmed: the run fails, the common copy is unchanged and the provider's
@@ -179,6 +189,11 @@ an error and nothing is taken from it. A provider that converts text, as a docum
 says which fields it converts. For those, the text it returns after an accepted
 write becomes the remote copy. Others, AccountableHQ included, stay strict.
 
+**A field an answer leaves out says nothing.** It is not empty and not changed: the
+local value is kept, nothing is sent because of it, and it does not count as
+seen on both sides. A field that is sent empty is cleared, also when the answer
+before left it out.
+
 **R5. What is checked is what is sent.** A server without PATCH is sent its own
 copy of the record with only the changed fields replaced. Every attempt follows
 a read of the whole record, unknown fields included, and any difference from
@@ -186,7 +201,7 @@ what the payload was built from stops the write as a conflict.
 
 **R6. Doubtful identity is reported and left alone.** Two local files with one
 native ID, or a remote ID linked twice, are not imported, exported or created.
-A new import takes a native ID no local record has. A create answered with a
+A new import takes a native ID that no local record has or is linked to. A create answered with a
 known ID is an error that links nothing.
 
 **R7. What grctool only reads, such as approval status, is taken over on every

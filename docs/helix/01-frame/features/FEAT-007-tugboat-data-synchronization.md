@@ -29,7 +29,7 @@ GRCTool synchronizes compliance data — policies, controls, and evidence tasks 
 
 ## Problem Statement
 
-Compliance data lives in Tugboat Logic's web application, but compliance engineers need this data locally for automated evidence generation, infrastructure mapping, and offline analysis. Without automated sync, teams manually export data or work from stale copies, leading to evidence generated against outdated controls, missed evidence tasks, and inconsistent policy references. Sync must be reliable, incremental, and produce deterministic output suitable for git tracking.
+Compliance data lives in Tugboat Logic's web application, but compliance engineers need this data locally for automated evidence generation, infrastructure mapping, and offline analysis. Without automated sync, teams manually export data or work from stale copies, leading to evidence generated against outdated controls, missed evidence tasks, and inconsistent policy references. Sync must be reliable, write only what changed, and produce deterministic output suitable for git tracking.
 
 ---
 
@@ -38,9 +38,9 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 ### Functional Requirements
 
 - FR-001: Full sync of policies, controls, and evidence tasks from Tugboat Logic API
-- FR-002: Incremental sync detecting changes since last successful sync
-- FR-003: Selective sync by resource type (`--policies`, `--controls`, `--evidence`)
-- FR-004: Force sync ignoring cache (`--force`)
+- FR-002: Every sync reads every record of the selected types, because no Tugboat request for changes only is known. A record that did not change is not written: neither its JSON file, nor its document, nor the reference ledger. The time of a sync is not a change; when each record was last seen is kept in `docs/sync_times`. `--incremental` is accepted and does the same as a sync without it
+- FR-003: Selective sync by resource type (`--policies`, `--controls`, `--evidence`). Procedures cannot be synced: `--procedures` is refused before anything is contacted or recorded
+- FR-004: `--force` is accepted and does the same as a sync without it: no sync relies on a cache
 - FR-005: Deterministic file naming: `{ReferenceID}_{NumericID}_{SanitizedName}.json`
 - FR-006: Sync metadata tracking (last sync time, entity hashes, provider source)
 - FR-007: Sync summary with statistics (new, updated, unchanged, errors)
@@ -49,11 +49,15 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - FR-010: Relationship preservation between policies, controls, and evidence tasks
 - FR-011: VCR (HTTP recording/playback) support for deterministic testing
 - FR-012: A full sync saves the files submitted in Tugboat, filed under the reference of the local task record and written by the same code as `evidence download` (FEAT-011). A file not saved is counted and named, and the command exits non-zero. A withdrawn submission is not retrieved, and nothing already saved is deleted
-- FR-013: Links added or removed with `grctool control link` and `unlink` (FEAT-012) are applied to the records a sync saves. Tugboat's list endpoints carry no links, so other links on a synced record are replaced by what the provider sends
+- FR-013: Links added or removed with `grctool control link` and `unlink` (FEAT-012) are applied to the records a sync saves. The other links of a synced record are replaced when an answer carries its links, and kept when it does not
+- FR-014: A fetched record is the stored one whose external ID for Tugboat it is. A number matches a local ID only for an early Tugboat record, which has no Tugboat external ID. When another record uses the number, the new record is stored as `tugboat-<number>`, and links to it use that ID
+- FR-015: A field an answer does not carry is kept, one it carries empty is cleared, and a value GRCTool derives fills only an empty field. A derived status, next due date or description follows its source while it is still the derived value
+- FR-016: A file that cannot be read or decoded, or that holds another record, is never written over. It is named, the other records are synced, and the command exits non-zero
+- FR-017: A failed listing or record makes the sync partial and the exit code non-zero. What succeeded stays saved
 
 ### Non-Functional Requirements
 
-- **Performance**: Full sync of 200+ policies, 1000+ controls, 500+ evidence tasks completes within 5 minutes; incremental sync within 30 seconds
+- **Performance**: Full sync of 200+ policies, 1000+ controls, 500+ evidence tasks completes within 5 minutes
 - **Reliability**: >99% success rate with automatic retries on transient failures; partial sync failures do not corrupt previously synced data
 - **Storage**: ~50MB for typical organization; JSON files optimized for git diff readability
 - **Security**: Bearer token transmitted only over HTTPS; credentials never included in synced data files
@@ -76,18 +80,18 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - [x] Sync reports total entities synced, time elapsed, and any errors
 - [x] Synced data includes all metadata: assignments, tags, frameworks, relationships
 
-### US-072: Incremental Sync [FEAT-007]
+### US-072: Repeated Sync Without Noise [FEAT-007]
 
 **As a** security engineer running daily syncs,
-**I want** incremental sync that only fetches changed data
-**so that** routine syncs are fast and generate minimal git diffs.
+**I want** a sync that writes only the records that changed
+**so that** routine syncs generate minimal git diffs.
 
 **Acceptance Criteria:**
 
-- [x] `grctool sync --incremental` fetches only entities changed since last sync
-- [x] Change detection uses content hashing to identify modifications
-- [x] Unchanged files are not rewritten (preserving git status)
-- [x] Incremental sync completes in seconds for typical change volumes
+- [x] Unchanged files are not rewritten by any sync (preserving git status); only the files in `docs/sync_times` change
+- [x] A record is compared with the stored one by content, without the time of the sync
+- [x] An unchanged record does not become stale in `sync status` while syncs still see it
+- [x] `--incremental` and its help say that every record is read. Fetching changed records only is not supported: no Tugboat request for it is known
 
 ### US-073: Selective Resource Sync [FEAT-007]
 
@@ -148,7 +152,6 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 | Metric | Target | Status |
 |--------|--------|--------|
 | Full sync reliability | >99% success rate | Met |
-| Incremental sync time | < 30 seconds for typical delta | Met |
 | Data completeness | 100% of Tugboat entities present locally after sync | Met |
 | File naming determinism | Identical sync runs produce identical filenames | Met |
 | VCR test coverage | All API interactions recorded for deterministic testing | Met |

@@ -177,7 +177,7 @@ type SyncService interface {
 
 **Usage Examples:**
 ```go
-// Incremental sync of all data types
+// Sync of all data types
 err := syncService.SyncAll()
 if err != nil {
     log.Errorf("sync failed: %v", err)

@@ -298,7 +298,7 @@ Execution of multiple related operations as a group, often for performance optim
 Standardized process for gathering, validating, and packaging evidence for audit purposes.
 
 ### **Incremental Sync**
-Data synchronization that only updates changed or new items since the last synchronization.
+A sync that writes only changed or new records. Every `grctool sync` does this, and it still reads every record.
 
 ### **Parallel Processing**
 Simultaneous execution of multiple operations to improve performance and reduce overall processing time.

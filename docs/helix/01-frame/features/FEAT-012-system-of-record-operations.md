@@ -188,7 +188,7 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 **Acceptance Criteria:**
 
 - [x] `--type policies`, `--type controls`, `--type evidence-tasks` each restrict the listing to that type
-- [x] `--provider tugboat` restricts the listing to entities carrying an external ID for that provider
+- [x] `--provider tugboat` restricts the listing to entities carrying an external ID for that provider that is not blank
 - [x] The two filters compose
 - [x] An unrecognized `--type` value is rejected with an error that names the valid types, rather than printing an empty listing
 - [x] An unrecognized `--provider` value is rejected with an error that names the valid providers, rather than looking like a provider with zero mapped entities
@@ -228,7 +228,7 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 - [x] Timestamps render as RFC 3339
 - [x] `--json` emits the full per-entity sync records
 - [x] Entities with no sync metadata are listed with `sync=-` rather than omitted, so gaps in coverage are visible
-- [x] Staleness is computed — `isStale` (`cmd/sync_status.go`) flags an entity stale when it has never synced or its newest per-provider `LastSyncTime` is older than `--stale-after` (default 7d, Go duration or day-suffix syntax); `sync status --stale` filters to stale entities, the summary line reports a stale count, table rows carry a `[STALE]` marker, and `--json` entries carry a `stale` field (grctool-d2064827)
+- [x] Staleness is computed — `isStale` (`cmd/sync_status.go`) flags an entity stale when it has never synced or the newest time a provider's sync saw it is older than `--stale-after` (default 7d, Go duration or day-suffix syntax); `sync status --stale` filters to stale entities, the summary line reports a stale count, table rows carry a `[STALE]` marker, and `--json` entries carry a `stale` field (grctool-d2064827)
 - [x] Output can be narrowed by entity type (`--type policy|control|evidence_task`) or provider (`--provider tugboat|accountablehq|gdrive`). An unknown value is rejected. A provider matches a non-empty external ID or sync metadata recorded for that provider
 
 ### US-125: Find and Understand Sync Conflicts [FEAT-012]
@@ -323,7 +323,7 @@ criterion above.
 |---|-----|----------|--------|
 | G1 | ~~`index list` advertises sync metadata it never renders~~ **Satisfied** | `indexEntry` (`cmd/index.go`) now carries `last_synced` and `conflict`, derived from each entity's `SyncMetadata` by `syncSummary`; both render as table columns and JSON fields, and the `Long` help for `index` and `index list` describes exactly this (grctool-592c47c7) | Operators see sync state alongside external IDs in one command, matching the help text. |
 | G2 | ~~Provider health is a boolean with the cause discarded~~ **Satisfied** | `ProviderInfo.Error` (`internal/interfaces/provider.go`) carries `TestConnection(ctx)`'s error text; `ListProviderInfo` (`internal/providers/registry.go`) populates it whenever a provider is unhealthy, and `provider status` renders it (truncated in the table, full under `--json`) (grctool-4e4ac3c0) | An unhealthy provider now reports its cause — bad credentials, wrong base URL, and network failure read as distinct messages. |
-| G3 | ~~`sync status` computes no staleness~~ **Satisfied** | `isStale` (`cmd/sync_status.go`) classifies an entity as stale when it has never synced or its newest per-provider `LastSyncTime` predates `--stale-after` (default 7d); `--stale` filters the listing, the summary counts stale entities, table rows mark them `[STALE]`, and `--json` carries a `stale` field per entity (grctool-d2064827) | An operator can list stale entities directly instead of eyeballing timestamps across the whole index. |
+| G3 | ~~`sync status` computes no staleness~~ **Satisfied** | `isStale` (`cmd/sync_status.go`) classifies an entity as stale when it has never synced or the newest time a provider's sync saw it predates `--stale-after` (default 7d); `--stale` filters the listing, the summary counts stale entities, table rows mark them `[STALE]`, and `--json` carries a `stale` field per entity (grctool-d2064827) | An operator can list stale entities directly instead of eyeballing timestamps across the whole index. |
 | G4 | ~~`validate-data` can never fail~~ **Satisfied** | Validators emit `Type: "critical"` for missing IDs, broken references, and duplicate identifiers (`internal/services/validation/service.go`; grctool-808d4468) | Non-zero exit is reachable; the command can serve as a CI gate. |
 | G5 | ~~Relationship validation is a stub~~ **Satisfied** | `ValidateRelationships` resolves policy/control/evidence-task references and reports broken edges as critical | Broken references are detected. |
 | G6 | ~~No CLI reverse lookup from external ID to master-index entity~~ **Satisfied** | `grctool index lookup --provider <name> --external-id <id> [--type policy\|control\|evidence_task] [--json]` (`cmd/index.go`) calls the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters; a miss exits non-zero with a clear message, `--json` emits a machine-readable `found: false` result (grctool-592c47c7) | The operator question "which entity is Tugboat 327992?" is answered directly from the CLI without grepping JSON. |
