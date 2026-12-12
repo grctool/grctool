@@ -91,8 +91,8 @@ func loadNamed[T any](fs interfaces.FileService, collection string) ([]T, []stri
 //
 // isNew says that no file holds the entity, so none is looked for: that reads
 // the whole collection. A file already at its place is another record and is
-// not replaced.
-func saveEntity[T any](fs interfaces.FileService, collection, name string, entity *T, idOf func(*T) string, isNew bool) error {
+// not replaced. list names the files to look for the entity in.
+func saveEntity[T any](fs interfaces.FileService, collection, name string, entity *T, idOf func(*T) string, isNew bool, list func(collection string) ([]string, error)) error {
 	path := fs.GetFullPath(collection, name)
 	if isNew {
 		if _, err := os.Lstat(path); err == nil {
@@ -118,7 +118,7 @@ func saveEntity[T any](fs interfaces.FileService, collection, name string, entit
 		return nil
 	}
 	newInfo, newErr := os.Stat(fs.GetFullPath(collection, name))
-	ids, err := fs.List(collection)
+	ids, err := list(collection)
 	if err != nil {
 		return err
 	}

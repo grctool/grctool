@@ -43,7 +43,7 @@ func TestSavingANewRecordReadsNoOther(t *testing.T) {
 	id := func(c *domain.Control) string { return c.ID }
 	for i := range 50 {
 		name := fmt.Sprintf("c%d", i)
-		require.NoError(t, saveEntity(files, "controls", name, &domain.Control{ID: name}, id, true))
+		require.NoError(t, saveEntity(files, "controls", name, &domain.Control{ID: name}, id, true, files.List))
 	}
 	assert.Equal(t, 50, files.saves)
 	assert.Zero(t, files.loads)

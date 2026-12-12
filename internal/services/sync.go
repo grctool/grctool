@@ -376,20 +376,13 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 
 	stats.Total = len(allTasks)
 
-	// First pass: process related controls and preserve existing reference IDs
+	// Process related controls.
 	var domainTasks []domain.EvidenceTask
 	for _, domainTask := range allTasks {
 		// Process reference IDs for related controls
 		refProcessor := domain.NewControlReferenceProcessor()
 		processedControls := refProcessor.ProcessControlReferences(domainTask.RelatedControls)
 		domainTask.RelatedControls = processedControls
-
-		// Check if we have an existing task with a reference ID
-		existingTask, getErr := s.storage.GetEvidenceTask(domainTask.ID)
-		if getErr == nil && existingTask.ReferenceID != "" {
-			// Preserve the existing reference ID
-			domainTask.ReferenceID = existingTask.ReferenceID
-		}
 
 		domainTasks = append(domainTasks, domainTask)
 		stats.Synced++
@@ -401,6 +394,15 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 	err = s.withAllocator(func(a *registry.Allocator) error {
 		s.evidenceTaskRegistry = a.Tasks
 		s.evidenceTaskFormatter.SetRegistry(a.Tasks)
+
+		// A stored task keeps its reference. All are looked up before the first
+		// is saved, so that none is found by what this sync stores.
+		for i := range domainTasks {
+			existing, getErr := s.storage.GetEvidenceTask(domainTasks[i].ID)
+			if getErr == nil && existing.ReferenceID != "" {
+				domainTasks[i].ReferenceID = existing.ReferenceID
+			}
+		}
 
 		for i := range domainTasks {
 			// Register/update the task in the registry (this modifies the task)
@@ -469,13 +471,14 @@ func (s *SyncService) storedTwinReference(kind, id string, boundRef func(string)
 
 // withAllocator runs fn with the reference allocator open: the cross-process
 // lock held, every ledger row and entity file counted, and the ledgers saved
-// when fn returns.
+// when fn returns. The storage reads each collection once for the whole of fn.
 func (s *SyncService) withAllocator(fn func(a *registry.Allocator) error) error {
 	a, err := registry.OpenAllocator(s.baseDir, s.storage, s.logger)
 	if err != nil {
 		return err
 	}
 	defer a.Close()
+	defer s.storage.Hold()()
 	for _, w := range a.Warnings {
 		s.logger.Warn(w)
 	}

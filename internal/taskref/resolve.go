@@ -71,9 +71,9 @@ func Resolve(tasks []domain.EvidenceTask, ref string) (*domain.EvidenceTask, err
 		}
 	}
 
-	if refNum, ok := parseNativeRefNumber(trimmed); ok {
+	if refNum, ok := NativeNumber(trimmed); ok {
 		for i := range tasks {
-			if n, ok := parseNativeRefNumber(tasks[i].ReferenceID); ok && n == refNum {
+			if n, ok := NativeNumber(tasks[i].ReferenceID); ok && n == refNum {
 				return &tasks[i], nil
 			}
 		}
@@ -90,10 +90,10 @@ func Resolve(tasks []domain.EvidenceTask, ref string) (*domain.EvidenceTask, err
 	return nil, &NotFoundError{Ref: ref}
 }
 
-// parseNativeRefNumber extracts the numeric portion of a native evidence
+// NativeNumber extracts the numeric portion of a native evidence
 // task reference such as "ET-0001", "ET1", or "ET 1". It reports false if s
 // does not match the native reference shape.
-func parseNativeRefNumber(s string) (int, bool) {
+func NativeNumber(s string) (int, bool) {
 	m := nativeRefPattern.FindStringSubmatch(strings.ToUpper(strings.TrimSpace(s)))
 	if m == nil {
 		return 0, false

@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/interfaces"
@@ -34,6 +35,7 @@ import (
 type FileStorage struct {
 	baseDir           string
 	mu                sync.RWMutex
+	lists             atomic.Int64 // of collections
 	filenameGenerator *utils.FilenameGenerator
 }
 
@@ -85,6 +87,7 @@ func (fs *FileStorage) List(collection string) ([]string, error) {
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
 
+	fs.lists.Add(1)
 	collectionDir := filepath.Join(fs.baseDir, collection)
 	files, err := os.ReadDir(collectionDir)
 	if err != nil {

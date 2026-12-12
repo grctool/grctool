@@ -152,8 +152,9 @@ func embeddedControl(control domain.Control) domain.Control {
 	return control
 }
 
-func (us *Storage) controlsByID() (map[string]domain.Control, []domain.Control, error) {
-	all, err := us.GetAllControls()
+// controlsByID returns the controls in which those the values name are found.
+func (us *Storage) controlsByID(values ...string) (map[string]domain.Control, []domain.Control, error) {
+	all, err := recordsFor[domain.Control](us, us.controlsPath(), values...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -188,7 +189,7 @@ func (us *Storage) ApplyTaskLinkEdit(task *domain.EvidenceTask, edit *LinkEdit) 
 	if edit == nil {
 		return nil
 	}
-	byID, all, err := us.controlsByID()
+	byID, all, err := us.controlsByID(slices.Concat(edit.Removed, edit.Added, task.Controls)...)
 	if err != nil {
 		return err
 	}
@@ -237,7 +238,7 @@ func (us *Storage) ApplyPolicyLinkEdit(policy *domain.Policy, edit *LinkEdit) er
 	if edit == nil {
 		return nil
 	}
-	byID, _, err := us.controlsByID()
+	byID, _, err := us.controlsByID(slices.Concat(edit.Removed, edit.Added)...)
 	if err != nil {
 		return err
 	}

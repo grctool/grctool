@@ -35,7 +35,8 @@ type Storage struct {
 	filenameGenerator *utils.FilenameGenerator
 	docsDir           string // Directory for synced documents
 	dataDir           string
-	paths             config.StoragePaths // Configured paths
+	paths             config.StoragePaths   // Configured paths
+	held              map[string]*fileIndex // by collection; see Hold
 }
 
 // Ensure Storage implements the StorageService interface
@@ -110,7 +111,7 @@ func (us *Storage) savePolicy(policy *domain.Policy, isNew bool) error {
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.policiesPath(), filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID }, isNew)
+	return saveRecord(us, us.policiesPath(), filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID }, isNew)
 }
 
 // SaveControl saves a control with unified filename pattern
@@ -135,7 +136,7 @@ func (us *Storage) saveControl(control *domain.Control, isNew bool) error {
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.controlsPath(), filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID }, isNew)
+	return saveRecord(us, us.controlsPath(), filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID }, isNew)
 }
 
 // SaveEvidenceTask saves an evidence task with unified filename pattern
@@ -160,7 +161,7 @@ func (us *Storage) saveEvidenceTask(task *domain.EvidenceTask, isNew bool) error
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.evidenceTasksPath(), filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID }, isNew)
+	return saveRecord(us, us.evidenceTasksPath(), filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID }, isNew)
 }
 
 // GetPolicyByReferenceAndID retrieves a policy by reference ID and numeric ID
@@ -276,7 +277,7 @@ func (us *Storage) GetEvidenceTaskByExternalID(provider, externalID string) (*do
 
 // GetPolicy retrieves a policy by ID (numeric, reference ID, or filename)
 func (us *Storage) GetPolicy(id string) (*domain.Policy, error) {
-	policies, err := us.GetAllPolicies()
+	policies, err := recordsFor[domain.Policy](us, us.policiesPath(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +309,7 @@ func (us *Storage) GetPolicy(id string) (*domain.Policy, error) {
 
 // GetControl retrieves a control by ID (numeric, reference ID, or filename)
 func (us *Storage) GetControl(id string) (*domain.Control, error) {
-	controls, err := us.GetAllControls()
+	controls, err := recordsFor[domain.Control](us, us.controlsPath(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -342,7 +343,7 @@ func (us *Storage) GetControl(id string) (*domain.Control, error) {
 // (ET-0001, ET0001, ET 0001), or external ID. See ResolveEvidenceTask for
 // the resolution order.
 func (us *Storage) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
-	tasks, err := us.GetAllEvidenceTasks()
+	tasks, err := recordsFor[domain.EvidenceTask](us, us.evidenceTasksPath(), id)
 	if err != nil {
 		return nil, err
 	}

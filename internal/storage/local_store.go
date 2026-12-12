@@ -311,7 +311,7 @@ func (lds *LocalDataStore) SavePolicy(policy *domain.Policy) error {
 		"json",
 	)
 
-	return saveEntity(lds.fileStorage, lds.policiesPath, filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID }, false)
+	return saveEntity(lds.fileStorage, lds.policiesPath, filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID }, false, lds.fileStorage.List)
 }
 
 func (lds *LocalDataStore) GetPolicy(id string) (*domain.Policy, error) {
@@ -391,7 +391,7 @@ func (lds *LocalDataStore) SaveControl(control *domain.Control) error {
 		"json",
 	)
 
-	return saveEntity(lds.fileStorage, lds.controlsPath, filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID }, false)
+	return saveEntity(lds.fileStorage, lds.controlsPath, filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID }, false, lds.fileStorage.List)
 }
 
 func (lds *LocalDataStore) GetControl(id string) (*domain.Control, error) {
@@ -475,7 +475,7 @@ func (lds *LocalDataStore) SaveEvidenceTask(task *domain.EvidenceTask) error {
 		"json",
 	)
 
-	return saveEntity(lds.fileStorage, lds.evidenceTasksPath, filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID }, false)
+	return saveEntity(lds.fileStorage, lds.evidenceTasksPath, filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID }, false, lds.fileStorage.List)
 }
 
 // GetEvidenceTask retrieves an evidence task by ID, native reference
