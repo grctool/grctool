@@ -356,7 +356,7 @@ func initToolRegistry() {
 
 	// Initialize global provider registry from config. Install runs first so
 	// tugboat, accountablehq, and gdrive have factories. EffectiveProviders
-	// keeps an implicit Tugboat entry when the providers list is empty.
+	// adds Tugboat from its own block to the providers listed.
 	provLog := logger.WithComponent("providers")
 	register.Install()
 	providers.InitGlobalRegistry(config.ProvidersConfig{

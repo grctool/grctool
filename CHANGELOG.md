@@ -159,6 +159,8 @@ if you have a workspace from v0.0.5.
 - Only a task's Tugboat link names it in Tugboat. A number that another provider
   gave is no longer used, so another task's files are not saved under it. Tasks
   that v0.0.5 synced from Tugboat keep working without a link.
+- `evidence download` finds Tugboat also when another provider, such as
+  AccountableHQ, is listed under `providers.providers`.
 - `evidence download --window` and `--end-date` include submissions collected at
   any time on the last day. With `--list-only --output json`, a task without a
   provider ID gives the usual document with an empty list, and `quiet` prints

@@ -268,6 +268,21 @@ func TestEffectiveProviders_ExplicitListUnchanged(t *testing.T) {
 	assert.Equal(t, explicit, got[0])
 }
 
+func TestEffectiveProviders_TugboatStaysBesideOthers(t *testing.T) {
+	t.Parallel()
+	app := &config.Config{
+		Tugboat:   config.TugboatConfig{BaseURL: "https://example.invalid"},
+		Providers: config.ProvidersConfig{Providers: []config.ProviderConfig{{Name: "accountablehq", Type: "accountablehq", Enabled: true}}},
+	}
+	got := EffectiveProviders(app)
+	require.Len(t, got, 2)
+	assert.Equal(t, "accountablehq", got[0].Name)
+	assert.Equal(t, "tugboat", got[1].Name)
+	assert.Len(t, app.Providers.Providers, 1, "the configuration is not changed")
+	app.Tugboat.BaseURL = ""
+	assert.Len(t, EffectiveProviders(app), 1)
+}
+
 func TestInitGlobalRegistry_Empty(t *testing.T) {
 	log := testLogger(t)
 	saved := globalRegistry

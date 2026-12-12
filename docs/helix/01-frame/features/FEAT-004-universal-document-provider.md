@@ -33,8 +33,8 @@ allocated reference is rejected. Provider sync pull binds new entities through
 `LedgerBinder` (`internal/sync/orchestrator.go`). Startup registers `tugboat`,
 `accountablehq`, and `gdrive` factories from `internal/providers/register`
 (`register.Install`, called by `cmd/root.go` before `InitGlobalRegistry`).
-`initToolRegistry` passes `EffectiveProviders`, so an implicit Tugboat entry
-is included when the providers list is empty. There is no
+`initToolRegistry` passes `EffectiveProviders`, so a Tugboat entry
+from the top-level `tugboat` block is added to the providers listed. There is no
 `internal/providers/builtin` package. Acceptance history that is actually in
 the tree is `AR-2026-04-01-repo` and `AR-2026-06-17-repo`. Later reconciliation
 is `docs/helix/06-iterate/alignment-reviews/AR-2026-12-04-repo.md`.

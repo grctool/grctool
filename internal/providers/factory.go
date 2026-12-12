@@ -6,6 +6,7 @@ package providers
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -113,21 +114,23 @@ func InitFromConfig(cfg config.ProvidersConfig, registry *ProviderRegistry, log 
 }
 
 // EffectiveProviders returns the provider entries to register for an
-// application config. When the config declares no providers explicitly but
-// Tugboat Logic is configured, an implicit Tugboat entry is synthesized.
+// application config. When Tugboat Logic is configured in the top-level tugboat
+// block, the only place for it, an implicit entry for it comes after the ones
+// listed. Without it, enabling another provider would take Tugboat away from
+// the commands that look it up, such as evidence download.
 // Connection fields from the legacy tugboat block are copied into settings
 // so the tugboat factory can build a client. Secret values are not logged.
 func EffectiveProviders(app *config.Config) []config.ProviderConfig {
 	if app == nil {
 		return nil
 	}
-	if len(app.Providers.Providers) > 0 {
-		return app.Providers.Providers
+	listed := app.Providers.Providers
+	if !app.LegacyTugboatConfigured() || slices.ContainsFunc(listed, func(pc config.ProviderConfig) bool {
+		return strings.EqualFold(strings.TrimSpace(pc.Type), "tugboat") || strings.EqualFold(strings.TrimSpace(pc.Name), "tugboat")
+	}) {
+		return listed
 	}
-	if !app.LegacyTugboatConfigured() {
-		return nil
-	}
-	return []config.ProviderConfig{implicitTugboat(app.Tugboat)}
+	return append(slices.Clone(listed), implicitTugboat(app.Tugboat))
 }
 
 func implicitTugboat(tb config.TugboatConfig) config.ProviderConfig {

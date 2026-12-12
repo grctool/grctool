@@ -183,7 +183,7 @@ Every answer to an upload is read by this table, in `internal/tugboat/collector_
 - **Yes**: `success` is true; `status`, a one-word message, or an answer of one word is `accepted`, `success`, `succeeded`, `successful`, `ok`, `created`, `received`, `submitted`, `complete` or `completed`.
 - **No**: `success` is false; the same places hold `failed`, `failure`, `error`, `errors`, `rejected`, `invalid`, `denied`, `refused` or `unsuccessful`; a text starts with `error:` or `failure:`; or `error` or `errors` holds something. An error field is judged by its type and length: null, false, zero, a blank text and an empty list or object hold nothing.
 - **Unclear**: any other `success` or `status`, or a one-word message such as `pending`. Also a message with a word such as `not`, `failed` or `pending`, and text that starts like JSON or a web page but is not a JSON object or text value.
-- Field names are read without regard to letter case, and a repeated field counts each time. A no, or a `pending`, `queued`, `processing` or `unknown`, in an inner object or list keeps a success from being clear. A yes there is not a success. `detail` is read like `message`.
+- Field names are read without regard to letter case, and a repeated field counts each time. A no, or a word such as `pending`, `queued`, `processing` or `unknown`, also within a status such as `validation_failed`, in an inner object or list keeps a success from being clear. A yes there is not a success. `detail` is read like `message`.
 
 A connection that breaks after the file was sent is unknown too.
 

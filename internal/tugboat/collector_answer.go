@@ -57,9 +57,9 @@ var (
 	// What a status, or an answer or message of one word, can say.
 	collectorYes     = []string{"accepted", "success", "succeeded", "successful", "ok", "created", "received", "submitted", "complete", "completed"}
 	collectorNo      = []string{"failed", "failure", "error", "errors", "rejected", "invalid", "denied", "refused", "unsuccessful"}
-	collectorWaiting = []string{"pending", "queued", "processing", "unknown"}
+	collectorWaiting = []string{"pending", "queued", "processing", "waiting", "awaiting", "unknown"}
 	// Words in a sentence that keep a success from being clear.
-	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "awaiting"}, collectorNo, collectorWaiting)
+	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable"}, collectorNo, collectorWaiting)
 )
 
 // collectorAnswer is what an answer says. A field can be there more than once.
@@ -189,8 +189,12 @@ func (a *collectorAnswer) readFields(fields []jsonField, top bool) {
 		}
 		if !top {
 			// A status of something else in the answer need not be one we know,
-			// but a no or a wait there keeps a success from being clear.
-			said = collectorAnswer{no: said.no, doubts: said.doubts || field.name == "status" && slices.Contains(collectorWaiting, oneWord(text))}
+			// but a no or a wait there keeps a success from being clear, also
+			// as one word of it: validation_failed, pending_review.
+			if field.name == "status" {
+				said.sentence(text)
+			}
+			said = collectorAnswer{no: said.no, doubts: said.doubts}
 		}
 		a.yes, a.no, a.unclear = a.yes || said.yes, a.no || said.no, a.unclear || said.unclear
 		a.doubts = a.doubts || said.doubts
@@ -211,13 +215,9 @@ func (a *collectorAnswer) readInner(value json.RawMessage) {
 	}
 }
 
-func oneWord(text string) string {
-	return strings.ToLower(strings.TrimRight(strings.TrimSpace(text), ".!"))
-}
-
 // word reads a status.
 func (a *collectorAnswer) word(text string) {
-	word := oneWord(text)
+	word := strings.ToLower(strings.TrimRight(strings.TrimSpace(text), ".!"))
 	switch {
 	case slices.Contains(collectorYes, word):
 		a.yes = true

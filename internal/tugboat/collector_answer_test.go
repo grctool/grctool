@@ -37,6 +37,8 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"success":`, `200 {"success"`, `200 "success`, `200 ["success"]`, `201 {"success"`,
 			`200 {"success":true,"results":[{"message":"The file was rejected"}]}`, `200 {"success":true,"results":[{"status":"pending"}]}`,
 			`200 {"success":true,"message":"Upload pending review"}`, `200 {"success":true,"results":[{"status":"Queued."}]}`,
+			`200 {"success":true,"results":[{"status":"validation_failed"}]}`, `200 {"success":true,"results":[{"status":"pending_review"}]}`,
+			`200 {"success":true,"file":{"status":"NOT-STORED"}}`,
 			`202 `, `202 {"success":true}`, `202 {"success":false}`, `202 {"success":false,"status":"pending"}`, `202 rejected`,
 			`203 {"success":true}`, `204 `, `206 {"success":true}`, `302 `, `500 {"success":false}`, `502 bad`, `503 {"success":true}`,
 			`200 {"success":true,"status":"pending"}`, `200 {"success":true,"status":"failed"}`, `200 {"success":false,"status":"accepted"}`,

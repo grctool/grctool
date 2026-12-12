@@ -41,7 +41,7 @@ func TestReviewB6_DownloadUsesOnlyTheTugboatID(t *testing.T) {
 	for name, record := range map[string]string{
 		"v0.0.5 record": `{"id":"328001","reference_id":"ET-0001","name":"Access review"}`,
 		"v0.0.5 record linked later": `{"id":"328001","reference_id":"ET-0001","name":"Access review",` +
-			`"tugboat_url":"https://example.test/evidence/328001","external_ids":{"accountablehq":"9"}}`,
+			`"external_ids":{"accountablehq":"9","tugboat":"328001"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, dir := newDownloadFixture(t)
@@ -51,6 +51,21 @@ func TestReviewB6_DownloadUsesOnlyTheTugboatID(t *testing.T) {
 			assertArchiveContent(t, evidenceArchive(t, dir), "users.csv", "my users")
 		})
 	}
+}
+
+// Tugboat has its own block in the configuration, so a list of other providers
+// does not take it away.
+func TestDownload_WorksBesideAnotherProvider(t *testing.T) {
+	f, _, dir := twoProviders(t)
+	f.oneTask("")
+	mustRun(t, dir, "sync")
+	f.addFile(44, "users.csv", "my users")
+	for _, flags := range [][]string{nil, {"--provider", "tugboat"}} {
+		mustRun(t, dir, append([]string{"evidence", "download", "ET-0001"}, flags...)...)
+		assertArchiveContent(t, evidenceArchive(t, dir), "users.csv", "my users")
+		require.NoError(t, os.RemoveAll(evidenceArchive(t, dir)))
+	}
+	assert.Contains(t, mustRun(t, dir, "provider", "status"), "tugboat")
 }
 
 // B13: the last day of a window includes a submission with a time.
