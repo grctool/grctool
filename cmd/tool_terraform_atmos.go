@@ -32,7 +32,8 @@ files in a folder named stacks or environments, and files whose name ends in
 
 The report has the Terraform components of each stack with their variables,
 the differences between environments, and what the checks found in the stack
-files and in the Terraform code of the components. Secrets are left out.
+files and in the Terraform code of the components. Secrets that it can
+recognise are left out.
 
 Imports are not followed and nothing is read from a cloud account. The report
 names what could not be read. The command fails if there is no stack at all.

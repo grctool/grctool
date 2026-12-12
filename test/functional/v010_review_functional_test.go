@@ -278,8 +278,8 @@ func TestEvidence_RejectsStoredFailedCollections(t *testing.T) {
 	require.NoError(t, err)
 	filler := strings.Repeat("The report names who has access to the review. ", 60)
 	for name, content := range map[string]string{
-		"review.md":              "# Evidence for Task 31\n\n" + filler + "\n\n### 1. Terraform-Scanner\n\n**Resource:** NOT COLLECTED. " + failure + "\n\n",
-		"review_v005.md":         "# Evidence for Task 31\n\n" + filler + "\n\n### 2. Terraform\n\n**Resource:** " + failure + "\n\n",
+		"review.md":              "# Evidence for Task 31\n\n**Generated:** 2026-10-02 10:11:12\n\n" + filler + "\n\n### 1. Terraform-Scanner\n\n**Resource:** NOT COLLECTED. " + failure + "\n\n",
+		"review_v005.md":         "# Evidence for Task 31\n\n**Generated:** 2026-10-02 10:11:12\n\n" + filler + "\n\n### 2. Terraform\n\n**Resource:** " + failure + "\n\n",
 		"review.csv":             "Source,Type,Description,Content,Metadata\n1,docs,\"" + filler + "\",\"x\",\"{}\"\n2,terraform-scanner,\"NOT COLLECTED. " + failure + "\",\"\",\"{}\"\n",
 		"review.json":            `{"task_id":"31","synthesis":"` + filler + `","sources":[` + source(failure) + `]}`,
 		"evidence-generator.txt": answer,
@@ -554,7 +554,7 @@ func TestGitHubPermissions_ShowsPushLimits(t *testing.T) {
 	f.gets[rules] = list{object{"type": "update", "ruleset_source": "acme"}}
 	assert.Equal(t, "| release/1 | no | 0 | none | rulesets: unless on their bypass list | blocked | allowed | those on the bypass list of the ruleset (GitHub does not name them here) |", row())
 	f.gets[rules] = list{object{"type": "pull_request", "ruleset_source": "acme", "parameters": object{"required_approving_review_count": 1}}}
-	assertAll(t, row(), "| nobody, a pull request is required |")
+	assertAll(t, row(), "| a pull request is required, except for those on the bypass list of the ruleset (GitHub does not name them here) |")
 	f.gets[rules] = list{
 		object{"type": "workflows", "ruleset_source": "acme", "parameters": object{"workflows": list{object{"path": ".github/workflows/scan.yml"}}}},
 		object{"type": "code_scanning", "ruleset_source": "acme", "parameters": object{"code_scanning_tools": list{object{"tool": "CodeQL"}}}},
@@ -564,6 +564,14 @@ func TestGitHubPermissions_ShowsPushLimits(t *testing.T) {
 	assertAll(t, row(), "| allowed | allowed | no limit |")
 	f.gets[acme+"/branches/release%2F1/protection"] = object{"lock_branch": object{"enabled": true}}
 	assertAll(t, row(), "| nobody, the branch is locked |")
+
+	reviews := object{"required_approving_review_count": 1}
+	f.gets[acme+"/branches/release%2F1/protection"] = object{"required_pull_request_reviews": reviews, "enforce_admins": object{"enabled": true}}
+	assertAll(t, row(), "| nobody, a pull request is required |")
+	reviews["bypass_pull_request_allowances"] = object{"users": list{object{"login": "release-bot"}}, "teams": list{}, "apps": list{}}
+	assertAll(t, row(), "| a pull request is required, except for release-bot |")
+	f.gets[acme+"/branches/release%2F1/protection"] = object{"required_pull_request_reviews": reviews}
+	assertAll(t, row(), "| a pull request is required, except for release-bot, administrators |")
 }
 
 // Schedule and update give a searching tool the name of the task, as
@@ -609,4 +617,71 @@ func TestHelp_MarksRequiredScanPaths(t *testing.T) {
 	out, code = run("tool", "terraform-hcl-parser")
 	assert.Equal(t, 1, code, "%s", out)
 	assertAll(t, out, `required flag(s) "scan-paths" not set`)
+}
+
+// What follows holds the findings of the recheck.
+
+// A person's report can quote a failed collection.
+func TestEvidence_KeepsAReportThatQuotesAFailure(t *testing.T) {
+	run, window := v010Workspace(t, newGitHubFixture(t), "evidence-task-list")
+	require.NoError(t, os.MkdirAll(window, 0o755))
+	report := "# Evidence for Task ET-0001\n\n## Review of October failures\n\nThe tool logged:\n\n```\n**Resource:** Tool terraform-scanner failed: no folder\n```\n\nAlice checked the corrected list. All 45 accounts are approved.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(window, "report.md"), []byte(report), 0o600))
+	out, code := run("evidence", "review", "ET-0001", "--window", currentQuarter())
+	require.Equal(t, 0, code, "%s", out)
+	assertNone(t, out, "not complete evidence")
+	out, _ = run("evidence", "evaluate", "ET-0001", "--window", currentQuarter())
+	assertNone(t, out, "not complete evidence")
+}
+
+// The rules of a branch that is gone are not known.
+func TestGitHubReviewAnalyzer_MissingBaseGivesNoVerdict(t *testing.T) {
+	f := newGitHubFixture(t)
+	f.gets["/repos/acme/app"].(object)["default_branch"] = "release/1"
+	f.gets[acme+"/branches"] = list{object{"name": "release/1", "protected": true}}
+	content, facts := f.facts("github-review-analyzer")
+	assertAll(t, content, "| at least 1 (default) | unknown, the branch main is no longer there, nor are its rules |", "Meet the rule: 0 of 2")
+	assertNull(t, facts, "merged_prs_meeting_rule")
+}
+
+func TestTerraform_KnowsWhereSecretsAreStored(t *testing.T) {
+	f := newTerraformFixture(t, "code", map[string]string{"main.tf": `
+resource "aws_secretsmanager_secret_version" "file" {
+  secret_string = templatefile("${path.module}/app.tftpl", { auth = "canary-template" })
+}
+resource "aws_secretsmanager_secret_version" "api" {
+  secret_string = jsonencode({ key = "canary-key" })
+}
+resource "aws_secretsmanager_secret_version" "reference" {
+  secret_string = jsonencode({ key = var.kept_reference })
+}
+resource "aws_ssm_parameter" "app" {
+  name  = "/prod/auth"
+  type  = "SecureString"
+  value = "canary-parameter"
+}
+resource "aws_ssm_parameter" "level" {
+  name  = "/prod/level"
+  type  = "String"
+  value = "kept-level"
+}
+resource "azurerm_key_vault_secret" "db" {
+  name  = "kept-vault-name"
+  value = "canary-vault"
+}
+resource "kubernetes_secret" "app" {
+  data = { user = "canary-data" }
+}
+resource "aws_elasticache_replication_group" "cache" {
+  auth_token                 = var.auth_token
+  auth_token_update_strategy = "ROTATE"
+}
+`})
+	parsed := f.evidence("terraform-hcl-parser", "--scan-paths", filepath.Join(f.dir, "code"), "--output-format", "detailed")
+	for _, out := range []string{f.evidence("terraform-scanner"), parsed, f.evidence("terraform-scanner", "--output-format", "csv")} {
+		assertNone(t, out, "canary-")
+		assertAll(t, out, "var.kept_reference", "kept-level", "kept-vault-name", "ROTATE")
+	}
+	assertNone(t, parsed, "auth_token_update_strategy holds a secret")
+	assertAll(t, f.evidence("terraform-scanner", "--pattern", "ROTATE"), "aws_elasticache_replication_group")
 }

@@ -25,6 +25,7 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"success":true,"message":"stored, 0 errors"}`, `200 {"success":true,"message":"Thanks"}`,
 			`200 {"success":true,"task":{"status":"open"}}`, `200 {"success":true,"results":[{"success":"true"}]}`,
 			`200 {"status":"accepted","message":"File accepted successfully. Errors: 0"}`, `200 {"success":true,"message":"errors: none"}`,
+			`200 {"success":true,"message":"accepted: 1, failed: 0"}`, `200 {"success":true,"message":"Stored without errors. Failures: 0."}`,
 			`201 {"id":7}`, `201 {}`, `201 {"id":7,"error":null,"message":""}`,
 		},
 		collectorRejected: {
@@ -43,6 +44,9 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"success":true,"results":[{"success":"false"}]}`, `200 {"success":true,"results":[{"success":null}]}`,
 			`200 {"success":true,"results":[{"message":"validationFailed"}]}`, `200 {"success":true,"message":"validationFailed"}`,
 			`200 {"success":true,"message":"Errors: 3"}`, `200 {"success":true,"message":"rejected: 0 rows accepted"}`,
+			`200 {"status":"accepted","message":"Errors: 0, rejected: 2"}`, `200 {"status":"accepted","message":"Errors: 0, failures: 2"}`,
+			`200 {"status":"accepted","message":"Errors: 0 rejected: 2"}`, `200 {"success":true,"message":"10 errors"}`,
+			`200 {"success":true,"results":[{"message":"Errors: no matching task"}]}`,
 			`200 {"success":true,"results":[{"status":"in_progress"}]}`, `200 {"success":true,"results":[{"status":"cancelled"}]}`,
 			`200 {"success":true,"results":[{"status":"HELD"}]}`, `200 {"success":true,"message":"upload in progress"}`,
 			`202 `, `202 {"success":true}`, `202 {"success":false}`, `202 {"success":false,"status":"pending"}`, `202 rejected`,

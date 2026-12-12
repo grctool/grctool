@@ -22,8 +22,10 @@ const FailedAdvice = "this file is not complete evidence: evidence-generator wro
 // words NOT COLLECTED came after v0.0.5.
 var (
 	failedSource   = regexp.MustCompile(`^(NOT COLLECTED\. )?Tool \S+ failed: `)
-	failedMarkdown = regexp.MustCompile(`(?m)^\*\*Resource:\*\* (NOT COLLECTED\. )?Tool \S+ failed: `)
-	failedRow      = regexp.MustCompile(`(?m)^\d+,[^,"\n]*,"(NOT COLLECTED\. )?Tool \S+ failed: `)
+	failedMarkdown = regexp.MustCompile(`(?m)^### \d+\. .*\n\n\*\*Resource:\*\* (NOT COLLECTED\. )?Tool \S+ failed: `)
+	// A report that a person wrote can have the same title and quote a failure.
+	generated = regexp.MustCompile(`^# Evidence for Task .*\n\n\*\*Generated:\*\* \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\n`)
+	failedRow = regexp.MustCompile(`(?m)^\d+,[^,"\n]*,"(NOT COLLECTED\. )?Tool \S+ failed: `)
 )
 
 // Reason says why a stored file is no evidence. It is empty for any other file.
@@ -40,13 +42,13 @@ func Reason(content []byte) string {
 // failedCollection looks at each form in which evidence-generator reports: the
 // three output formats, its JSON answer, and that answer as a command prints it.
 func failedCollection(content []byte, depth int) bool {
-	content = bytes.TrimSpace(content)
+	content = bytes.TrimSpace(bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n")))
 	if depth == 0 || !bytes.Contains(content, []byte("failed: ")) {
 		return false
 	}
 	switch {
 	case bytes.HasPrefix(content, []byte("# Evidence for Task ")):
-		return failedMarkdown.Match(content)
+		return generated.Match(content) && failedMarkdown.Match(content)
 	case bytes.HasPrefix(content, []byte("Source,Type,Description,Content,Metadata")):
 		return failedRow.Match(content)
 	case !bytes.HasPrefix(content, []byte("{")):

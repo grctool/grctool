@@ -298,7 +298,7 @@ func (f *sourceFile) readValue(name string, expr hclsyntax.Expression) interface
 		return redacted
 	}
 	value, diagnostics := expr.Value(evaluation)
-	if !diagnostics.HasErrors() && value.IsWhollyKnown() {
+	if !diagnostics.HasErrors() && value.IsWhollyKnown() && !f.removedIn(expr.Range()) {
 		return redact(name, goValue(value))
 	}
 	// Some parts of a list or an object may be known.

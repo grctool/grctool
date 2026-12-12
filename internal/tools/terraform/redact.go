@@ -17,7 +17,7 @@ const redacted = "(redacted)"
 var (
 	secretWords = regexp.MustCompile(`(?i)passw(or)?d|secret|token|private_?key|access_?key|api_?key|credential|connection_?string`)
 	// These say which secret is meant, or how it is kept, not what it is.
-	secretAbout = regexp.MustCompile(`(?i)(_arn|_arns|_name|_names|_path|_type|_url|_uri|_version|_prefix|_length|_enabled|_endpoint|_region|_file|_description|_issuer|_audience|_scopes?|_kms_key_id|secret_id|token_id|_policy)$`)
+	secretAbout = regexp.MustCompile(`(?i)(_arn|_arns|_name|_names|_path|_type|_url|_uri|_version|_prefix|_length|_enabled|_endpoint|_region|_file|_description|_issuer|_audience|_scopes?|_kms_key_id|secret_id|token_id|_policy|_strategy)$`)
 	secretText  = regexp.MustCompile(`([A-Za-z0-9_-]+)(\\?"?\s*[=:]\s*\\?")((?:[^"\\]|\\[^"])+)`)
 	secretLine  = regexp.MustCompile(`^(\s*(?:export\s+)?"?([A-Za-z0-9_-]+)"?\s*[=:]\s*)(\S.*)$`)
 	// What is not a secret itself: a reference, a call, or the start of a block.

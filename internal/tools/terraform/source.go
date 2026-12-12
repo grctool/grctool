@@ -153,6 +153,13 @@ func (f *sourceFile) removed(where hcl.Range) bool {
 	})
 }
 
+// removedIn reports whether a value inside this place is taken out as a whole.
+func (f *sourceFile) removedIn(where hcl.Range) bool {
+	return slices.ContainsFunc(f.edits, func(e edit) bool {
+		return e.whole && where.Start.Byte <= e.start && e.end <= where.End.Byte
+	})
+}
+
 // clean is the source text between two places, without its secrets.
 func (f *sourceFile) clean(start, end int) string {
 	var out strings.Builder
@@ -203,8 +210,26 @@ func (f *sourceFile) blockSecrets(b *hclsyntax.Block) {
 			f.secretValue(name, b.Body.Attributes["value"].Expr)
 		}
 	}
+	if b.Type == "resource" && len(b.Labels) > 0 {
+		encrypted := false
+		if kind := b.Body.Attributes["type"]; kind != nil && b.Labels[0] == "aws_ssm_parameter" {
+			text, _ := literal(kind.Expr)
+			encrypted = text == "SecureString"
+		}
+		for _, payload := range secretPayloads {
+			if given := b.Body.Attributes[payload]; given != nil && (encrypted || secretResource.MatchString(b.Labels[0])) {
+				f.secretValue("password", given.Expr)
+			}
+		}
+	}
 	f.bodySecrets(b.Body)
 }
+
+// A resource that stores a secret has it in one of these settings.
+var (
+	secretResource = regexp.MustCompile(`_secret(_v1|_version)?$`)
+	secretPayloads = []string{"value", "plaintext_value", "data", "data_json", "string_data", "binary_data"}
+)
 
 func (f *sourceFile) bodySecrets(body *hclsyntax.Body) {
 	named := map[string]hclsyntax.Expression{}
@@ -294,7 +319,7 @@ func literal(expr hclsyntax.Expression) (string, bool) {
 // secretArguments are the arguments of functions whose text can be in the
 // result. All arguments of any other function count.
 var secretArguments = map[string][]int{
-	"file": {}, "filebase64": {}, "templatefile": {}, "fileexists": {}, "pathexpand": {}, "abspath": {},
+	"file": {}, "filebase64": {}, "templatefile": {1}, "fileexists": {}, "pathexpand": {}, "abspath": {},
 	"lookup": {0, 2}, "join": {1}, "split": {1}, "replace": {0, 2}, "regex": {1}, "regexall": {1}, "substr": {0},
 	"trim": {0}, "trimprefix": {0}, "trimsuffix": {0}, "formatdate": {}, "timestamp": {}, "length": {}, "contains": {},
 }
@@ -355,6 +380,14 @@ func (f *sourceFile) holdsSecret(name string, expr hclsyntax.Expression) bool {
 		if typed.Name == "format" && len(typed.Args) > 0 {
 			text, ok := literal(typed.Args[0])
 			return ok && !harmless(name, strings.Trim(formatVerb.ReplaceAllString(text, ""), " -_:/@.,"), true) || in(typed.Args[1:]...)
+		}
+		if typed.Name == "jsonencode" || typed.Name == "yamlencode" {
+			// The secret is the whole text, so "key" is a member like any other.
+			for _, argument := range typed.Args {
+				if object, ok := argument.(*hclsyntax.ObjectConsExpr); ok && slices.ContainsFunc(object.Items, func(item hclsyntax.ObjectConsItem) bool { return f.key(item) == "key" && in(item.ValueExpr) }) {
+					return true
+				}
+			}
 		}
 		chosen, known := secretArguments[typed.Name]
 		if !known {

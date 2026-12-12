@@ -375,12 +375,12 @@ func (r *report) compliance(list []*pullRequest, branches []branch, branchesOK b
 			continue
 		}
 		total++
-		expected, source, known := 1, "default", branchesOK
+		expected, source, known, found := 1, "default", false, false
 		for i := range branches {
 			if branches[i].Name != p.Base.Ref {
 				continue
 			}
-			known = branches[i].known()
+			known, found = branches[i].known(), true
 			if branches[i].approvals() > 0 {
 				expected, source = branches[i].approvals(), "branch rule"
 			}
@@ -398,6 +398,9 @@ func (r *report) compliance(list []*pullRequest, branches []branch, branchesOK b
 			verdict = fmt.Sprintf("no, %d of %s%d approvals", len(approved), least, expected)
 		case !known:
 			verdict = "unknown, the rules of the branch are not readable in full"
+			if branchesOK && !found {
+				verdict = fmt.Sprintf("unknown, the branch %s is no longer there, nor are its rules", p.Base.Ref)
+			}
 			unknown++
 		default:
 			met++

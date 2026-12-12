@@ -63,7 +63,7 @@ var (
 	// a success: that of a task or collector that takes files.
 	collectorNeutral = []string{"open", "active", "enabled"}
 	// Words in a sentence that keep a success from being clear.
-	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially"}, collectorNo, collectorWaiting)
+	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially", "failures"}, collectorNo, collectorWaiting)
 )
 
 // collectorAnswer is what an answer says. A field can be there more than once.
@@ -231,7 +231,15 @@ func (a *collectorAnswer) word(text string) {
 	}
 }
 
-var wordInWord = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
+var (
+	wordInWord = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
+	// A count of nothing, such as "errors: 0" or "no errors", is no doubt. It
+	// stands for its own word only: "errors: 0, rejected: 2" has a doubt, and so
+	// has "rejected: 0 rows accepted" or "errors: no matching task".
+	doubtWord  = `(?:` + strings.Join(collectorDoubts, "|") + `)`
+	noneAfter  = regexp.MustCompile(`\b` + doubtWord + `\s*[:=]\s*(?:0|zero|none|no)\s*($|[,;|)\]\n]|\.(?:\s|$))`)
+	noneBefore = regexp.MustCompile(`\b(?:0|zero|no|without)[ \t]+` + doubtWord + `\b`)
+)
 
 // sentence reads a message, or an answer that is only text.
 func (a *collectorAnswer) sentence(text string) {
@@ -243,15 +251,11 @@ func (a *collectorAnswer) sentence(text string) {
 		a.unclear = slices.Contains(collectorWaiting, words[0])
 	}
 	// A word such as validationFailed is two.
-	words = strings.FieldsFunc(strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-	none := []string{"no", "without", "0", "zero", "none"}
-	for i, word := range words {
-		denied := i > 0 && slices.Contains(none, words[i-1])
-		// "Errors: 0". Not "rejected: 0 rows accepted".
-		if (word == "errors" || word == "failures") && i+1 < len(words) && slices.Contains(none, words[i+1]) {
-			denied = true
-		}
-		a.doubts = a.doubts || slices.Contains(collectorDoubts, word) && !denied
+	lower = strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2"))
+	lower = noneAfter.ReplaceAllString(lower, "$1")
+	lower = noneBefore.ReplaceAllString(lower, "")
+	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		a.doubts = a.doubts || slices.Contains(collectorDoubts, word)
 	}
 }
 

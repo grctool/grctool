@@ -1614,7 +1614,7 @@ grctool tool name-generator --document-type policy --reference-id POL-0001
 
 #### grctool tool terraform-scanner
 
-Find Terraform resources. Comments are not read. When a file has an error, the blocks before the error are listed, and the report names the file and says that it is incomplete. When no file can be read, the command fails. Secrets that are written in the code are left out of the report.
+Find Terraform resources. Comments are not read. When a file has an error, the blocks before the error are listed, and the report names the file and says that it is incomplete. This needs at least one file without an error; otherwise the command fails. Secrets that it can recognise are left out of the report. It cannot recognise every secret, so check a report before you share it.
 
 ```bash
 grctool tool terraform-scanner --resource-types aws_kms_key
@@ -1715,7 +1715,7 @@ grctool tool terraform-hcl-parser validate ./tf
 
 #### grctool tool atmos-stack-analyzer
 
-Read the Atmos stack files below the Terraform scan paths, compare environments, and check the Terraform code of the components. Imports are not followed, and nothing is read from a cloud account. Secrets are left out. Without any stack the command fails.
+Read the Atmos stack files below the Terraform scan paths, compare environments, and check the Terraform code of the components. Imports are not followed, and nothing is read from a cloud account. Secrets that it can recognise are left out. Without any stack the command fails.
 
 ```bash
 grctool tool atmos-stack-analyzer

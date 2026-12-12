@@ -336,9 +336,31 @@ func (b *branch) pushLimit() (text string, limited bool) {
 		limits = append(limits, "those on the bypass list of the ruleset (GitHub does not name them here)")
 	}
 	if len(limits) == 0 && b.pullRequest() {
-		limits = append(limits, "nobody, a pull request is required")
+		text := "nobody, a pull request is required"
+		if except := b.pushExceptions(); len(except) > 0 {
+			text = "a pull request is required, except for " + strings.Join(except, ", ")
+		}
+		limits = append(limits, text)
 	}
 	return joined(limits, "no limit"), len(limits) > 0
+}
+
+// pushExceptions names those who may push although a pull request is required.
+func (b *branch) pushExceptions() []string {
+	var except []string
+	if b.classic != nil && b.classic.Reviews != nil {
+		if b.hasRule("pull_request") {
+			return []string{"those whom both the branch protection and the ruleset exempt"}
+		}
+		if b.classic.Reviews.Bypass != nil {
+			except = append(except, b.classic.Reviews.Bypass.names()...)
+		}
+		if !b.classic.EnforceAdmins.Enabled {
+			except = append(except, "administrators")
+		}
+		return except
+	}
+	return []string{"those on the bypass list of the ruleset (GitHub does not name them here)"}
 }
 
 func (b *branch) title() string {
