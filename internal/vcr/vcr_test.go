@@ -107,6 +107,13 @@ func TestVCR_RecordAndPlayback(t *testing.T) {
 
 	// Read cassette file to verify content
 	cassetteFile := filepath.Join(tmpDir, files[0].Name())
+	info, err := os.Stat(cassetteFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		t.Errorf("cassette has non-owner permissions: %o", info.Mode().Perm())
+	}
 	cassetteData, err := os.ReadFile(cassetteFile)
 	if err != nil {
 		t.Fatalf("failed to read cassette file: %v", err)
@@ -157,6 +164,16 @@ func TestVCR_RecordAndPlayback(t *testing.T) {
 	}
 	if !bytes.Equal(body, body2) {
 		t.Errorf("playback response doesn't match original. Original: %s, Playback: %s", string(body), string(body2))
+	}
+}
+
+func TestCassetteFileOperationsRejectPathComponents(t *testing.T) {
+	v := New(&Config{CassetteDir: t.TempDir()})
+	if err := v.saveCassette("../outside.json", &Cassette{}); err == nil {
+		t.Fatal("save accepted a cassette path outside the cassette directory")
+	}
+	if _, err := v.loadCassette("../outside.json"); err == nil || !strings.Contains(err.Error(), "invalid cassette name") {
+		t.Fatalf("load returned %v, want invalid cassette name", err)
 	}
 }
 

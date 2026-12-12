@@ -457,7 +457,7 @@ func (s *ServiceImpl) SaveAnalysisToFile(filename, content string) error {
 	// Create directory if it doesn't exist
 	dir := filepath.Dir(filename)
 	if dir != "." {
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			return fmt.Errorf("failed to create directory: %w", err)
 		}
 	}
@@ -467,14 +467,7 @@ func (s *ServiceImpl) SaveAnalysisToFile(filename, content string) error {
 	formattedContent := mdFormatter.FormatDocument(content)
 
 	// Write content to file
-	file, err := os.Create(filename)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
-	}
-	defer file.Close()
-
-	_, err = file.WriteString(formattedContent)
-	if err != nil {
+	if err := config.WriteNewFile(filename, []byte(formattedContent), 0600); err != nil {
 		return fmt.Errorf("failed to write content: %w", err)
 	}
 
@@ -484,7 +477,7 @@ func (s *ServiceImpl) SaveAnalysisToFile(filename, content string) error {
 // SaveEvidenceToFile saves evidence record to a file in the specified directory
 func (s *ServiceImpl) SaveEvidenceToFile(outputDir string, record *domain.EvidenceRecord) error {
 	// Create output directory if it doesn't exist
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
+	if err := os.MkdirAll(outputDir, 0700); err != nil {
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
@@ -499,17 +492,10 @@ func (s *ServiceImpl) SaveEvidenceToFile(outputDir string, record *domain.Eviden
 		filename = fmt.Sprintf("evidence_%s.%s", record.ID, record.Format)
 	}
 
-	filepath := fmt.Sprintf("%s/%s", outputDir, filename)
-
-	// Write content to file
-	file, err := os.Create(filepath)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename {
+		return fmt.Errorf("invalid evidence filename %q", filename)
 	}
-	defer file.Close()
-
-	_, err = file.WriteString(record.Content)
-	if err != nil {
+	if err := config.WriteNewFile(filepath.Join(outputDir, filename), []byte(record.Content), 0600); err != nil {
 		return fmt.Errorf("failed to write content: %w", err)
 	}
 

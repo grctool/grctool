@@ -487,8 +487,11 @@ func TestSaveAnalysisToFile_CreatesDirectory(t *testing.T) {
 	err := svc.SaveAnalysisToFile(filename, content)
 	require.NoError(t, err)
 
-	_, err = os.Stat(filename)
-	assert.NoError(t, err)
+	for _, path := range []string{filepath.Dir(filename), filename} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -567,8 +570,22 @@ func TestSaveEvidenceToFile_CreatesOutputDir(t *testing.T) {
 	err := svc.SaveEvidenceToFile(outputDir, record)
 	require.NoError(t, err)
 
-	_, err = os.Stat(filepath.Join(outputDir, "evidence_rec-004.csv"))
-	assert.NoError(t, err)
+	for _, path := range []string{outputDir, filepath.Join(outputDir, "evidence_rec-004.csv")} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
+}
+
+func TestSaveEvidenceToFile_RejectsPathComponentsInRecordName(t *testing.T) {
+	t.Parallel()
+	svc := &ServiceImpl{}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	require.NoError(t, os.MkdirAll(filepath.Join(out, "evidence_part"), 0700))
+	err := svc.SaveEvidenceToFile(out, &domain.EvidenceRecord{ID: "part/../../other", Format: "csv", Content: "evidence"})
+	require.ErrorContains(t, err, "invalid evidence filename")
+	require.NoFileExists(t, filepath.Join(dir, "other.csv"))
 }
 
 // ---------------------------------------------------------------------------

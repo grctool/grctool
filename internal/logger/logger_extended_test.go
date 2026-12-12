@@ -146,16 +146,24 @@ func TestZerologLogger_Creation_Stderr(t *testing.T) {
 
 func TestZerologLogger_Creation_File(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "logs")
 	logFile := filepath.Join(dir, "test.log")
 	cfg := &Config{Level: DebugLevel, Format: "json", Output: "file", FilePath: logFile}
 	log, err := NewZerologLogger(cfg)
 	require.NoError(t, err)
 	assert.NotNil(t, log)
 
-	// Verify file was created
-	_, err = os.Stat(logFile)
-	assert.NoError(t, err)
+	for _, path := range []string{dir, logFile} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
+	require.NoError(t, os.Chmod(logFile, 0644))
+	_, err = NewZerologLogger(cfg)
+	require.NoError(t, err)
+	info, err := os.Stat(logFile)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
 }
 
 func TestZerologLogger_Creation_File_NoPath(t *testing.T) {

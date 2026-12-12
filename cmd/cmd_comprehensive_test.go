@@ -527,6 +527,9 @@ func TestSaveEvaluationResultToFile(t *testing.T) {
 
 		err := saveEvaluationResultToFile(result, path)
 		require.NoError(t, err)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
 
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -582,6 +585,9 @@ func TestSaveAllEvaluationResults(t *testing.T) {
 
 	err := saveAllEvaluationResults(results, path)
 	require.NoError(t, err)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
 
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)

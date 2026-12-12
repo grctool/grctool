@@ -17,6 +17,7 @@ package logger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -56,12 +57,21 @@ func NewZerologLogger(config *Config) (*ZerologLogger, error) {
 		}
 		// Ensure directory exists
 		dir := filepath.Dir(config.FilePath)
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0700); err != nil {
 			return nil, fmt.Errorf("failed to create log directory: %w", err)
 		}
-		file, err := os.OpenFile(config.FilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		file, err := os.OpenFile(config.FilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open log file: %w", err)
+		}
+		info, err := file.Stat()
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("failed to inspect log file: %w", err), file.Close())
+		}
+		if info.Mode().IsRegular() && info.Mode().Perm()&0077 != 0 {
+			if err := file.Chmod(0600); err != nil {
+				return nil, errors.Join(fmt.Errorf("failed to restrict log file permissions: %w", err), file.Close())
+			}
 		}
 		// Use diode writer for non-blocking writes
 		writer = diode.NewWriter(file, 1000, 10*time.Millisecond, func(missed int) {

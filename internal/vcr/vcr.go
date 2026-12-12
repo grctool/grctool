@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"gopkg.in/yaml.v3"
 )
@@ -400,11 +402,10 @@ func (v *VCR) recordAndExecute(cassetteName string, req *http.Request) (*http.Re
 	}
 
 	// Read response body
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	body, readErr := io.ReadAll(resp.Body)
+	if err := errors.Join(readErr, resp.Body.Close()); err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
-	resp.Body.Close()
 
 	// Create new body reader for the returned response
 	resp.Body = io.NopCloser(bytes.NewReader(body))
@@ -593,6 +594,9 @@ func (v *VCR) requestMatches(recorded *Request, current *http.Request) bool {
 
 // loadCassette loads a cassette from disk
 func (v *VCR) loadCassette(name string) (*Cassette, error) {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name {
+		return nil, fmt.Errorf("invalid cassette name %q", name)
+	}
 	// Check cache first
 	if cassette, exists := v.cassettes[name]; exists {
 		return cassette, nil
@@ -600,7 +604,14 @@ func (v *VCR) loadCassette(name string) (*Cassette, error) {
 
 	path := filepath.Join(v.config.CassetteDir, name)
 
-	data, err := os.ReadFile(path)
+	var data []byte
+	root, err := os.OpenRoot(v.config.CassetteDir)
+	if err == nil {
+		data, err = root.ReadFile(name)
+		if closeErr := root.Close(); closeErr != nil {
+			return nil, errors.Join(err, closeErr)
+		}
+	}
 	if err != nil {
 		if os.IsNotExist(err) {
 			// Provide a helpful error message when cassette is missing
@@ -708,8 +719,11 @@ func (v *VCR) convertGoVCRCassette(name string, goVCR *goVCRCassette) *Cassette 
 
 // saveCassette saves a cassette to disk
 func (v *VCR) saveCassette(name string, cassette *Cassette) error {
+	if !filepath.IsLocal(name) || filepath.Base(name) != name {
+		return fmt.Errorf("invalid cassette name %q", name)
+	}
 	// Ensure directory exists
-	if err := os.MkdirAll(v.config.CassetteDir, 0755); err != nil {
+	if err := os.MkdirAll(v.config.CassetteDir, 0700); err != nil {
 		return fmt.Errorf("failed to create cassette directory: %w", err)
 	}
 
@@ -720,7 +734,7 @@ func (v *VCR) saveCassette(name string, cassette *Cassette) error {
 		return fmt.Errorf("failed to marshal cassette: %w", err)
 	}
 
-	if err := os.WriteFile(path, data, 0644); err != nil {
+	if err := config.WriteNewFile(path, data, 0600); err != nil {
 		return fmt.Errorf("failed to write cassette file: %w", err)
 	}
 

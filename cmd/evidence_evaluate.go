@@ -535,7 +535,10 @@ func saveEvaluationResultToFile(result *models.EvaluationResult, filename string
 		return fmt.Errorf("failed to marshal result: %w", err)
 	}
 
-	if err := os.WriteFile(filename, data, 0644); err != nil {
+	if _, err := os.Stat(filepath.Dir(filename)); err != nil {
+		return fmt.Errorf("failed to write file: %w", err)
+	}
+	if err := config.WriteNewFile(filename, data, 0600); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 
@@ -548,7 +551,10 @@ func saveAllEvaluationResults(results []*models.EvaluationResult, filename strin
 		return fmt.Errorf("failed to marshal results: %w", err)
 	}
 
-	if err := os.WriteFile(filename, data, 0644); err != nil {
+	if _, err := os.Stat(filepath.Dir(filename)); err != nil {
+		return fmt.Errorf("failed to write file: %w", err)
+	}
+	if err := config.WriteNewFile(filename, data, 0600); err != nil {
 		return fmt.Errorf("failed to write file: %w", err)
 	}
 
