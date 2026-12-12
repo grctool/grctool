@@ -48,7 +48,7 @@ func init() {
 	googleWorkspaceCmd.Flags().String("search-query", "", "Search query for Drive folder content")
 	googleWorkspaceCmd.Flags().Int("max-results", 20, "Maximum number of results to return")
 	googleWorkspaceCmd.Flags().String("credentials-path", "", "Path to Google service account credentials JSON file")
-	googleWorkspaceCmd.MarkFlagRequired("document-id")
+	_ = googleWorkspaceCmd.MarkFlagRequired("document-id") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // runGoogleWorkspace executes the google-workspace tool

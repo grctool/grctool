@@ -122,22 +122,22 @@ func init() {
 	storageReadCmd.Flags().String("path", "", "file path to read (required)")
 	storageReadCmd.Flags().String("format", "", "force format detection (json, yaml, markdown, text)")
 	storageReadCmd.Flags().Bool("with-metadata", false, "include metadata in response")
-	storageReadCmd.MarkFlagRequired("path")
+	_ = storageReadCmd.MarkFlagRequired("path") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Storage write flags
 	storageWriteCmd.Flags().String("path", "", "file path to write (required)")
 	storageWriteCmd.Flags().String("content", "", "content to write (required)")
 	storageWriteCmd.Flags().String("format", "", "content format (auto-detected if empty)")
 	storageWriteCmd.Flags().Bool("create-dirs", true, "create parent directories if needed")
-	storageWriteCmd.MarkFlagRequired("path")
-	storageWriteCmd.MarkFlagRequired("content")
+	_ = storageWriteCmd.MarkFlagRequired("path")    // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = storageWriteCmd.MarkFlagRequired("content") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Grctool run flags
 	grctoolRunCmd.Flags().String("command", "", "grctool command to execute (required)")
 	grctoolRunCmd.Flags().StringSlice("args", []string{}, "command arguments")
 	grctoolRunCmd.Flags().Bool("capture-output", true, "capture stdout/stderr")
 	grctoolRunCmd.Flags().Int("timeout", 300, "command timeout in seconds")
-	grctoolRunCmd.MarkFlagRequired("command")
+	_ = grctoolRunCmd.MarkFlagRequired("command") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // Helper function to initialize config and logger

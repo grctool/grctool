@@ -198,7 +198,7 @@ func init() {
 	evidenceSubmitCmd.Flags().Bool("skip-validation", false, "skip evidence validation checks")
 	evidenceSubmitCmd.Flags().Bool("dry-run", false, "preview submission without uploading to Tugboat")
 	evidenceSubmitCmd.Flags().Bool("force", false, "retry pending and unknown uploads, or resend accepted files when all files are accepted")
-	evidenceSubmitCmd.MarkFlagRequired("window")
+	_ = evidenceSubmitCmd.MarkFlagRequired("window") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 func runEvidenceList(cmd *cobra.Command, args []string) error {

@@ -91,7 +91,7 @@ func init() {
 
 	// Evidence task details flags
 	evidenceTaskDetailsCmd.Flags().String("task-ref", "", "task reference (ET-101, ET101, or numeric ID)")
-	evidenceTaskDetailsCmd.MarkFlagRequired("task-ref")
+	_ = evidenceTaskDetailsCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 	evidenceTaskDetailsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs)
 
 	// Evidence task list flags
@@ -113,7 +113,7 @@ func init() {
 	evidenceRelationshipsCmd.Flags().Int("depth", 2, "analysis depth (1=direct, 2=extended, 3=full)")
 	evidenceRelationshipsCmd.Flags().Bool("include-policies", true, "include policy relationships")
 	evidenceRelationshipsCmd.Flags().Bool("include-controls", true, "include control relationships")
-	evidenceRelationshipsCmd.MarkFlagRequired("task-ref")
+	_ = evidenceRelationshipsCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 	evidenceRelationshipsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs)
 
 	// Prompt assembler flags
@@ -122,23 +122,23 @@ func init() {
 	promptAssemblerCmd.Flags().Bool("include-examples", true, "include example evidence")
 	promptAssemblerCmd.Flags().String("output-format", "markdown", "output format (markdown, csv, json)")
 	promptAssemblerCmd.Flags().Bool("save-to-file", true, "save prompt to file")
-	promptAssemblerCmd.MarkFlagRequired("task-ref")
+	_ = promptAssemblerCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Policy summary generator flags
 	policySummaryGeneratorCmd.Flags().String("task-ref", "", "task reference (ET-101, ET101, or numeric ID)")
 	policySummaryGeneratorCmd.Flags().String("policy-id", "", "policy ID (POL-001, 94641, etc.)")
 	policySummaryGeneratorCmd.Flags().String("output-format", "markdown", "output format (markdown, json)")
 	policySummaryGeneratorCmd.Flags().Bool("save-to-file", true, "save summary to file")
-	policySummaryGeneratorCmd.MarkFlagRequired("task-ref")
-	policySummaryGeneratorCmd.MarkFlagRequired("policy-id")
+	_ = policySummaryGeneratorCmd.MarkFlagRequired("task-ref")  // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = policySummaryGeneratorCmd.MarkFlagRequired("policy-id") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Control summary generator flags
 	controlSummaryGeneratorCmd.Flags().String("task-ref", "", "task reference (ET-101, ET101, or numeric ID)")
 	controlSummaryGeneratorCmd.Flags().String("control-id", "", "control ID (CC1.1, 11057785, etc.)")
 	controlSummaryGeneratorCmd.Flags().String("output-format", "markdown", "output format (markdown, json)")
 	controlSummaryGeneratorCmd.Flags().Bool("save-to-file", true, "save summary to file")
-	controlSummaryGeneratorCmd.MarkFlagRequired("task-ref")
-	controlSummaryGeneratorCmd.MarkFlagRequired("control-id")
+	_ = controlSummaryGeneratorCmd.MarkFlagRequired("task-ref")   // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = controlSummaryGeneratorCmd.MarkFlagRequired("control-id") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 }
 

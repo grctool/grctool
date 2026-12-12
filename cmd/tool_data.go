@@ -79,7 +79,7 @@ func init() {
 	githubSearcherCmd.Flags().Int("limit", 50, "maximum number of results to return")
 	githubSearcherCmd.Flags().Bool("use-cache", true, "use cached API results when available")
 	githubSearcherCmd.Flags().StringSlice("labels", nil, "filter by GitHub labels")
-	githubSearcherCmd.MarkFlagRequired("query")
+	_ = githubSearcherCmd.MarkFlagRequired("query") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Docs Reader flags
 	docsReaderCmd.Flags().String("pattern", "*.md", "glob pattern for files to search")
@@ -88,7 +88,7 @@ func init() {
 	docsReaderCmd.Flags().Float64("min-relevance", 0.1, "minimum relevance score to include results")
 	docsReaderCmd.Flags().Int("max-results", 20, "maximum number of results to return")
 	docsReaderCmd.Flags().Bool("extract-sections", true, "extract relevant sections from markdown")
-	docsReaderCmd.MarkFlagRequired("query")
+	_ = docsReaderCmd.MarkFlagRequired("query") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // runTerraformEnhanced executes the enhanced terraform-scanner tool

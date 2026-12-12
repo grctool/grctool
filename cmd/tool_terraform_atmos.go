@@ -276,7 +276,7 @@ func init() {
 	terraformAtmosComplianceCmd.Flags().StringVar(&terraformAtmosOpts.outputFormat, "output-format", "compliance_csv",
 		"Output format for compliance report")
 
-	terraformAtmosComplianceCmd.MarkFlagRequired("compliance-frameworks")
+	_ = terraformAtmosComplianceCmd.MarkFlagRequired("compliance-frameworks") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // runTerraformAtmosCompliance executes compliance analysis

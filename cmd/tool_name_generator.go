@@ -42,7 +42,7 @@ func init() {
 	nameGeneratorCmd.Flags().Bool("batch-mode", false, "process all documents of the specified type")
 
 	// Mark document-type as required
-	nameGeneratorCmd.MarkFlagRequired("document-type")
+	_ = nameGeneratorCmd.MarkFlagRequired("document-type") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // runNameGenerator executes the name-generator tool

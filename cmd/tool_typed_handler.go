@@ -160,19 +160,19 @@ func (b *TypedToolCommandBuilder) WithFlags() *TypedToolCommandBuilder {
 			case "string":
 				b.cmd.Flags().String(fieldName, "", info.Description)
 				if info.Required {
-					b.cmd.MarkFlagRequired(fieldName)
+					_ = b.cmd.MarkFlagRequired(fieldName) // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 				}
 			case "bool":
 				b.cmd.Flags().Bool(fieldName, false, info.Description)
 			case "int":
 				b.cmd.Flags().Int(fieldName, 0, info.Description)
 				if info.Required {
-					b.cmd.MarkFlagRequired(fieldName)
+					_ = b.cmd.MarkFlagRequired(fieldName) // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 				}
 			case "[]string":
 				b.cmd.Flags().StringSlice(fieldName, nil, info.Description)
 				if info.Required {
-					b.cmd.MarkFlagRequired(fieldName)
+					_ = b.cmd.MarkFlagRequired(fieldName) // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 				}
 			}
 		}

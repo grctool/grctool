@@ -148,8 +148,8 @@ func init() {
 		"Whether to update the collection plan")
 
 	// Mark required flags
-	toolEvidenceWriterCmd.MarkFlagRequired("task-ref")
-	toolEvidenceWriterCmd.MarkFlagRequired("title")
+	_ = toolEvidenceWriterCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = toolEvidenceWriterCmd.MarkFlagRequired("title")    // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 
 	// Add usage examples
 	toolEvidenceWriterCmd.Example = `  # Write markdown evidence with metadata

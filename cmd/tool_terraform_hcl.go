@@ -89,7 +89,7 @@ func init() {
 		"Include HCL parsing diagnostics in output")
 
 	// Mark required flags
-	terraformHCLCmd.MarkFlagRequired("scan-paths")
+	_ = terraformHCLCmd.MarkFlagRequired("scan-paths") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
 // runTerraformHCL executes the terraform HCL parser tool
