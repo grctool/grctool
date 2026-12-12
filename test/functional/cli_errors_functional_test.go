@@ -60,12 +60,12 @@ func TestCLI_InvalidParameters(t *testing.T) {
 		outputStr := string(output)
 
 		assert.Error(t, err, "Should fail with invalid tool name")
-		assert.Contains(t, outputStr, "not registered", "Should mention tool not registered")
-		assert.Contains(t, outputStr, "available tools", "Should suggest available tools")
+		assert.Contains(t, outputStr, `unknown tool "nonexistent-tool"`)
 	})
 
 	t.Run("InvalidToolParameter", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "storage-read", "--invalid-param", "value")
+		workDir := SetupFunctionalWorkspace(t)
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read", "--invalid-param", "value")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
@@ -76,7 +76,8 @@ func TestCLI_InvalidParameters(t *testing.T) {
 
 	t.Run("MissingRequiredParameter", func(t *testing.T) {
 		// Test storage-read without required --path parameter
-		cmd := exec.Command(binaryPath, "tool", "storage-read")
+		workDir := SetupFunctionalWorkspace(t)
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
@@ -109,10 +110,11 @@ func TestCLI_InvalidParameters(t *testing.T) {
 // TestCLI_FileSystemErrors tests CLI handling of file system errors
 func TestCLI_FileSystemErrors(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("NonexistentFile", func(t *testing.T) {
 		// Try to read a file that doesn't exist
-		cmd := exec.Command(binaryPath, "tool", "storage-read", "--path", "nonexistent-file.json")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read", "--path", "nonexistent-file.json")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
@@ -125,15 +127,13 @@ func TestCLI_FileSystemErrors(t *testing.T) {
 	})
 
 	t.Run("ReadOnlyDirectory", func(t *testing.T) {
-		// Create a read-only directory and try to write to it
-		readOnlyDir := filepath.Join(t.TempDir(), "readonly")
-		err := os.Mkdir(readOnlyDir, 0555) // Read and execute only
+		// Create a read-only directory under the workspace data dir
+		readOnlyDir := filepath.Join(workDir, "data", "readonly")
+		err := os.MkdirAll(readOnlyDir, 0555)
 		require.NoError(t, err, "Failed to create read-only directory")
 
-		// Try to write to read-only directory (may not work on all systems)
-		readOnlyFile := filepath.Join(readOnlyDir, "test.json")
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
-			"--path", readOnlyFile,
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
+			"--path", "readonly/test.json",
 			"--content", `{"test": "readonly"}`,
 			"--format", "json")
 
@@ -154,21 +154,17 @@ func TestCLI_FileSystemErrors(t *testing.T) {
 	})
 
 	t.Run("InvalidPath", func(t *testing.T) {
-		// Test with invalid path characters (depends on OS)
-		invalidPath := "invalid\x00path.json" // Null byte should be invalid
-		cmd := exec.Command(binaryPath, "tool", "storage-read", "--path", invalidPath)
+		// Traversal is a valid process argument but must be rejected by storage path safety.
+		invalidPath := "../outside.json"
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read", "--path", invalidPath)
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			assert.True(t,
-				strings.Contains(outputStr, "invalid") ||
-					strings.Contains(outputStr, "path") ||
-					strings.Contains(outputStr, "character"),
-				"Should indicate path issue: %s", outputStr)
-		} else {
-			t.Log("Invalid path was handled gracefully")
-		}
+		assert.Error(t, err, "Null bytes must be rejected as an invalid path")
+		assert.NotEmpty(t, strings.TrimSpace(outputStr), "CLI should explain why the path was rejected")
+		lowerOutput := strings.ToLower(outputStr)
+		assert.True(t, strings.Contains(lowerOutput, "invalid") || strings.Contains(lowerOutput, "path") || strings.Contains(lowerOutput, "argument"),
+			"Should explain invalid path: %s", outputStr)
 	})
 }
 
@@ -223,13 +219,14 @@ func TestCLI_MissingConfig(t *testing.T) {
 	})
 
 	t.Run("PermissionDeniedDataDir", func(t *testing.T) {
+		workDir := SetupFunctionalWorkspace(t)
 		// Create a directory we can't read
-		inaccessibleDir := filepath.Join(t.TempDir(), "inaccessible")
+		inaccessibleDir := filepath.Join(workDir, "inaccessible")
 		err := os.Mkdir(inaccessibleDir, 0000) // No permissions
 		require.NoError(t, err, "Failed to create inaccessible directory")
 
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-list")
-		cmd.Env = append(os.Environ(), "GRCTOOL_DATA_DIR="+inaccessibleDir)
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list")
+		cmd.Env = append(cmd.Env, "GRCTOOL_DATA_DIR="+inaccessibleDir)
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
@@ -253,29 +250,22 @@ func TestCLI_MissingConfig(t *testing.T) {
 func TestCLI_NetworkErrors(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
 
-	t.Run("SyncWithoutAuth", func(t *testing.T) {
-		// Test sync without authentication (should fail gracefully)
-		cmd := exec.Command(binaryPath, "sync")
+	t.Run("SyncWithUnavailableLocalProvider", func(t *testing.T) {
+		// The isolated config points to loopback port 9; the test must fail before any provider API is reached.
+		workDir := SetupFunctionalWorkspace(t)
+		cmd := CommandInWorkspace(binaryPath, workDir, "sync", "--dry-run")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			// Should fail with authentication error
-			assert.True(t,
-				strings.Contains(outputStr, "auth") ||
-					strings.Contains(outputStr, "credential") ||
-					strings.Contains(outputStr, "token") ||
-					strings.Contains(outputStr, "login"),
-				"Should indicate authentication issue: %s", outputStr)
-		} else {
-			t.Log("Sync succeeded (may be using cached credentials or different auth method)")
-		}
+		assert.Error(t, err, "Sync should fail against the unreachable loopback provider")
+		assert.Contains(t, outputStr, "connection test failed", "Should report the connection failure: %s", outputStr)
 	})
 
 	t.Run("GoogleWorkspaceWithoutAuth", func(t *testing.T) {
 		// Test Google Workspace tool without authentication
-		cmd := exec.Command(binaryPath, "tool", "google-workspace",
+		workDir := SetupFunctionalWorkspace(t)
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "google-workspace",
 			"--analysis-type", "users",
 			"--output-format", "json")
 
@@ -299,11 +289,12 @@ func TestCLI_NetworkErrors(t *testing.T) {
 // TestCLI_MalformedInput tests CLI handling of malformed input data
 func TestCLI_MalformedInput(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("InvalidJSON", func(t *testing.T) {
 		// Try to write invalid JSON
 		invalidJSON := `{"key": "value", "invalid": }`
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", "invalid.json",
 			"--content", invalidJSON,
 			"--format", "json")
@@ -326,7 +317,7 @@ func TestCLI_MalformedInput(t *testing.T) {
 
 	t.Run("EmptyInput", func(t *testing.T) {
 		// Try to write empty content
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", "empty.txt",
 			"--content", "")
 
@@ -348,7 +339,7 @@ func TestCLI_MalformedInput(t *testing.T) {
 	t.Run("VeryLongInput", func(t *testing.T) {
 		// Try to write very long content
 		longContent := strings.Repeat("Very long content ", 10000) // ~180KB
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", "long.txt",
 			"--content", longContent)
 
@@ -371,6 +362,7 @@ func TestCLI_MalformedInput(t *testing.T) {
 // TestCLI_ConcurrentAccess tests CLI handling of concurrent access scenarios
 func TestCLI_ConcurrentAccess(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("ConcurrentWrites", func(t *testing.T) {
 		// Test multiple processes writing to the same file
@@ -387,7 +379,7 @@ func TestCLI_ConcurrentAccess(t *testing.T) {
 		for i := 0; i < 3; i++ {
 			go func(id int) {
 				content := `{"writer": ` + string(rune('0'+id)) + `, "timestamp": "` + strings.ReplaceAll(strings.ReplaceAll(time.Now().Format(time.RFC3339Nano), ":", "-"), ".", "-") + `"}`
-				cmd := exec.Command(binaryPath, "tool", "storage-write",
+				cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 					"--path", filename,
 					"--content", content,
 					"--format", "json")
@@ -422,6 +414,7 @@ func TestCLI_ConcurrentAccess(t *testing.T) {
 // TestCLI_ResourceLimits tests CLI behavior under resource constraints
 func TestCLI_ResourceLimits(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("ManySmallFiles", func(t *testing.T) {
 		// Test creating many small files quickly
@@ -439,7 +432,7 @@ func TestCLI_ResourceLimits(t *testing.T) {
 				filename := fmt.Sprintf("small_file_%d.json", id)
 				content := fmt.Sprintf(`{"id": %d, "type": "small_test"}`, id)
 
-				cmd := exec.Command(binaryPath, "tool", "storage-write",
+				cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 					"--path", filename,
 					"--content", content,
 					"--format", "json")
@@ -472,10 +465,11 @@ func TestCLI_ResourceLimits(t *testing.T) {
 // TestCLI_GracefulDegradation tests that CLI degrades gracefully under various conditions
 func TestCLI_GracefulDegradation(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("PartialDataAvailable", func(t *testing.T) {
 		// Test behavior when only some data is available
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-list", "--output-format", "json")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list", "--output", "json")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
@@ -495,12 +489,12 @@ func TestCLI_GracefulDegradation(t *testing.T) {
 
 	t.Run("ToolListAlwaysWorks", func(t *testing.T) {
 		// Tool list should always work regardless of data availability
-		cmd := exec.Command(binaryPath, "tool", "list")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "list")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
 		require.NoError(t, err, "Tool list should always succeed: %s", outputStr)
-		assert.Contains(t, outputStr, "Available tools", "Should show available tools")
+		assert.Contains(t, outputStr, "terraform_analyzer", "Should show registered tools")
 		assert.True(t, len(outputStr) > 100, "Should provide substantial tool information")
 	})
 

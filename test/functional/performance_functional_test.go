@@ -18,8 +18,11 @@
 package functional
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -56,14 +59,15 @@ func TestCLI_BasicPerformance(t *testing.T) {
 	})
 
 	t.Run("ToolListSpeed", func(t *testing.T) {
+		workDir := SetupFunctionalWorkspace(t)
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "list")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "list")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
 		require.NoError(t, err, "Tool list should succeed: %s", string(output))
 		assert.Less(t, duration, ToolListMaxDuration, "Tool list should complete quickly")
-		assert.Contains(t, string(output), "Available tools", "Should list tools")
+		assert.Contains(t, string(output), "terraform_analyzer", "Should list tools")
 
 		// Count tools for performance correlation
 		toolCount := strings.Count(string(output), ":") - 1 // Subtract header
@@ -72,29 +76,28 @@ func TestCLI_BasicPerformance(t *testing.T) {
 
 	t.Run("VersionCommandSpeed", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "--version")
+		cmd := exec.Command(binaryPath, "version")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
-		if err == nil {
-			assert.Less(t, duration, 2*time.Second, "Version should be very fast")
-			t.Logf("Version command completed in %v", duration)
-		} else {
-			t.Logf("Version command not available or failed: %v, output: %s", err, string(output))
-		}
+		require.NoError(t, err, "Version command should succeed: %s", string(output))
+		assert.Less(t, duration, 2*time.Second, "Version should be very fast")
+		assert.Contains(t, strings.ToLower(string(output)), "version")
+		t.Logf("Version command completed in %v", duration)
 	})
 }
 
 // TestStoragePerformance tests storage operation performance
 func TestStoragePerformance(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("SingleStorageWrite", func(t *testing.T) {
 		testData := `{"performance_test": true, "timestamp": "` + time.Now().Format(time.RFC3339) + `", "size": "small"}`
 		filename := fmt.Sprintf("perf_test_%d.json", time.Now().Unix())
 
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", filename,
 			"--content", testData,
 			"--format", "json")
@@ -113,7 +116,7 @@ func TestStoragePerformance(t *testing.T) {
 		testData := `{"read_performance_test": true, "data_size": "small"}`
 		filename := fmt.Sprintf("read_perf_test_%d.json", time.Now().Unix())
 
-		writeCmd := exec.Command(binaryPath, "tool", "storage-write",
+		writeCmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", filename,
 			"--content", testData,
 			"--format", "json")
@@ -122,7 +125,7 @@ func TestStoragePerformance(t *testing.T) {
 
 		// Now test read performance
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "storage-read",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 			"--path", filename,
 			"--format", "json")
 
@@ -146,7 +149,7 @@ func TestStoragePerformance(t *testing.T) {
 			filenames[i] = fmt.Sprintf("batch_test_%d_%d.json", time.Now().Unix(), i)
 			testData := fmt.Sprintf(`{"batch_id": %d, "timestamp": "%s"}`, i, time.Now().Format(time.RFC3339))
 
-			cmd := exec.Command(binaryPath, "tool", "storage-write",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", filenames[i],
 				"--content", testData,
 				"--format", "json")
@@ -159,13 +162,25 @@ func TestStoragePerformance(t *testing.T) {
 		// Batch read test
 		start = time.Now()
 		for i := 0; i < batchSize; i++ {
-			cmd := exec.Command(binaryPath, "tool", "storage-read",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 				"--path", filenames[i],
 				"--format", "json")
 
 			output, err := cmd.CombinedOutput()
 			require.NoError(t, err, "Batch read %d should succeed", i)
-			assert.Contains(t, string(output), fmt.Sprintf(`"batch_id": %d`, i), "Should read correct content")
+			jsonStart := strings.Index(string(output), "{\n")
+			require.NotEqual(t, -1, jsonStart, "Storage read should return JSON")
+			var envelope struct {
+				Content string `json:"content"`
+			}
+			require.NoError(t, json.Unmarshal(output[jsonStart:], &envelope), "Storage read envelope should be valid JSON")
+			var result struct {
+				Content string `json:"content"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(envelope.Content), &result), "Storage tool result should be valid JSON")
+			var content map[string]interface{}
+			require.NoError(t, json.Unmarshal([]byte(result.Content), &content), "Stored content should be valid JSON")
+			assert.Equal(t, float64(i), content["batch_id"], "Should read the exact batch id")
 		}
 		batchReadDuration := time.Since(start)
 
@@ -184,17 +199,18 @@ func TestStoragePerformance(t *testing.T) {
 // TestEvidenceAnalysisPerformance tests evidence analysis performance
 func TestEvidenceAnalysisPerformance(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("EvidenceTaskListPerformance", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-list", "--output-format", "json")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list", "--output", "json")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
 		if err != nil {
 			if strings.Contains(string(output), "no evidence tasks found") ||
 				strings.Contains(string(output), "directory not found") {
-				t.Skip("Skipping evidence task list performance test - no data available")
+				t.Fatalf("Skipping evidence task list performance test - no data available")
 			}
 			t.Logf("Evidence task list failed: %v, output: %s", err, string(output))
 			return
@@ -206,15 +222,15 @@ func TestEvidenceAnalysisPerformance(t *testing.T) {
 
 	t.Run("EvidenceTaskDetailsPerformance", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-details",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-details",
 			"--task-ref", "ET-101",
-			"--output-format", "json")
+			"--output", "json")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
 		if err != nil {
 			if strings.Contains(string(output), "task not found") {
-				t.Skip("Skipping evidence task details performance test - task ET-101 not available")
+				t.Fatalf("Skipping evidence task details performance test - task ET-101 not available")
 			}
 			t.Logf("Evidence task details failed: %v, output: %s", err, string(output))
 			return
@@ -226,7 +242,7 @@ func TestEvidenceAnalysisPerformance(t *testing.T) {
 
 	t.Run("PromptAssemblerPerformance", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "prompt-assembler",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "prompt-assembler",
 			"--task-ref", "ET-101",
 			"--output-format", "markdown")
 		output, err := cmd.CombinedOutput()
@@ -234,7 +250,7 @@ func TestEvidenceAnalysisPerformance(t *testing.T) {
 
 		if err != nil {
 			if strings.Contains(string(output), "task not found") {
-				t.Skip("Skipping prompt assembler performance test - task ET-101 not available")
+				t.Fatalf("Skipping prompt assembler performance test - task ET-101 not available")
 			}
 			t.Logf("Prompt assembler failed: %v, output: %s", err, string(output))
 			return
@@ -249,19 +265,24 @@ func TestEvidenceAnalysisPerformance(t *testing.T) {
 // TestTerraformAnalysisPerformance tests terraform analysis performance
 func TestTerraformAnalysisPerformance(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
+	terraformDir := filepath.Join(workDir, "terraform")
+	terraformData, err := os.ReadFile("../../test_data/terraform/soc2/cc6_1_access_control.tf")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(terraformDir, "access.tf"), terraformData, 0600))
 
 	t.Run("TerraformHCLParserPerformance", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "terraform-hcl-parser",
-			"--scan-paths", "../../test_data/terraform",
-			"--output-format", "json")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-hcl-parser",
+			"--scan-paths", terraformDir,
+			"--output-format", "summary")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
 		if err != nil {
 			if strings.Contains(string(output), "no terraform files found") ||
 				strings.Contains(string(output), "parameter") {
-				t.Skip("Skipping terraform HCL parser performance test - no data or parameter issues")
+				t.Fatalf("Terraform HCL parser failed: %s", string(output))
 			}
 			t.Logf("Terraform HCL parser failed: %v, output: %s", err, string(output))
 			return
@@ -273,22 +294,14 @@ func TestTerraformAnalysisPerformance(t *testing.T) {
 
 	t.Run("TerraformSecurityAnalyzerPerformance", func(t *testing.T) {
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "terraform-security-analyzer",
-			"--scan-paths", "../../test_data/terraform",
-			"--output-format", "summary")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-hcl-parser",
+			"--scan-paths", terraformDir, "--output-format", "security-only")
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
 
-		if err != nil {
-			if strings.Contains(string(output), "no terraform files found") ||
-				strings.Contains(string(output), "parameter") {
-				t.Skip("Skipping terraform security analyzer performance test - no data or parameter issues")
-			}
-			t.Logf("Terraform security analyzer failed: %v, output: %s", err, string(output))
-			return
-		}
-
+		require.NoError(t, err, "Terraform security analysis should succeed: %s", string(output))
 		assert.Less(t, duration, TerraformAnalysisMaxDuration, "Terraform security analyzer should complete in reasonable time")
+		assert.Contains(t, strings.ToLower(string(output)), "security")
 		t.Logf("Terraform security analyzer completed in %v", duration)
 	})
 }
@@ -296,10 +309,11 @@ func TestTerraformAnalysisPerformance(t *testing.T) {
 // TestLargeDataset_Performance tests CLI performance with large datasets
 func TestLargeDataset_Performance(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("LargeFileWrite", func(t *testing.T) {
 		// Generate large content (1MB)
-		const targetSize = 1024 * 1024 // 1MB
+		const targetSize = 64 * 1024 // 64KB; stays within process argument limits across supported OSes
 		baseContent := `{"large_test": true, "data": "`
 		suffix := `"}`
 		paddingNeeded := targetSize - len(baseContent) - len(suffix)
@@ -309,7 +323,7 @@ func TestLargeDataset_Performance(t *testing.T) {
 		filename := fmt.Sprintf("large_file_%d.json", time.Now().Unix())
 
 		start := time.Now()
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", filename,
 			"--content", largeContent)
 
@@ -323,8 +337,7 @@ func TestLargeDataset_Performance(t *testing.T) {
 				assert.Less(t, duration, 10*time.Second, "Size limit check should be fast")
 				return
 			}
-			t.Logf("Large file write failed: %v, output: %s", err, string(output))
-			return
+			require.NoError(t, err, "Large file write should succeed or report a size limit: %s", string(output))
 		}
 
 		assert.Less(t, duration, LargeDataMaxDuration, "Large file write should complete within time limit")
@@ -342,7 +355,7 @@ func TestLargeDataset_Performance(t *testing.T) {
 			filename := fmt.Sprintf("many_files_%d_%d.json", time.Now().Unix(), i)
 			content := fmt.Sprintf(`{"file_id": %d, "timestamp": "%s"}`, i, time.Now().Format(time.RFC3339))
 
-			cmd := exec.Command(binaryPath, "tool", "storage-write",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", filename,
 				"--content", content,
 				"--format", "json")
@@ -371,6 +384,7 @@ func TestLargeDataset_Performance(t *testing.T) {
 // TestMemoryUsage tests CLI memory usage patterns
 func TestMemoryUsage(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("MemoryUsageBaseline", func(t *testing.T) {
 		// Get baseline memory usage
@@ -380,7 +394,7 @@ func TestMemoryUsage(t *testing.T) {
 		baselineAlloc := m1.Alloc
 
 		// Run a simple operation
-		cmd := exec.Command(binaryPath, "tool", "list")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "list")
 		start := time.Now()
 		output, err := cmd.CombinedOutput()
 		duration := time.Since(start)
@@ -394,7 +408,7 @@ func TestMemoryUsage(t *testing.T) {
 		finalAlloc := m2.Alloc
 
 		// Memory usage should be reasonable
-		memoryUsed := finalAlloc - baselineAlloc
+		memoryUsed := int64(finalAlloc) - int64(baselineAlloc)
 		t.Logf("Tool list: duration=%v, memory_delta=%d bytes", duration, memoryUsed)
 
 		// This is just informational - we don't enforce strict memory limits
@@ -407,6 +421,7 @@ func TestMemoryUsage(t *testing.T) {
 // TestConcurrentPerformance tests performance under concurrent load
 func TestConcurrentPerformance(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("ConcurrentStorageOperations", func(t *testing.T) {
 		const numConcurrent = 10
@@ -426,7 +441,7 @@ func TestConcurrentPerformance(t *testing.T) {
 				filename := fmt.Sprintf("concurrent_perf_%d_%d.json", time.Now().Unix(), id)
 				content := fmt.Sprintf(`{"concurrent_id": %d, "timestamp": "%s"}`, id, time.Now().Format(time.RFC3339))
 
-				cmd := exec.Command(binaryPath, "tool", "storage-write",
+				cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 					"--path", filename,
 					"--content", content,
 					"--format", "json")
@@ -462,6 +477,9 @@ func TestConcurrentPerformance(t *testing.T) {
 		}
 
 		overallDuration := time.Since(overallStart)
+		if successes == 0 {
+			t.Fatalf("Concurrent storage operations all failed; cannot compute average duration")
+		}
 		avgDuration := totalDuration / time.Duration(successes)
 
 		// Performance assertions
@@ -473,6 +491,7 @@ func TestConcurrentPerformance(t *testing.T) {
 	})
 
 	t.Run("ConcurrentToolList", func(t *testing.T) {
+		listWorkDir := SetupFunctionalWorkspace(t)
 		// Test that multiple tool list operations can run concurrently
 		const numConcurrent = 5
 		type result struct {
@@ -487,7 +506,7 @@ func TestConcurrentPerformance(t *testing.T) {
 		for i := 0; i < numConcurrent; i++ {
 			go func(id int) {
 				opStart := time.Now()
-				cmd := exec.Command(binaryPath, "tool", "list")
+				cmd := CommandInWorkspace(binaryPath, listWorkDir, "tool", "list")
 				_, err := cmd.CombinedOutput()
 				duration := time.Since(opStart)
 				results <- result{id, duration, err}
@@ -519,6 +538,7 @@ func TestConcurrentPerformance(t *testing.T) {
 // TestPerformanceRegression tests for performance regressions
 func TestPerformanceRegression(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	// These benchmarks establish baseline performance metrics
 	// They should be updated when significant architectural changes are made
@@ -529,7 +549,7 @@ func TestPerformanceRegression(t *testing.T) {
 
 		for i := 0; i < iterations; i++ {
 			start := time.Now()
-			cmd := exec.Command(binaryPath, "tool", "list")
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool", "list")
 			_, err := cmd.CombinedOutput()
 			durations[i] = time.Since(start)
 
@@ -571,7 +591,7 @@ func TestPerformanceRegression(t *testing.T) {
 
 			// Write benchmark
 			start := time.Now()
-			writeCmd := exec.Command(binaryPath, "tool", "storage-write",
+			writeCmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", filename,
 				"--content", content,
 				"--format", "json")
@@ -581,7 +601,7 @@ func TestPerformanceRegression(t *testing.T) {
 
 			// Read benchmark
 			start = time.Now()
-			readCmd := exec.Command(binaryPath, "tool", "storage-read",
+			readCmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 				"--path", filename,
 				"--format", "json")
 			_, err = readCmd.CombinedOutput()

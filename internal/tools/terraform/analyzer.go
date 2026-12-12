@@ -18,7 +18,7 @@ package terraform
 import (
 	"bufio"
 	"context"
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -649,7 +649,7 @@ func (eas *EnhancedAnalysisStrategy) Analyze(results []models.TerraformScanResul
 // generateCacheKey generates a cache key for scan parameters
 func (a *Analyzer) generateCacheKey(resourceTypes []string, pattern, controlHint string) string {
 	keyData := fmt.Sprintf("rt:%v|p:%s|ch:%s", resourceTypes, pattern, controlHint)
-	return fmt.Sprintf("%x", md5.Sum([]byte(keyData)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(keyData)))
 }
 
 // loadFromCache loads scan results from cache if available
@@ -706,7 +706,7 @@ func (a *Analyzer) saveToCache(cacheKey string, results []models.TerraformScanRe
 
 	// Create cache directory
 	scansCacheDir := filepath.Join(a.cacheDir, "scans")
-	if err := os.MkdirAll(scansCacheDir, 0755); err != nil {
+	if err := os.MkdirAll(scansCacheDir, 0700); err != nil {
 		a.logger.Warn("Failed to create cache directory",
 			logger.String("cache_dir", scansCacheDir),
 			logger.Field{Key: "error", Value: err})
@@ -723,7 +723,7 @@ func (a *Analyzer) saveToCache(cacheKey string, results []models.TerraformScanRe
 		return
 	}
 
-	if err := os.WriteFile(cacheFile, data, 0644); err != nil {
+	if err := os.WriteFile(cacheFile, data, 0600); err != nil {
 		a.logger.Warn("Failed to save terraform scan results to cache",
 			logger.String("cache_key", cacheKey),
 			logger.String("cache_file", cacheFile),

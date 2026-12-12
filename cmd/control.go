@@ -123,7 +123,7 @@ Examples:
 
 		// Output to file or stdout
 		if outputFile != "" {
-			if err := os.WriteFile(outputFile, []byte(content), 0644); err != nil {
+			if err := os.WriteFile(outputFile, []byte(content), 0600); err != nil {
 				return fmt.Errorf("failed to write to file %s: %w", outputFile, err)
 			}
 			cmd.Printf("Control %s saved to %s\n", controlID, outputFile)
@@ -216,7 +216,7 @@ Examples:
 
 		// Output to file or stdout
 		if outputFile != "" {
-			if err := os.WriteFile(outputFile, []byte(content), 0644); err != nil {
+			if err := os.WriteFile(outputFile, []byte(content), 0600); err != nil {
 				return fmt.Errorf("failed to write to file %s: %w", outputFile, err)
 			}
 			cmd.Printf("Controls list saved to %s\n", outputFile)

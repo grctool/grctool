@@ -264,12 +264,12 @@ func runEvidenceView(cmd *cobra.Command, args []string) error {
 	// Output markdown
 	if outputFile != "" {
 		// Ensure output directory exists
-		if err := os.MkdirAll(filepath.Dir(outputFile), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(outputFile), 0700); err != nil {
 			return fmt.Errorf("failed to create output directory: %w", err)
 		}
 
 		// Write to file
-		if err := os.WriteFile(outputFile, []byte(markdown), 0644); err != nil {
+		if err := os.WriteFile(outputFile, []byte(markdown), 0600); err != nil {
 			return fmt.Errorf("failed to write output file: %w", err)
 		}
 
@@ -384,7 +384,7 @@ func executeApplicableTools(task *domain.EvidenceTask, toolNames []string, outpu
 		outputFile := filepath.Join(outputDir, fmt.Sprintf("%s.json", toolName))
 		data := []byte(result)
 
-		if err := os.WriteFile(outputFile, data, 0644); err != nil {
+		if err := os.WriteFile(outputFile, data, 0600); err != nil {
 			continue
 		}
 	}
@@ -1180,13 +1180,13 @@ func saveEvidenceContext(task *domain.EvidenceTask, window string, contextMarkdo
 	contextDir := filepath.Join(windowDir, ".context")
 
 	// Create .context directory
-	if err := os.MkdirAll(contextDir, 0755); err != nil {
+	if err := os.MkdirAll(contextDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create context directory: %w", err)
 	}
 
 	// Write context file
 	contextPath := filepath.Join(contextDir, "generation-context.md")
-	if err := os.WriteFile(contextPath, []byte(contextMarkdown), 0644); err != nil {
+	if err := os.WriteFile(contextPath, []byte(contextMarkdown), 0600); err != nil {
 		return "", fmt.Errorf("failed to write context file: %w", err)
 	}
 
@@ -1427,11 +1427,11 @@ func saveAssemblyContext(task *domain.EvidenceTask, window string, ctx *Assembly
 	contextDir := filepath.Join(windowDir, ".context")
 
 	// Create directories (hybrid approach - working files go to root)
-	if err := os.MkdirAll(contextDir, 0755); err != nil {
+	if err := os.MkdirAll(contextDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create context directory: %w", err)
 	}
 	// Ensure window root exists for evidence files
-	if err := os.MkdirAll(windowDir, 0755); err != nil {
+	if err := os.MkdirAll(windowDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create window directory: %w", err)
 	}
 
@@ -1443,23 +1443,23 @@ func saveAssemblyContext(task *domain.EvidenceTask, window string, ctx *Assembly
 	}
 
 	// Save assembly prompt
-	if err := os.WriteFile(assemblyPaths.PromptFile, []byte(ctx.ComprehensivePrompt), 0644); err != nil {
+	if err := os.WriteFile(assemblyPaths.PromptFile, []byte(ctx.ComprehensivePrompt), 0600); err != nil {
 		return nil, fmt.Errorf("failed to save assembly prompt: %w", err)
 	}
 
 	// Save Claude instructions
-	if err := os.WriteFile(assemblyPaths.InstructionsFile, []byte(ctx.ClaudeInstructions), 0644); err != nil {
+	if err := os.WriteFile(assemblyPaths.InstructionsFile, []byte(ctx.ClaudeInstructions), 0600); err != nil {
 		return nil, fmt.Errorf("failed to save instructions: %w", err)
 	}
 
 	// Save evidence template (with variables applied)
 	templateContent := evidence.ApplyTemplateVariables(ctx.EvidenceTemplate, task, window)
-	if err := os.WriteFile(assemblyPaths.TemplateFile, []byte(templateContent), 0644); err != nil {
+	if err := os.WriteFile(assemblyPaths.TemplateFile, []byte(templateContent), 0600); err != nil {
 		return nil, fmt.Errorf("failed to save template: %w", err)
 	}
 
 	// Create tool outputs directory
-	if err := os.MkdirAll(assemblyPaths.ToolDataDir, 0755); err != nil {
+	if err := os.MkdirAll(assemblyPaths.ToolDataDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create tool outputs directory: %w", err)
 	}
 

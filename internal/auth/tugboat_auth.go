@@ -39,7 +39,7 @@ type TugboatAuthProvider struct {
 }
 
 // TugboatTokenCache represents cached Tugboat token information
-type TugboatTokenCache struct {
+type TugboatTokenCache struct { // #nosec G117 -- token serialization is confined to a private 0600 cache file.
 	BearerToken   string     `json:"bearer_token"`
 	Valid         bool       `json:"valid"`
 	LastValidated time.Time  `json:"last_validated"`
@@ -238,7 +238,7 @@ func (p *TugboatAuthProvider) loadFromCache() *TugboatTokenCache {
 // saveToCache saves authentication information to cache
 func (p *TugboatAuthProvider) saveToCache(cache *TugboatTokenCache) error {
 	// Create cache directory if it doesn't exist
-	if err := os.MkdirAll(p.cacheDir, 0755); err != nil {
+	if err := os.MkdirAll(p.cacheDir, 0700); err != nil {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 

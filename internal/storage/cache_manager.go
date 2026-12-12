@@ -16,7 +16,7 @@
 package storage
 
 import (
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -49,14 +49,14 @@ type CacheManager struct {
 // NewCacheManager creates a new cache manager instance
 func NewCacheManager(baseDir string) (*CacheManager, error) {
 	// Ensure base directory exists
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
 	// Create subdirectories for different cache types
 	subdirs := []string{"tool_results", "summaries", "github", "general"}
 	for _, subdir := range subdirs {
-		if err := os.MkdirAll(filepath.Join(baseDir, subdir), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Join(baseDir, subdir), 0700); err != nil {
 			return nil, fmt.Errorf("failed to create cache subdirectory %s: %w", subdir, err)
 		}
 	}
@@ -321,7 +321,7 @@ func (cm *CacheManager) GetStats() map[string]interface{} {
 
 // generateCacheKey creates a consistent cache key from a string
 func (cm *CacheManager) generateCacheKey(key string) string {
-	hash := md5.Sum([]byte(key))
+	hash := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(hash[:])
 }
 
@@ -333,7 +333,7 @@ func (cm *CacheManager) generateParamKey(params map[string]interface{}) string {
 		return "default"
 	}
 
-	hash := md5.Sum(data)
+	hash := sha256.Sum256(data)
 	return hex.EncodeToString(hash[:])
 }
 

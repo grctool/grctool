@@ -28,7 +28,19 @@ import (
 
 // toolMgmtCmd represents the tool-management command
 var toolMgmtCmd = &cobra.Command{
-	Use:   "tool-management",
+	Use: "tool-management",
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return configError(fmt.Errorf("unknown tool-management command %q", args[0]))
+		}
+		return nil
+	},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return configError(fmt.Errorf("unknown tool-management command %q", args[0]))
+		}
+		return cmd.Help()
+	},
 	Short: "Evidence generation and management tools",
 	Long:  `Suite of tools for evidence generation, validation, storage, and synchronization used by AI agents and automated workflows.`,
 }

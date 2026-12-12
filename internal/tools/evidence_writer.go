@@ -280,7 +280,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	windowDir := filepath.Join(ewt.config.Storage.DataDir, "evidence", taskDirName, window)
 	evidenceDir := windowDir // Write directly to root
 
-	if err := os.MkdirAll(evidenceDir, 0755); err != nil {
+	if err := os.MkdirAll(evidenceDir, 0700); err != nil {
 		return "", nil, fmt.Errorf("creating evidence directory '%s': %w: %w", evidenceDir, ErrDirectoryCreation, err)
 	}
 
@@ -445,7 +445,7 @@ func (ewt *EvidenceWriterTool) writeEvidenceFile(filePath, content, format strin
 	}
 
 	// Write the file
-	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(content), 0600); err != nil {
 		return fmt.Errorf("writing file to disk: %w", err)
 	}
 
@@ -464,7 +464,7 @@ func (ewt *EvidenceWriterTool) writeGenerationMetadata(
 ) error {
 	// Create .generation directory inside window root
 	metadataDir := filepath.Join(windowDir, ".generation")
-	if err := os.MkdirAll(metadataDir, 0755); err != nil {
+	if err := os.MkdirAll(metadataDir, 0700); err != nil {
 		return fmt.Errorf("creating metadata directory: %w", err)
 	}
 
@@ -489,7 +489,7 @@ func (ewt *EvidenceWriterTool) writeGenerationMetadata(
 
 	// Write metadata file
 	metadataPath := filepath.Join(metadataDir, "metadata.yaml")
-	if err := os.WriteFile(metadataPath, yamlData, 0644); err != nil {
+	if err := os.WriteFile(metadataPath, yamlData, 0600); err != nil {
 		return fmt.Errorf("writing metadata file: %w", err)
 	}
 

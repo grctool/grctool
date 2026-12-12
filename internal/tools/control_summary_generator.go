@@ -411,13 +411,13 @@ func (csgt *ControlSummaryGeneratorTool) saveSummaryToFile(summaryText string, t
 
 	// Ensure summaries directory exists
 	summaryDir := filepath.Join(csgt.config.Storage.DataDir, "summaries", "controls")
-	if err := os.MkdirAll(summaryDir, 0755); err != nil {
+	if err := os.MkdirAll(summaryDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create summary directory: %w", err)
 	}
 
 	// Save summary to file
 	filePath := filepath.Join(summaryDir, filename)
-	if err := os.WriteFile(filePath, []byte(summaryText), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(summaryText), 0600); err != nil {
 		return "", fmt.Errorf("failed to save summary: %w", err)
 	}
 

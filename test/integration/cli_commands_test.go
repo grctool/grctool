@@ -143,11 +143,10 @@ func TestCLICommands(t *testing.T) {
 			},
 		},
 		{
-			name: "Invalid Tool Name Shows Help",
-			args: []string{"tool", "nonexistent-tool"},
-			// Cobra shows help for unknown commands, not an error
-			expectError: false,
-			contains:    []string{"Available Commands", "Evidence assembly tools"},
+			name:        "Unknown Tool Name Returns Usage Error",
+			args:        []string{"tool", "nonexistent-tool"},
+			expectError: true,
+			contains:    []string{`unknown tool "nonexistent-tool"`},
 		},
 	}
 

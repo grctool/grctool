@@ -1045,6 +1045,10 @@ func TestTugboatAuthProvider_SaveToCache_CreatesDir(t *testing.T) {
 	info, err := os.Stat(cacheDir)
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
+	assert.Equal(t, os.FileMode(0700), info.Mode().Perm(), "token cache directory must be private")
+	cacheInfo, err := os.Stat(provider.cacheFile)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0600), cacheInfo.Mode().Perm(), "token cache file must be private")
 }
 
 // --- GitHub cache directory creation ---
@@ -1093,4 +1097,8 @@ func TestGitHubAuthProvider_SaveToCache_CreatesDir(t *testing.T) {
 	info, err := os.Stat(cacheDir)
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
+	assert.Equal(t, os.FileMode(0700), info.Mode().Perm(), "token cache directory must be private")
+	cacheInfo, err := os.Stat(provider.cacheFile)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0600), cacheInfo.Mode().Perm(), "token cache file must be private")
 }

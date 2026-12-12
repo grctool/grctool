@@ -19,6 +19,7 @@ package functional
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -31,22 +32,16 @@ import (
 // TestCompleteAuditWorkflow_CLI tests complete audit workflow through CLI commands
 func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	// Step 1: Test sync command (may fail without authentication)
 	t.Run("Step1_DataSync", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "sync", "--dry-run")
+		cmd := CommandInWorkspace(binaryPath, workDir, "sync", "--dry-run")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
 		if err != nil {
-			if strings.Contains(outputStr, "authentication") ||
-				strings.Contains(outputStr, "credentials") ||
-				strings.Contains(outputStr, "unauthorized") {
-				t.Log("Sync correctly requires authentication - this is expected")
-				assert.Contains(t, outputStr, "auth", "Should mention authentication")
-			} else {
-				t.Logf("Sync failed with: %v, output: %s", err, outputStr)
-			}
+			assert.Contains(t, outputStr, "connection test failed", "Sync should fail against the isolated loopback provider")
 		} else {
 			// If sync succeeds, validate it ran
 			assert.Contains(t, outputStr, "sync", "Should mention sync operation")
@@ -55,50 +50,35 @@ func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 
 	// Step 2: Test evidence task listing
 	t.Run("Step2_EvidenceTaskList", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-list",
-			"--output-format", "json")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list",
+			"--output", "json")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			if strings.Contains(outputStr, "no evidence tasks found") ||
-				strings.Contains(outputStr, "directory not found") {
-				t.Skip("Skipping workflow test - requires evidence data")
-			}
-			t.Logf("Evidence task list warning: %v, output: %s", err, outputStr)
-		} else {
-			// Validate task list structure
-			if strings.Contains(outputStr, "[") || strings.Contains(outputStr, "task") {
-				assert.True(t, len(outputStr) > 0, "Should produce task list")
-			}
-		}
+		require.NoError(t, err, "Evidence task list should succeed: %s", outputStr)
+		assert.Contains(t, outputStr, "ET101", "Task list should contain the fixture entity")
 
 		t.Logf("Step 2 - Task list length: %d characters", len(outputStr))
 	})
 
 	// Step 3: Test evidence analysis for specific task
 	t.Run("Step3_EvidenceAnalysis", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-details",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-details",
 			"--task-ref", "ET-101",
-			"--output-format", "json")
+			"--output", "json")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			if strings.Contains(outputStr, "task not found") {
-				t.Skip("Skipping workflow test - specific task ET-101 not available")
-			}
-			t.Logf("Evidence analysis warning: %v, output: %s", err, outputStr)
+		if err == nil {
+			jsonStart := strings.Index(outputStr, "{\n")
+			require.NotEqual(t, -1, jsonStart, "Should contain JSON output")
+			var result map[string]interface{}
+			assert.NoError(t, json.Unmarshal([]byte(outputStr[jsonStart:]), &result), "Should produce valid JSON")
+			assert.Contains(t, outputStr, "ET101", "Should contain task reference")
 		} else {
-			// Validate analysis output
-			if strings.Contains(outputStr, "{") {
-				var result map[string]interface{}
-				err := json.Unmarshal([]byte(outputStr), &result)
-				assert.NoError(t, err, "Should produce valid JSON")
-				assert.Contains(t, outputStr, "ET-101", "Should contain task reference")
-			}
+			require.NoError(t, err, "Evidence details should succeed: %s", outputStr)
 		}
 
 		t.Logf("Step 3 - Analysis output length: %d characters", len(outputStr))
@@ -106,24 +86,18 @@ func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 
 	// Step 4: Test prompt generation
 	t.Run("Step4_PromptGeneration", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "prompt-assembler",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "prompt-assembler",
 			"--task-ref", "ET-101",
 			"--output-format", "markdown")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
-		if err != nil {
-			if strings.Contains(outputStr, "task not found") {
-				t.Skip("Skipping workflow test - prompt generation requires task data")
-			}
-			t.Logf("Prompt generation warning: %v, output: %s", err, outputStr)
-		} else {
-			// Validate prompt output
-			if len(outputStr) > 0 {
-				assert.Contains(t, outputStr, "#", "Should contain markdown headers")
-				assert.True(t, len(outputStr) > 100, "Should generate substantial prompt content")
-			}
+		require.NoError(t, err, "Prompt generation should succeed: %s", outputStr)
+		if len(outputStr) > 0 {
+			assert.Contains(t, outputStr, "#", "Should contain markdown headers")
+			assert.Contains(t, outputStr, "ET101", "Should reference the task")
+			assert.True(t, len(outputStr) > 100, "Should generate substantial prompt content")
 		}
 
 		t.Logf("Step 4 - Prompt length: %d characters", len(outputStr))
@@ -131,9 +105,8 @@ func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 
 	// Step 5: Test evidence validation (if any evidence exists)
 	t.Run("Step5_EvidenceValidation", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "evidence-validator",
-			"--task-ref", "ET-101",
-			"--output-format", "summary")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "evidence-validator",
+			"--task-ref", "ET-101")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
@@ -146,9 +119,7 @@ func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 				t.Logf("Evidence validation warning: %v, output: %s", err, outputStr)
 			}
 		} else {
-			// Validate validation output
-			assert.True(t, len(outputStr) > 0, "Should produce validation summary")
-			assert.Contains(t, outputStr, "validation", "Should mention validation")
+			assert.Contains(t, outputStr, "validation", "Should produce validation summary")
 		}
 
 		t.Logf("Step 5 - Validation output length: %d characters", len(outputStr))
@@ -158,6 +129,7 @@ func TestCompleteAuditWorkflow_CLI(t *testing.T) {
 // TestToolChaining_CLI tests chaining multiple tools through CLI
 func TestToolChaining_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	// Chain 1: Storage write -> read -> terraform analysis
 	t.Run("StorageToTerraformChain", func(t *testing.T) {
@@ -179,7 +151,7 @@ func TestToolChaining_CLI(t *testing.T) {
 }`
 
 		// Step 1: Write terraform config to storage
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", testFile,
 			"--content", terraformContent)
 
@@ -187,7 +159,7 @@ func TestToolChaining_CLI(t *testing.T) {
 		require.NoError(t, err, "Storage write should succeed: %s", string(output))
 
 		// Step 2: Read it back
-		cmd = exec.Command(binaryPath, "tool", "storage-read",
+		cmd = CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 			"--path", testFile)
 
 		output, err = cmd.CombinedOutput()
@@ -201,43 +173,45 @@ func TestToolChaining_CLI(t *testing.T) {
 	// Chain 2: Evidence task details -> prompt generation -> summary generation
 	t.Run("EvidenceAnalysisChain", func(t *testing.T) {
 		// Step 1: Get evidence task details
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-details",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-details",
 			"--task-ref", "ET-101",
-			"--output-format", "json")
+			"--output", "json")
 
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			if strings.Contains(string(output), "task not found") {
-				t.Skip("Evidence analysis chain requires task data")
+				t.Fatalf("Evidence analysis chain requires task data")
 			}
 			t.Logf("Step 1 failed: %v, output: %s", err, string(output))
 			return
 		}
 
 		// Step 2: Generate prompt for the task
-		cmd = exec.Command(binaryPath, "tool", "prompt-assembler",
+		cmd = CommandInWorkspace(binaryPath, workDir, "tool", "prompt-assembler",
 			"--task-ref", "ET-101",
 			"--output-format", "markdown")
 
 		promptOutput, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Logf("Step 2 failed: %v, output: %s", err, string(promptOutput))
-			return
-		}
-
-		assert.True(t, len(promptOutput) > 0, "Should generate prompt content")
+		require.NoError(t, err, "Prompt generation should succeed: %s", string(promptOutput))
+		assert.Contains(t, string(promptOutput), "#")
+		assert.Contains(t, string(promptOutput), "ET101")
 
 		// Step 3: Try policy summary (if available)
-		cmd = exec.Command(binaryPath, "tool", "policy-summary-generator",
+		cmd = CommandInWorkspace(binaryPath, workDir, "tool", "policy-summary-generator",
 			"--task-ref", "ET-101",
+			"--policy-id", "POL-001",
 			"--output-format", "markdown")
 
 		summaryOutput, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Logf("Step 3 completed with warning: %v, output: %s", err, string(summaryOutput))
-		} else {
-			assert.True(t, len(summaryOutput) > 0, "Should generate summary content")
-		}
+		require.NoError(t, err, "Policy summary generation should succeed: %s", string(summaryOutput))
+		assert.Contains(t, string(summaryOutput), "Privacy Policy")
+
+		// The real local control fixture must also be retrievable and summarized.
+		cmd = CommandInWorkspace(binaryPath, workDir, "tool", "control-summary-generator",
+			"--task-ref", "ET-101", "--control-id", "CC1.1")
+		controlOutput, err := cmd.CombinedOutput()
+		require.NoError(t, err, "Control summary should succeed: %s", string(controlOutput))
+		assert.Contains(t, string(controlOutput), "Control Environment")
 
 		t.Log("Successfully chained evidence analysis workflow")
 	})
@@ -246,6 +220,7 @@ func TestToolChaining_CLI(t *testing.T) {
 // TestParallelToolExecution_CLI tests running multiple tools in parallel
 func TestParallelToolExecution_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("ParallelStorageOperations", func(t *testing.T) {
 		// Test multiple storage operations in parallel
@@ -259,7 +234,7 @@ func TestParallelToolExecution_CLI(t *testing.T) {
 
 		// Launch parallel operations
 		go func() {
-			cmd := exec.Command(binaryPath, "tool", "storage-write",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", "parallel_test_1.json",
 				"--content", `{"test": "parallel1"}`,
 				"--format", "json")
@@ -268,7 +243,7 @@ func TestParallelToolExecution_CLI(t *testing.T) {
 		}()
 
 		go func() {
-			cmd := exec.Command(binaryPath, "tool", "storage-write",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", "parallel_test_2.json",
 				"--content", `{"test": "parallel2"}`,
 				"--format", "json")
@@ -277,8 +252,8 @@ func TestParallelToolExecution_CLI(t *testing.T) {
 		}()
 
 		go func() {
-			cmd := exec.Command(binaryPath, "tool", "evidence-task-list",
-				"--output-format", "json")
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list",
+				"--output", "json")
 			output, err := cmd.CombinedOutput()
 			results <- result{"list", string(output), err}
 		}()
@@ -307,6 +282,7 @@ func TestParallelToolExecution_CLI(t *testing.T) {
 // TestConfigurationWorkflow_CLI tests configuration-related workflows
 func TestConfigurationWorkflow_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("ConfigurationCheck", func(t *testing.T) {
 		// Test that the tool can read its configuration
@@ -322,21 +298,19 @@ func TestConfigurationWorkflow_CLI(t *testing.T) {
 				t.Logf("Config check failed: %v, output: %s", err, outputStr)
 			}
 		} else {
-			// Validate configuration output
 			assert.True(t, len(outputStr) > 0, "Should show configuration")
-			assert.Contains(t, outputStr, "data_dir", "Should mention data directory")
 		}
 	})
 
 	t.Run("ToolRegistryCheck", func(t *testing.T) {
 		// Test tool registry functionality
-		cmd := exec.Command(binaryPath, "tool", "list")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "list")
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
 
 		require.NoError(t, err, "Tool list should succeed: %s", outputStr)
 		assert.Contains(t, outputStr, "terraform", "Should list terraform tools")
-		assert.Contains(t, outputStr, "storage", "Should list storage tools")
+		assert.Contains(t, outputStr, "docs-reader", "Should list docs tools")
 		assert.Contains(t, outputStr, "evidence", "Should list evidence tools")
 
 		// Count available tools
@@ -356,6 +330,7 @@ func TestConfigurationWorkflow_CLI(t *testing.T) {
 // TestDataIntegrityWorkflow_CLI tests data integrity through workflow
 func TestDataIntegrityWorkflow_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("DataConsistencyCheck", func(t *testing.T) {
 		testData := map[string]string{
@@ -366,7 +341,7 @@ func TestDataIntegrityWorkflow_CLI(t *testing.T) {
 
 		// Write test data
 		for filename, content := range testData {
-			cmd := exec.Command(binaryPath, "tool", "storage-write",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 				"--path", filename,
 				"--content", content,
 				"--format", "json")
@@ -377,7 +352,7 @@ func TestDataIntegrityWorkflow_CLI(t *testing.T) {
 
 		// Read back and verify
 		for filename, expectedContent := range testData {
-			cmd := exec.Command(binaryPath, "tool", "storage-read",
+			cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 				"--path", filename,
 				"--format", "json")
 
@@ -385,16 +360,14 @@ func TestDataIntegrityWorkflow_CLI(t *testing.T) {
 			require.NoError(t, err, "Read should succeed for %s: %s", filename, string(output))
 
 			// Verify JSON structure integrity
-			var expected, actual map[string]interface{}
+			var expected map[string]interface{}
 			err = json.Unmarshal([]byte(expectedContent), &expected)
 			require.NoError(t, err, "Expected content should be valid JSON")
 
-			err = json.Unmarshal(output, &actual)
-			require.NoError(t, err, "Read output should be valid JSON")
-
-			assert.Equal(t, expected["id"], actual["id"], "ID should match")
-			assert.Equal(t, expected["type"], actual["type"], "Type should match")
-			assert.Equal(t, expected["status"], actual["status"], "Status should match")
+			outputStr := string(output)
+			assert.Contains(t, outputStr, fmt.Sprintf("%v", expected["id"]), "ID should match")
+			assert.Contains(t, outputStr, fmt.Sprintf("%s", expected["type"]), "Type should match")
+			assert.Contains(t, outputStr, fmt.Sprintf("%s", expected["status"]), "Status should match")
 		}
 
 		t.Log("Data consistency check completed successfully")

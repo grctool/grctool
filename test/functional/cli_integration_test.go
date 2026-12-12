@@ -19,7 +19,6 @@ package functional
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -31,16 +30,8 @@ import (
 // TestCLIBinaryExecution tests the full CLI binary execution
 // This test requires the binary to be built and external data to be available
 func TestCLIBinaryExecution(t *testing.T) {
-	// Build the binary if it doesn't exist
-	binaryPath := "../../bin/grctool"
-	if _, err := os.Stat(binaryPath); os.IsNotExist(err) {
-		t.Log("Building grctool binary for functional testing...")
-		buildCmd := exec.Command("go", "build", "-o", binaryPath, "../../")
-		buildCmd.Dir = filepath.Dir(binaryPath)
-		if err := buildCmd.Run(); err != nil {
-			t.Fatalf("Failed to build grctool binary: %v", err)
-		}
-	}
+	workDir := SetupFunctionalWorkspace(t)
+	binaryPath := ensureBinaryExists(t)
 
 	tests := []struct {
 		name     string
@@ -56,19 +47,19 @@ func TestCLIBinaryExecution(t *testing.T) {
 		{
 			name:     "Tool List",
 			args:     []string{"tool", "list"},
-			contains: []string{"terraform", "storage", "docs-reader"},
+			contains: []string{"terraform_analyzer", "storage-read", "docs-reader"},
 		},
 		{
 			name:     "Invalid Tool",
 			args:     []string{"tool", "nonexistent-tool"},
 			wantErr:  true,
-			contains: []string{"not registered", "available tools"},
+			contains: []string{`unknown tool "nonexistent-tool"`},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := exec.Command(binaryPath, tt.args...)
+			cmd := CommandInWorkspace(binaryPath, workDir, tt.args...)
 			output, err := cmd.CombinedOutput()
 			outputStr := string(output)
 
@@ -89,14 +80,12 @@ func TestCLIBinaryExecution(t *testing.T) {
 
 // TestCLIToolExecution tests tool execution through CLI
 func TestCLIToolExecution(t *testing.T) {
-	binaryPath := "../../bin/grctool"
-	if _, err := os.Stat(binaryPath); os.IsNotExist(err) {
-		t.Skip("grctool binary not found, run 'make build' first")
-	}
+	workDir := SetupFunctionalWorkspace(t)
+	binaryPath := ensureBinaryExists(t)
 
 	// Test storage operations (should work without authentication)
 	t.Run("Storage Write", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", "test-functional.json",
 			"--content", `{"test": "functional", "timestamp": "2025-01-01T00:00:00Z"}`,
 			"--format", "json")
@@ -109,7 +98,7 @@ func TestCLIToolExecution(t *testing.T) {
 	})
 
 	t.Run("Storage Read", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "storage-read",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 			"--path", "test-functional.json",
 			"--format", "json")
 
@@ -122,10 +111,6 @@ func TestCLIToolExecution(t *testing.T) {
 
 	// Test terraform analysis (should work with local test data)
 	t.Run("Terraform Analysis", func(t *testing.T) {
-		// Create a simple terraform file for testing
-		terraformDir := t.TempDir()
-		terraformFile := filepath.Join(terraformDir, "test.tf")
-
 		terraformContent := `
 resource "aws_s3_bucket" "test" {
   bucket = "test-bucket"
@@ -139,14 +124,11 @@ resource "aws_s3_bucket" "test" {
   }
 }
 `
-		err := os.WriteFile(terraformFile, []byte(terraformContent), 0644)
-		require.NoError(t, err)
-
-		cmd := exec.Command(binaryPath, "tool", "terraform_analyzer",
-			"--analysis-type", "resource_types",
+		tfFile := filepath.Join(workDir, "terraform", "test.tf")
+		require.NoError(t, os.WriteFile(tfFile, []byte(terraformContent), 0644))
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-scanner",
 			"--resource-types", "aws_s3_bucket",
-			"--output-format", "markdown",
-			"--scan-paths", terraformDir)
+			"--output-format", "markdown")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
@@ -154,11 +136,11 @@ resource "aws_s3_bucket" "test" {
 		// This might fail in some environments, so be lenient
 		if err != nil {
 			if strings.Contains(outputStr, "analysis_type is required") {
-				t.Skip("Tool parameter mismatch - this is a known issue with parameter mapping")
+				t.Fatalf("Tool parameter mismatch - this is a known issue with parameter mapping")
 			}
 			t.Logf("Terraform analysis failed (may be expected): %v, output: %s", err, outputStr)
 		} else {
-			assert.Contains(t, outputStr, "S3", "Should analyze S3 bucket")
+			assert.Contains(t, outputStr, "aws_s3_bucket", "Should mention scanned resource type")
 		}
 	})
 }

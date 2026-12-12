@@ -143,7 +143,7 @@ func (s *ServiceImpl) GenerateConfigTemplate(templateType string) (map[string]in
 			},
 			"github": map[string]interface{}{
 				"enabled":     true,
-				"api_token":   "${GITHUB_API_TOKEN}",
+				"api_token":   "${GITHUB_API_TOKEN}", // #nosec G101 -- environment variable placeholder, not a checked-in credential
 				"org":         "YOUR_GITHUB_ORG",
 				"scan_repos":  true,
 				"scan_teams":  true,

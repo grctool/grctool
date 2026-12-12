@@ -602,13 +602,13 @@ func (s *EvidenceServiceSimple) saveGeneratedEvidence(evidence *models.Generated
 		return fmt.Errorf("output directory not configured")
 	}
 
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
+	if err := os.MkdirAll(outputDir, 0700); err != nil {
 		return fmt.Errorf("failed to create output directory: %w", err)
 	}
 
 	// Create task-specific directory using task ID (e.g., ET87)
 	taskDir := filepath.Join(outputDir, fmt.Sprintf("ET%s", evidence.TaskID))
-	if err := os.MkdirAll(taskDir, 0755); err != nil {
+	if err := os.MkdirAll(taskDir, 0700); err != nil {
 		return fmt.Errorf("failed to create task directory: %w", err)
 	}
 
@@ -620,7 +620,7 @@ func (s *EvidenceServiceSimple) saveGeneratedEvidence(evidence *models.Generated
 	filename := fmt.Sprintf("evidence_%s%s", evidence.GeneratedAt.Format("20060102_150405"), ext)
 	filePath := filepath.Join(taskDir, filename)
 
-	if err := os.WriteFile(filePath, []byte(evidence.EvidenceContent), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(evidence.EvidenceContent), 0600); err != nil {
 		return fmt.Errorf("failed to write evidence file: %w", err)
 	}
 
@@ -639,7 +639,7 @@ func (s *EvidenceServiceSimple) saveGeneratedEvidence(evidence *models.Generated
 	// Save reasoning if available
 	if evidence.Reasoning != "" && s.config.Evidence.Generation.IncludeReasoning {
 		reasoningFile := filepath.Join(taskDir, fmt.Sprintf("reasoning_%s.md", evidence.GeneratedAt.Format("20060102_150405")))
-		if err := os.WriteFile(reasoningFile, []byte(evidence.Reasoning), 0644); err != nil {
+		if err := os.WriteFile(reasoningFile, []byte(evidence.Reasoning), 0600); err != nil {
 			s.logger.Warn("Failed to save reasoning", logger.Field{Key: "error", Value: err})
 		}
 	}
@@ -652,7 +652,7 @@ func (s *EvidenceServiceSimple) saveGeneratedEvidence(evidence *models.Generated
 func (s *EvidenceServiceSimple) saveTerraformSnippets(taskDir string, toolOutput string) error {
 	// Create terraform snippets subdirectory
 	terraformDir := filepath.Join(taskDir, "terraform_snippets")
-	if err := os.MkdirAll(terraformDir, 0755); err != nil {
+	if err := os.MkdirAll(terraformDir, 0700); err != nil {
 		return fmt.Errorf("failed to create terraform snippets directory: %w", err)
 	}
 
@@ -672,7 +672,7 @@ func (s *EvidenceServiceSimple) saveTerraformSnippets(taskDir string, toolOutput
 			filePath := filepath.Join(terraformDir, filename)
 
 			// Write the terraform snippet to file
-			if err := os.WriteFile(filePath, []byte(resourceContent), 0644); err != nil {
+			if err := os.WriteFile(filePath, []byte(resourceContent), 0600); err != nil {
 				s.logger.Warn("Failed to save terraform snippet",
 					logger.Field{Key: "file", Value: filename},
 					logger.Field{Key: "error", Value: err})
@@ -692,5 +692,5 @@ func (s *EvidenceServiceSimple) saveTerraformSnippets(taskDir string, toolOutput
 		}
 	}
 
-	return os.WriteFile(summaryPath, []byte(summary), 0644)
+	return os.WriteFile(summaryPath, []byte(summary), 0600)
 }

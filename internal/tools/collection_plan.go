@@ -187,12 +187,12 @@ func (cpm *CollectionPlanManager) SavePlan(plan *CollectionPlan, planPath string
 
 	// Ensure directory exists
 	dir := filepath.Dir(planPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed to create plan directory: %w", err)
 	}
 
 	// Write markdown file
-	if err := os.WriteFile(planPath, []byte(markdownContent), 0644); err != nil {
+	if err := os.WriteFile(planPath, []byte(markdownContent), 0600); err != nil {
 		return fmt.Errorf("failed to write plan file: %w", err)
 	}
 
@@ -203,7 +203,7 @@ func (cpm *CollectionPlanManager) SavePlan(plan *CollectionPlan, planPath string
 		return fmt.Errorf("failed to marshal plan metadata: %w", err)
 	}
 
-	if err := os.WriteFile(metadataPath, metadataContent, 0644); err != nil {
+	if err := os.WriteFile(metadataPath, metadataContent, 0600); err != nil {
 		return fmt.Errorf("failed to write plan metadata: %w", err)
 	}
 

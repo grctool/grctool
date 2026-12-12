@@ -46,7 +46,7 @@ type TemplateData struct {
 func GenerateAgentDocs(cfg *config.Config, version string) error {
 	// Create docs directory
 	docsDir := filepath.Join(".grctool", "docs")
-	if err := os.MkdirAll(docsDir, 0755); err != nil {
+	if err := os.MkdirAll(docsDir, 0700); err != nil {
 		return fmt.Errorf("failed to create docs directory: %w", err)
 	}
 

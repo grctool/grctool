@@ -159,12 +159,12 @@ func runPolicyView(cmd *cobra.Command, args []string) error {
 	// Output markdown
 	if outputFile != "" {
 		// Ensure output directory exists
-		if err := os.MkdirAll(filepath.Dir(outputFile), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(outputFile), 0700); err != nil {
 			return fmt.Errorf("failed to create output directory: %w", err)
 		}
 
 		// Write to file
-		if err := os.WriteFile(outputFile, []byte(markdown), 0644); err != nil {
+		if err := os.WriteFile(outputFile, []byte(markdown), 0600); err != nil {
 			return fmt.Errorf("failed to write output file: %w", err)
 		}
 

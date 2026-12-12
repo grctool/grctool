@@ -28,7 +28,19 @@ import (
 
 // toolCmd represents the tool command
 var toolCmd = &cobra.Command{
-	Use:   "tool",
+	Use: "tool",
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return configError(fmt.Errorf("unknown tool %q", args[0]))
+		}
+		return nil
+	},
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) > 0 {
+			return configError(fmt.Errorf("unknown tool %q", args[0]))
+		}
+		return cmd.Help()
+	},
 	Short: "Evidence assembly tools with standardized JSON output",
 	Long: `Evidence assembly tools provide standardized access to various evidence collection
 capabilities with consistent JSON output format, path safety validation, and task reference

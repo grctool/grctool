@@ -618,7 +618,7 @@ func (e *EvidenceGeneratorTool) extractTaskIDFromPrompt(ctx context.Context, pro
 
 func (e *EvidenceGeneratorTool) saveEvidenceToFile(result *EvidenceGenerationResult, outputDir string) (string, error) {
 	// Ensure output directory exists
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
+	if err := os.MkdirAll(outputDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create output directory: %w", err)
 	}
 
@@ -641,7 +641,7 @@ func (e *EvidenceGeneratorTool) saveEvidenceToFile(result *EvidenceGenerationRes
 	filePath := filepath.Join(outputDir, filename)
 
 	// Write content to file
-	if err := os.WriteFile(filePath, []byte(result.Content), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(result.Content), 0600); err != nil {
 		return "", fmt.Errorf("failed to write evidence file: %w", err)
 	}
 

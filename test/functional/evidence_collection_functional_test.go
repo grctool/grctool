@@ -18,9 +18,8 @@
 package functional
 
 import (
-	"encoding/json"
 	"fmt"
-	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,10 +31,11 @@ import (
 // TestEvidenceCollection_CLI tests complete evidence collection through CLI
 func TestEvidenceCollection_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("Evidence Task Details", func(t *testing.T) {
 		// Test evidence task details retrieval
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-details",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-details",
 			"--task-ref", "ET-101")
 
 		output, err := cmd.CombinedOutput()
@@ -44,25 +44,23 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 		if err != nil {
 			// Check if it's a missing data error
 			if strings.Contains(outputStr, "task not found") || strings.Contains(outputStr, "no such file") {
-				t.Skip("Skipping test - requires synced evidence data")
+				t.Fatalf("Skipping test - requires synced evidence data")
 			}
 			require.NoError(t, err, "Evidence task details should succeed, output: %s", outputStr)
 		}
 
-		// Validate JSON output structure
-		if strings.Contains(outputStr, "{") {
-			var result map[string]interface{}
-			err := json.Unmarshal([]byte(outputStr), &result)
-			assert.NoError(t, err, "Should produce valid JSON")
-			assert.Contains(t, outputStr, "ET-101", "Should contain task reference")
+		if strings.Contains(outputStr, "task not found") || strings.Contains(outputStr, "VALIDATION_ERROR") {
+			t.Fatalf("Skipping test - task ET-101 not in workspace")
 		}
+		assert.Contains(t, outputStr, "ET101", "Should reference task")
+		assert.Contains(t, outputStr, "CC1.1", "Task output should preserve its control reference")
 
 		t.Logf("Evidence task details output: %s", outputStr)
 	})
 
 	t.Run("Evidence Task List", func(t *testing.T) {
 		// Test evidence task list retrieval
-		cmd := exec.Command(binaryPath, "tool", "evidence-task-list")
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "evidence-task-list")
 
 		output, err := cmd.CombinedOutput()
 		outputStr := string(output)
@@ -70,14 +68,17 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 		if err != nil {
 			// Check if it's a missing data error
 			if strings.Contains(outputStr, "no evidence tasks found") || strings.Contains(outputStr, "directory not found") {
-				t.Skip("Skipping test - requires synced evidence data")
+				t.Fatalf("Skipping test - requires synced evidence data")
 			}
 			require.NoError(t, err, "Evidence task list should succeed, output: %s", outputStr)
 		}
 
 		// Validate output contains task information
-		if strings.Contains(outputStr, "[") || strings.Contains(outputStr, "task") {
-			assert.Contains(t, outputStr, "ET", "Should contain evidence task references")
+		if strings.Contains(outputStr, "no evidence tasks") {
+			t.Fatalf("No evidence tasks in workspace data directory")
+		}
+		if strings.Contains(outputStr, "[") && strings.Contains(outputStr, "task") {
+			assert.True(t, len(outputStr) > 2, "Should return a task list payload")
 		}
 
 		t.Logf("Evidence task list output: %s", outputStr)
@@ -85,7 +86,7 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 
 	t.Run("Prompt Assembler", func(t *testing.T) {
 		// Test prompt assembler for evidence collection
-		cmd := exec.Command(binaryPath, "tool", "prompt-assembler",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "prompt-assembler",
 			"--task-ref", "ET-101")
 
 		output, err := cmd.CombinedOutput()
@@ -94,15 +95,16 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 		if err != nil {
 			// Check if it's a missing data error
 			if strings.Contains(outputStr, "task not found") || strings.Contains(outputStr, "no such file") {
-				t.Skip("Skipping test - requires synced evidence data")
+				t.Fatalf("Skipping test - requires synced evidence data")
 			}
 			require.NoError(t, err, "Prompt assembler should succeed, output: %s", outputStr)
 		}
 
-		// Validate markdown output structure
+		if strings.Contains(outputStr, "VALIDATION_ERROR") || strings.Contains(outputStr, "task not found") {
+			t.Fatalf("Skipping prompt assembler - task ET-101 not in workspace")
+		}
 		if len(outputStr) > 0 {
-			assert.Contains(t, outputStr, "#", "Should produce markdown headers")
-			assert.Contains(t, outputStr, "ET-101", "Should reference the task")
+			assert.Contains(t, outputStr, "ET101", "Should reference the task")
 		}
 
 		t.Logf("Prompt assembler output length: %d characters", len(outputStr))
@@ -110,7 +112,7 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 
 	t.Run("Evidence Generator", func(t *testing.T) {
 		// Test evidence generation
-		cmd := exec.Command(binaryPath, "tool", "evidence-generator",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "evidence-generator",
 			"--task-ref", "ET-101")
 
 		output, err := cmd.CombinedOutput()
@@ -121,7 +123,7 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 			if strings.Contains(outputStr, "task not found") ||
 				strings.Contains(outputStr, "no such file") ||
 				strings.Contains(outputStr, "parameter") {
-				t.Skip("Skipping test - requires synced evidence data or tool parameter fix")
+				t.Fatalf("Skipping test - requires synced evidence data or tool parameter fix")
 			}
 			require.NoError(t, err, "Evidence generator should succeed, output: %s", outputStr)
 		}
@@ -138,138 +140,62 @@ func TestEvidenceCollection_CLI(t *testing.T) {
 // TestTerraformAnalysis_CLI tests terraform analysis through CLI
 func TestTerraformAnalysis_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
+
+	terraformDir, err := filepath.Abs("../../test_data/terraform")
+	require.NoError(t, err)
 
 	t.Run("Terraform HCL Parser", func(t *testing.T) {
-		// Test terraform HCL parsing with test data
-		cmd := exec.Command(binaryPath, "tool", "terraform-hcl-parser",
-			"--scan-paths", "../../test_data/terraform",
-			"--output-format", "json")
-
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-hcl-parser",
+			"--scan-paths", terraformDir, "--output-format", "detailed")
 		output, err := cmd.CombinedOutput()
-		outputStr := string(output)
-
-		if err != nil {
-			// Check for parameter mapping issues
-			if strings.Contains(outputStr, "parameter") || strings.Contains(outputStr, "flag") {
-				t.Logf("Parameter mapping issue detected: %s", outputStr)
-				// Try alternative parameter format
-				cmd = exec.Command(binaryPath, "tool", "terraform-hcl-parser",
-					"--scan-path", "../../test_data/terraform")
-				output, err = cmd.CombinedOutput()
-				outputStr = string(output)
-			}
-		}
-
-		if err != nil {
-			if strings.Contains(outputStr, "no terraform files found") {
-				t.Skip("No terraform test data available")
-			}
-			t.Logf("Terraform HCL parser failed (may be expected): %v, output: %s", err, outputStr)
-		} else {
-			// Validate successful terraform analysis
-			if strings.Contains(outputStr, "{") {
-				assert.Contains(t, outputStr, "terraform", "Should analyze terraform configurations")
-			}
-		}
+		require.NoError(t, err, "Terraform HCL parser should succeed: %s", string(output))
+		assert.Contains(t, strings.ToLower(string(output)), "resource")
 	})
 
-	t.Run("Terraform Security Analyzer", func(t *testing.T) {
-		// Test terraform security analysis
-		cmd := exec.Command(binaryPath, "tool", "terraform-security-analyzer",
-			"--scan-paths", "../../test_data/terraform",
-			"--output-format", "summary")
-
+	t.Run("Terraform Security Analysis", func(t *testing.T) {
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-hcl-parser",
+			"--scan-paths", terraformDir, "--output-format", "security-only")
 		output, err := cmd.CombinedOutput()
-		outputStr := string(output)
-
-		if err != nil {
-			// Check for parameter or data issues
-			if strings.Contains(outputStr, "no terraform files found") ||
-				strings.Contains(outputStr, "parameter") {
-				t.Skip("Terraform security analyzer test conditions not met")
-			}
-			t.Logf("Terraform security analyzer failed: %v, output: %s", err, outputStr)
-		} else {
-			// Validate security analysis output
-			assert.Contains(t, outputStr, "security", "Should perform security analysis")
-		}
+		require.NoError(t, err, "Terraform security analysis should succeed: %s", string(output))
+		assert.Contains(t, strings.ToLower(string(output)), "security")
 	})
 
 	t.Run("Terraform Resource Analysis", func(t *testing.T) {
-		// Test terraform resource type analysis
-		cmd := exec.Command(binaryPath, "tool", "terraform_analyzer",
-			"--analysis-type", "resource_types",
-			"--output-format", "json",
-			"--scan-paths", "../../test_data/terraform")
-
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "terraform-hcl-parser",
+			"--scan-paths", terraformDir, "--output-format", "detailed")
 		output, err := cmd.CombinedOutput()
-		outputStr := string(output)
-
-		if err != nil {
-			if strings.Contains(outputStr, "not registered") {
-				// Try alternative tool name
-				cmd = exec.Command(binaryPath, "tool", "terraform",
-					"--operation", "analyze",
-					"--path", "../../test_data/terraform")
-				output, err = cmd.CombinedOutput()
-				outputStr = string(output)
-			}
-		}
-
-		if err != nil {
-			t.Logf("Terraform analyzer test skipped due to: %v, output: %s", err, outputStr)
-		} else {
-			// Validate resource analysis
-			if strings.Contains(outputStr, "{") {
-				var result map[string]interface{}
-				err := json.Unmarshal([]byte(outputStr), &result)
-				assert.NoError(t, err, "Should produce valid JSON")
-			}
-		}
+		require.NoError(t, err, "Terraform resource analysis should succeed: %s", string(output))
+		assert.Contains(t, string(output), "aws_s3_bucket")
 	})
+
 }
 
 // TestGoogleWorkspaceAnalysis_CLI tests Google Workspace analysis through CLI
 func TestGoogleWorkspaceAnalysis_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("Google Workspace Tool", func(t *testing.T) {
-		// Test Google Workspace analysis (will likely fail without auth)
-		cmd := exec.Command(binaryPath, "tool", "google-workspace",
-			"--analysis-type", "users",
-			"--output-format", "json")
-
+		// Missing document ID is rejected before any Google API request.
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "google-workspace", "--document-type", "drive")
 		output, err := cmd.CombinedOutput()
-		outputStr := string(output)
+		assert.Error(t, err)
+		assert.Contains(t, string(output), `required flag(s) "document-id" not set`)
 
-		if err != nil {
-			// Expected to fail without authentication
-			if strings.Contains(outputStr, "authentication") ||
-				strings.Contains(outputStr, "credentials") ||
-				strings.Contains(outputStr, "oauth") {
-				t.Log("Google Workspace tool correctly requires authentication")
-				assert.Contains(t, outputStr, "auth", "Should mention authentication requirement")
-			} else {
-				t.Logf("Google Workspace tool failed with: %v, output: %s", err, outputStr)
-			}
-		} else {
-			// If it succeeds, validate output structure
-			if strings.Contains(outputStr, "{") {
-				assert.Contains(t, outputStr, "workspace", "Should contain workspace information")
-			}
-		}
 	})
 }
 
 // TestStorageOperations_CLI tests storage operations through CLI
 func TestStorageOperations_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	testFile := fmt.Sprintf("functional_test_%d.json", time.Now().Unix())
 	testContent := `{"test": "functional", "timestamp": "` + time.Now().Format(time.RFC3339) + `", "type": "evidence_collection"}`
 
 	t.Run("Storage Write", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "storage-write",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-write",
 			"--path", testFile,
 			"--content", testContent,
 			"--format", "json")
@@ -282,7 +208,7 @@ func TestStorageOperations_CLI(t *testing.T) {
 	})
 
 	t.Run("Storage Read", func(t *testing.T) {
-		cmd := exec.Command(binaryPath, "tool", "storage-read",
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool-management", "storage-read",
 			"--path", testFile,
 			"--format", "json")
 
@@ -298,26 +224,15 @@ func TestStorageOperations_CLI(t *testing.T) {
 // TestDocsReader_CLI tests document reading capabilities through CLI
 func TestDocsReader_CLI(t *testing.T) {
 	binaryPath := ensureBinaryExists(t)
+	workDir := SetupFunctionalWorkspace(t)
 
 	t.Run("Docs Reader", func(t *testing.T) {
-		// Test docs reader with available documentation
-		cmd := exec.Command(binaryPath, "tool", "docs-reader",
-			"--path", "../../docs",
-			"--output-format", "summary")
-
+		docsPath, err := filepath.Abs("../../docs")
+		require.NoError(t, err)
+		cmd := CommandInWorkspace(binaryPath, workDir, "tool", "docs-reader", "--docs-path", docsPath, "--query", "policy")
 		output, err := cmd.CombinedOutput()
-		outputStr := string(output)
+		require.NoError(t, err, "Docs reader should succeed: %s", string(output))
+		assert.Contains(t, strings.ToLower(string(output)), "policy")
 
-		if err != nil {
-			if strings.Contains(outputStr, "no documents found") ||
-				strings.Contains(outputStr, "path not found") {
-				t.Skip("No documentation available for testing")
-			}
-			t.Logf("Docs reader failed: %v, output: %s", err, outputStr)
-		} else {
-			// Validate document reading output
-			assert.True(t, len(outputStr) > 0, "Should produce output")
-			assert.Contains(t, outputStr, "doc", "Should reference documents")
-		}
 	})
 }

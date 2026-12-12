@@ -6,9 +6,11 @@ package conversion
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/alecthomas/chroma/v2"
 	"github.com/signintech/gopdf"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -109,6 +111,13 @@ func TestColorFromEntry_DefaultColor(t *testing.T) {
 	// We call HighlightCode with plain text which will use default colors
 	tokens := sh.HighlightCode("plain text", "text")
 	require.NotEmpty(t, tokens)
+}
+
+func TestColorFromEntry_ExtractsRGBWithoutIntegerOverflow(t *testing.T) {
+	t.Parallel()
+	sh := NewSyntaxHighlighter("github")
+	got := sh.colorFromEntry(chroma.StyleEntry{Colour: chroma.NewColour(12, 34, 56)})
+	assert.Equal(t, RGB{R: 12, G: 34, B: 56}, got)
 }
 
 func TestGetAvailableThemes(t *testing.T) {
@@ -543,21 +552,45 @@ func TestConvertMarkdownToPDF_MissingInput(t *testing.T) {
 	assert.Contains(t, err.Error(), "reading markdown file")
 }
 
+func bundledTestFontPath() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(file), "testdata", "Go-Regular.ttf")
+}
+
 // findTestFont returns a path to a TTF font for integration tests, or empty if none found.
 func findTestFont() string {
-	candidates := []string{
-		"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-		"/usr/share/fonts/truetype/cascadia-code/CascadiaCode.ttf",
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-		"/System/Library/Fonts/Helvetica.ttc",
-	}
-	for _, p := range candidates {
+	if p := bundledTestFontPath(); p != "" {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
+	candidates := []string{
+		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+		"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+	}
+	for _, p := range candidates {
+		if strings.HasSuffix(strings.ToLower(p), ".ttf") {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
 	return ""
+}
+
+func TestFindTestFont_UsesBundledTTF(t *testing.T) {
+	t.Parallel()
+	path := findTestFont()
+	require.NotEmpty(t, path, "bundled test font must be available")
+	assert.Equal(t, bundledTestFontPath(), path)
+
+	pdf := &gopdf.GoPdf{}
+	pdf.Start(gopdf.Config{PageSize: *gopdf.PageSizeA4})
+	require.NoError(t, pdf.AddTTFFont("regular", path), "gopdf must load bundled TTF on this platform")
 }
 
 func TestConvertMarkdownToPDF_WithSystemFont(t *testing.T) {

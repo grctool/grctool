@@ -621,7 +621,7 @@ func TestValidateIndex(t *testing.T) {
 	}
 }
 
-// TestCalculateFileChecksum tests MD5 checksum calculation
+// TestCalculateFileChecksum tests SHA-256 checksum calculation
 func TestCalculateFileChecksum(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -641,7 +641,7 @@ func TestCalculateFileChecksum(t *testing.T) {
 				return filePath
 			},
 			wantErr:      false,
-			wantChecksum: "5eb63bbbe01eeed093cb22bb8f5acdc3", // MD5 of "hello world"
+			wantChecksum: "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9", // SHA-256 of "hello world"
 		},
 		{
 			name: "error on missing file",
@@ -663,7 +663,7 @@ func TestCalculateFileChecksum(t *testing.T) {
 				return filePath
 			},
 			wantErr:      false,
-			wantChecksum: "d41d8cd98f00b204e9800998ecf8427e", // MD5 of empty string
+			wantChecksum: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", // SHA-256 of empty string
 		},
 	}
 

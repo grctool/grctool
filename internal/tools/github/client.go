@@ -18,9 +18,10 @@ package github
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/google/uuid"
 	"io"
 	"net/http"
 	"net/url"
@@ -483,7 +484,7 @@ func (client *GitHubClient) searchIssues(ctx context.Context, query, since strin
 
 func (client *GitHubClient) generateCacheKey(query, searchType, since string, limit int, labels []string) string {
 	keyData := fmt.Sprintf("q:%s|st:%s|s:%s|l:%d|labels:%v", query, searchType, since, limit, labels)
-	return fmt.Sprintf("%x", md5.Sum([]byte(keyData)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(keyData)))
 }
 
 func (client *GitHubClient) LoadFromCache(cacheKey string) *GitHubSearchResults {
@@ -529,7 +530,7 @@ func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchRe
 
 	// Create cache directory
 	searchesCacheDir := filepath.Join(client.cacheDir, "searches")
-	if err := os.MkdirAll(searchesCacheDir, 0755); err != nil {
+	if err := os.MkdirAll(searchesCacheDir, 0700); err != nil {
 		client.logger.Warn("Failed to create cache directory",
 			logger.String("cache_dir", searchesCacheDir),
 			logger.Field{Key: "error", Value: err})
@@ -546,7 +547,7 @@ func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchRe
 		return
 	}
 
-	if err := os.WriteFile(cacheFile, data, 0644); err != nil {
+	if err := os.WriteFile(cacheFile, data, 0600); err != nil {
 		client.logger.Warn("Failed to save GitHub search results to cache",
 			logger.String("cache_key", cacheKey),
 			logger.String("cache_file", cacheFile),
@@ -1125,6 +1126,5 @@ func (client *GitHubClient) getCodeScanning(ctx context.Context, owner, repo str
 
 // GenerateCorrelationID generates a unique correlation ID for tracking
 func GenerateCorrelationID() string {
-	// Use timestamp and simple hash for correlation ID
-	return fmt.Sprintf("github-%d", time.Now().UnixNano())
+	return "github-" + uuid.NewString()
 }

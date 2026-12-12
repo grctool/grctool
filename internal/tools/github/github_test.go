@@ -478,11 +478,15 @@ func TestLoadFromCache_Missing(t *testing.T) {
 func TestGenerateCorrelationID(t *testing.T) {
 	t.Parallel()
 
-	id1 := GenerateCorrelationID()
-	id2 := GenerateCorrelationID()
-
-	assert.True(t, strings.HasPrefix(id1, "github-"))
-	assert.NotEqual(t, id1, id2) // should be unique
+	seen := make(map[string]struct{}, 1000)
+	for range 1000 {
+		id := GenerateCorrelationID()
+		assert.True(t, strings.HasPrefix(id, "github-"))
+		if _, exists := seen[id]; exists {
+			t.Fatalf("duplicate correlation ID %q", id)
+		}
+		seen[id] = struct{}{}
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -49,7 +49,7 @@ func (lds *LocalDataStore) GetBaseDir() string {
 // NewLocalDataStore creates a new LocalDataStore instance
 func NewLocalDataStore(baseDir string, paths config.StoragePaths) (*LocalDataStore, error) {
 	// Ensure base directory exists
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create base directory: %w", err)
 	}
 
@@ -61,7 +61,7 @@ func NewLocalDataStore(baseDir string, paths config.StoragePaths) (*LocalDataSto
 
 	subdirs := []string{policiesPath, controlsPath, evidenceTasksPath, "evidence_records", "sync_times"}
 	for _, subdir := range subdirs {
-		if err := os.MkdirAll(filepath.Join(baseDir, subdir), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Join(baseDir, subdir), 0700); err != nil {
 			return nil, fmt.Errorf("failed to create subdirectory %s: %w", subdir, err)
 		}
 	}
@@ -193,7 +193,7 @@ func (lds *LocalDataStore) ImportData(sourcePath string) error {
 // ExportData exports data to a target path
 func (lds *LocalDataStore) ExportData(targetPath string) error {
 	// Create target directory
-	if err := os.MkdirAll(targetPath, 0755); err != nil {
+	if err := os.MkdirAll(targetPath, 0700); err != nil {
 		return fmt.Errorf("failed to create target directory: %w", err)
 	}
 
@@ -204,7 +204,7 @@ func (lds *LocalDataStore) ExportData(targetPath string) error {
 		sourceDir := filepath.Join(lds.baseDir, category)
 		targetDir := filepath.Join(targetPath, category)
 
-		if err := os.MkdirAll(targetDir, 0755); err != nil {
+		if err := os.MkdirAll(targetDir, 0700); err != nil {
 			return fmt.Errorf("failed to create target category directory %s: %w", category, err)
 		}
 
@@ -699,5 +699,5 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, data, 0644)
+	return os.WriteFile(dst, data, 0600)
 }

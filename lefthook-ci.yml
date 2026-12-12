@@ -58,34 +58,35 @@ ci:
     # 5. Unit tests (skip auth-dependent)
     test-unit:
       run: |
-        # Skip tugboat tests that require authentication
-        if ! go test -tags="!e2e,!functional" -timeout=30s -v \
-          $(go list ./internal/... ./cmd/... | grep -v tugboat) -count=1; then
+        if ! make test-unit; then
           echo "❌ Unit tests failed"
           exit 1
         fi
         echo "✅ Unit tests passed"
 
-    # 6. Integration tests (skip auth-dependent tests in CI)
     test-integration:
       run: |
-        # Skip integration tests that require authentication
-        echo "⚠️ Integration tests skipped in CI (require auth credentials)"
-        echo "✅ Integration tests skipped"
+        if ! make test-integration; then
+          echo "❌ Integration tests failed"
+          exit 1
+        fi
+        echo "✅ Integration tests passed"
 
-    # 7. Linting - TEMPORARILY DISABLED
-    # The e2e tests have compilation issues that need fixing first
     lint:
       run: |
-        echo "⚠️ Linting temporarily disabled (e2e tests have compilation issues)"
-        echo "✅ Linting skipped"
+        if ! make lint; then
+          echo "❌ Lint failed"
+          exit 1
+        fi
+        echo "✅ Lint passed"
 
-    # 8. Security scanning - DISABLED
-    # Commented out for now - can be re-enabled later
-    # security:
-    #   run: |
-    #     gosec ./... || echo "⚠️ Security findings detected (non-blocking)"
-    #     echo "✅ Security scan completed"
+    security:
+      run: |
+        if ! make security-scan; then
+          echo "❌ Security scan failed"
+          exit 1
+        fi
+        echo "✅ Security scan completed"
 
     # 9. Secret detection (all files)
     secrets:
@@ -100,9 +101,11 @@ ci:
     # 10. Coverage check (temporarily disabled - needs improvement)
     coverage:
       run: |
-        # Coverage is currently at 15.6%, needs improvement before enabling threshold
-        echo "⚠️ Coverage check temporarily disabled (current: 15.6%, target: 80%)"
-        echo "✅ Coverage check skipped"
+        if ! make coverage-check; then
+          echo "❌ Coverage floor check failed"
+          exit 1
+        fi
+        echo "✅ Coverage floor met"
 
     # 11. Build artifacts check (simplified)
     build-test:

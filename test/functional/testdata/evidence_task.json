@@ -1,0 +1,13 @@
+{
+  "id": 862840,
+  "reference_id": "ET101",
+  "name": "Communication of Privacy Policies and Procedures",
+  "description": "Show that privacy policies are communicated to employees and contractors.",
+  "status": "active",
+  "priority": "medium",
+  "framework": "SOC2 Type II",
+  "controls": ["CC1.1"],
+  "policies": ["POL-001"],
+  "created_at": "2024-01-15T10:00:00Z",
+  "updated_at": "2024-08-15T14:30:00Z"
+}

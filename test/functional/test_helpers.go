@@ -29,6 +29,75 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// functionalConfigYAML is a minimal config for CLI functional tests until provider-optional config (G-B1) ships.
+const functionalConfigYAML = `
+tugboat:
+  base_url: "http://127.0.0.1:9"
+  org_id: "functional-test"
+storage:
+  data_dir: "__DATA__"
+evidence:
+  tools:
+    terraform:
+      enabled: true
+      scan_paths:
+        - "terraform"
+`
+
+// SetupFunctionalWorkspace creates an isolated directory with .grctool.yaml and data_dir.
+func SetupFunctionalWorkspace(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	require.NoError(t, os.MkdirAll(dataDir, 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "terraform"), 0755))
+	// Seed actual product-format entities so evidence, prompt, and validation
+	// commands exercise their successful paths without relying on a synced workspace.
+	for _, fixture := range []struct{ source, target string }{
+		{"../../test_data/terraform/soc2/cc6_8_encryption.tf", "terraform/encryption.tf"},
+		{"testdata/evidence_task.json", "docs/evidence_tasks/json/ET-101.json"},
+		{"../../test/sample_data/controls/CC1_1.json", "docs/controls/json/CC1_1.json"},
+		{"../../test/sample_data/policies/POL-001.json", "docs/policies/json/POL-001.json"},
+	} {
+		data, err := os.ReadFile(fixture.source)
+		require.NoError(t, err)
+		target := filepath.Join(dataDir, fixture.target)
+		require.NoError(t, os.MkdirAll(filepath.Dir(target), 0755))
+		require.NoError(t, os.WriteFile(target, data, 0600))
+	}
+	body := strings.ReplaceAll(functionalConfigYAML, "__DATA__", dataDir)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".grctool.yaml"), []byte(body), 0o600))
+	return dir
+}
+
+// RunFunctional executes the grctool binary in workDir with the workspace config.
+func RunFunctional(t *testing.T, workDir string, args ...string) (string, error) {
+	t.Helper()
+	bin := ensureBinaryExists(t)
+	cfg := filepath.Join(workDir, ".grctool.yaml")
+	cmd := exec.Command(bin, append([]string{"--config", cfg}, args...)...)
+	cmd.Dir = workDir
+	cmd.Env = append(os.Environ(), "HOME="+workDir)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// RunFunctionalCommand is like RunFunctional but uses an explicit binary path (legacy tests).
+func RunFunctionalCommand(t *testing.T, binaryPath, workDir string, args ...string) (string, error) {
+	t.Helper()
+	out, err := CommandInWorkspace(binaryPath, workDir, args...).CombinedOutput()
+	return string(out), err
+}
+
+// CommandInWorkspace builds an exec.Cmd scoped to a functional test workspace.
+func CommandInWorkspace(binaryPath, workDir string, args ...string) *exec.Cmd {
+	cfg := filepath.Join(workDir, ".grctool.yaml")
+	cmd := exec.Command(binaryPath, append([]string{"--config", cfg}, args...)...)
+	cmd.Dir = workDir
+	cmd.Env = append(os.Environ(), "HOME="+workDir)
+	return cmd
+}
+
 // Test constants
 const (
 	BinaryName     = "grctool"
@@ -246,7 +315,7 @@ func ensureBinaryExists(t *testing.T) string {
 func SkipIfNoData(t *testing.T, result *CommandResult, dataType string) {
 	if result.Failed() {
 		if result.ContainsAny("not found", "no such file", "directory not found", "no evidence tasks") {
-			t.Skipf("Skipping test - %s data not available: %s", dataType, result.Output)
+			t.Fatalf("required %s data is missing: %s", dataType, result.Output)
 		}
 	}
 }
@@ -264,7 +333,7 @@ func SkipIfAuthRequired(t *testing.T, result *CommandResult) {
 func SkipIfParameterIssue(t *testing.T, result *CommandResult) {
 	if result.Failed() {
 		if result.ContainsAny("parameter", "flag", "unknown command", "not registered") {
-			t.Skipf("Skipping test - parameter/command issue: %s", result.Output)
+			t.Fatalf("invalid parameter or command: %s", result.Output)
 		}
 	}
 }

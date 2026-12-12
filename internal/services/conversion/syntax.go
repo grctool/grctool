@@ -89,13 +89,7 @@ func (sh *SyntaxHighlighter) colorFromEntry(entry chroma.StyleEntry) RGB {
 	defaultColor := RGB{R: 60, G: 60, B: 60}
 
 	if entry.Colour.IsSet() {
-		// Extract RGB from chroma.Colour
-		// Colour is stored as uint32: 0x00RRGGBB
-		color := uint32(entry.Colour)
-		r := uint8((color >> 16) & 0xFF)
-		g := uint8((color >> 8) & 0xFF)
-		b := uint8(color & 0xFF)
-		return RGB{R: r, G: g, B: b}
+		return RGB{R: entry.Colour.Red(), G: entry.Colour.Green(), B: entry.Colour.Blue()}
 	}
 
 	return defaultColor

@@ -288,7 +288,7 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 	// Create parent directories if needed
 	if createDirs {
 		parentDir := filepath.Dir(cleanPath)
-		if err := os.MkdirAll(parentDir, 0755); err != nil {
+		if err := os.MkdirAll(parentDir, 0700); err != nil {
 			return "", nil, fmt.Errorf("failed to create parent directories: %w", err)
 		}
 	}
@@ -302,7 +302,7 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 	}
 
 	// Write content to file
-	if err := os.WriteFile(cleanPath, []byte(formattedContent), 0644); err != nil {
+	if err := os.WriteFile(cleanPath, []byte(formattedContent), 0600); err != nil {
 		return "", nil, fmt.Errorf("failed to write file: %w", err)
 	}
 

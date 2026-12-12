@@ -17,7 +17,7 @@ package terraform
 
 import (
 	"compress/gzip"
-	"crypto/md5"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -276,7 +276,7 @@ func (is *IndexStorage) validateIndex(index *PersistedIndex) error {
 	return nil
 }
 
-// CalculateFileChecksum calculates MD5 checksum of a file
+// CalculateFileChecksum calculates a SHA-256 checksum of a file
 func CalculateFileChecksum(filePath string) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -284,7 +284,7 @@ func CalculateFileChecksum(filePath string) (string, error) {
 	}
 	defer file.Close()
 
-	hash := md5.New()
+	hash := sha256.New()
 	if _, err := io.Copy(hash, file); err != nil {
 		return "", err
 	}

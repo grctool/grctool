@@ -40,7 +40,7 @@ var _ interfaces.FileService = (*FileStorage)(nil)
 
 // NewFileStorage creates a new file-based storage instance
 func NewFileStorage(baseDir string) (*FileStorage, error) {
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if err := os.MkdirAll(baseDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create storage directory: %w", err)
 	}
 
@@ -58,7 +58,7 @@ func (fs *FileStorage) Save(collection, id string, data interface{}) error {
 
 	// Create collection directory if it doesn't exist
 	collectionDir := filepath.Join(fs.baseDir, collection)
-	if err := os.MkdirAll(collectionDir, 0755); err != nil {
+	if err := os.MkdirAll(collectionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create collection directory: %w", err)
 	}
 
@@ -221,7 +221,7 @@ func (fs *FileStorage) CreateDirectory(path string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	return os.MkdirAll(path, 0755)
+	return os.MkdirAll(path, 0700)
 }
 
 // DeleteDirectory removes a directory and all its contents
@@ -303,7 +303,7 @@ func (fs *FileStorage) saveJSONFile(path string, data interface{}) error {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	if err := os.WriteFile(path, jsonData, 0644); err != nil {
+	if err := os.WriteFile(path, jsonData, 0600); err != nil {
 		return fmt.Errorf("failed to write file %s: %w", path, err)
 	}
 

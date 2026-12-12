@@ -616,11 +616,11 @@ func (t *ContextGeneratorTool) Execute(ctx context.Context, params map[string]in
 
 	// Save to file if output_path specified
 	if outputPath != "" {
-		if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(outputPath), 0700); err != nil {
 			return "", nil, fmt.Errorf("failed to create output directory: %w", err)
 		}
 
-		if err := os.WriteFile(outputPath, jsonData, 0644); err != nil {
+		if err := os.WriteFile(outputPath, jsonData, 0600); err != nil {
 			return "", nil, fmt.Errorf("failed to write output file: %w", err)
 		}
 	}

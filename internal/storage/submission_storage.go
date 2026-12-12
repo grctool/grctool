@@ -51,7 +51,7 @@ func (us *Storage) SaveSubmission(submission *models.EvidenceSubmission) error {
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 
@@ -62,7 +62,7 @@ func (us *Storage) SaveSubmission(submission *models.EvidenceSubmission) error {
 		return fmt.Errorf("failed to marshal submission: %w", err)
 	}
 
-	if err := os.WriteFile(submissionPath, data, 0644); err != nil {
+	if err := os.WriteFile(submissionPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write submission file: %w", err)
 	}
 
@@ -80,7 +80,7 @@ func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmissi
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 
@@ -91,7 +91,7 @@ func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmissi
 		return fmt.Errorf("failed to marshal submission: %w", err)
 	}
 
-	if err := os.WriteFile(submissionPath, data, 0644); err != nil {
+	if err := os.WriteFile(submissionPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write submission file: %w", err)
 	}
 
@@ -131,7 +131,7 @@ func (us *Storage) SaveValidationResult(taskRef, window string, result *models.V
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 
@@ -141,7 +141,7 @@ func (us *Storage) SaveValidationResult(taskRef, window string, result *models.V
 		return fmt.Errorf("failed to marshal validation result: %w", err)
 	}
 
-	if err := os.WriteFile(validationPath, data, 0644); err != nil {
+	if err := os.WriteFile(validationPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write validation file: %w", err)
 	}
 
@@ -158,7 +158,7 @@ func (us *Storage) SaveValidationResultToSubfolder(taskRef, window string, resul
 	validationDir := filepath.Join(evidenceDir, ".validation")
 
 	// Create .validation directory if it doesn't exist
-	if err := os.MkdirAll(validationDir, 0755); err != nil {
+	if err := os.MkdirAll(validationDir, 0700); err != nil {
 		return fmt.Errorf("failed to create validation directory: %w", err)
 	}
 
@@ -168,7 +168,7 @@ func (us *Storage) SaveValidationResultToSubfolder(taskRef, window string, resul
 		return fmt.Errorf("failed to marshal validation result: %w", err)
 	}
 
-	if err := os.WriteFile(validationPath, data, 0644); err != nil {
+	if err := os.WriteFile(validationPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write validation file: %w", err)
 	}
 
@@ -252,7 +252,7 @@ func (us *Storage) SaveSubmissionHistory(history *models.SubmissionHistory) erro
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 
@@ -262,7 +262,7 @@ func (us *Storage) SaveSubmissionHistory(history *models.SubmissionHistory) erro
 		return fmt.Errorf("failed to marshal history: %w", err)
 	}
 
-	if err := os.WriteFile(historyPath, data, 0644); err != nil {
+	if err := os.WriteFile(historyPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write history file: %w", err)
 	}
 
@@ -279,7 +279,7 @@ func (us *Storage) SaveSubmissionHistoryToSubfolder(history *models.SubmissionHi
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 
@@ -289,7 +289,7 @@ func (us *Storage) SaveSubmissionHistoryToSubfolder(history *models.SubmissionHi
 		return fmt.Errorf("failed to marshal history: %w", err)
 	}
 
-	if err := os.WriteFile(historyPath, data, 0644); err != nil {
+	if err := os.WriteFile(historyPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write history file: %w", err)
 	}
 
@@ -328,7 +328,7 @@ func (us *Storage) SaveBatch(batch *models.SubmissionBatch) error {
 	batchDir := filepath.Join(us.localDataStore.GetBaseDir(), batchStorageDir, batch.BatchID)
 
 	// Create batch directory if it doesn't exist
-	if err := os.MkdirAll(batchDir, 0755); err != nil {
+	if err := os.MkdirAll(batchDir, 0700); err != nil {
 		return fmt.Errorf("failed to create batch directory: %w", err)
 	}
 
@@ -339,7 +339,7 @@ func (us *Storage) SaveBatch(batch *models.SubmissionBatch) error {
 		return fmt.Errorf("failed to marshal batch: %w", err)
 	}
 
-	if err := os.WriteFile(manifestPath, data, 0644); err != nil {
+	if err := os.WriteFile(manifestPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write batch manifest: %w", err)
 	}
 
@@ -541,7 +541,7 @@ func (us *Storage) MoveEvidenceFilesToSubmitted(taskRef, window string, files []
 	submittedDir := filepath.Join(windowDir, naming.SubfolderSubmitted)
 
 	// Create .submitted directory if it doesn't exist
-	if err := os.MkdirAll(submittedDir, 0755); err != nil {
+	if err := os.MkdirAll(submittedDir, 0700); err != nil {
 		return fmt.Errorf("failed to create .submitted directory: %w", err)
 	}
 
@@ -651,7 +651,7 @@ func (us *Storage) InitializeSubmissionMetadata(taskRef, window string) error {
 	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
 
 	// Create .submission directory
-	if err := os.MkdirAll(submissionDir, 0755); err != nil {
+	if err := os.MkdirAll(submissionDir, 0700); err != nil {
 		return fmt.Errorf("failed to create submission directory: %w", err)
 	}
 

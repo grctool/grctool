@@ -442,13 +442,13 @@ func (pat *PromptAssemblerTool) savePromptToFile(promptText string, task *domain
 
 	// Ensure prompt directory exists
 	promptDir := filepath.Join(pat.config.Storage.DataDir, "prompts")
-	if err := os.MkdirAll(promptDir, 0755); err != nil {
+	if err := os.MkdirAll(promptDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create prompt directory: %w", err)
 	}
 
 	// Save prompt to file
 	filePath := filepath.Join(promptDir, filename)
-	if err := os.WriteFile(filePath, []byte(promptText), 0644); err != nil {
+	if err := os.WriteFile(filePath, []byte(promptText), 0600); err != nil {
 		return "", fmt.Errorf("failed to save prompt: %w", err)
 	}
 

@@ -250,7 +250,7 @@ func (p *GitHubAuthProvider) loadFromCache() *GitHubTokenCache {
 // saveToCache saves authentication information to cache
 func (p *GitHubAuthProvider) saveToCache(cache *GitHubTokenCache) error {
 	// Create cache directory if it doesn't exist
-	if err := os.MkdirAll(p.cacheDir, 0755); err != nil {
+	if err := os.MkdirAll(p.cacheDir, 0700); err != nil {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 

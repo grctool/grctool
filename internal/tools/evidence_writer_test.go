@@ -589,3 +589,13 @@ func TestEvidenceWriter_ResolveTaskReference_NativeExternalUnknown(t *testing.T)
 		require.Error(t, err)
 	})
 }
+
+func TestEvidenceWriterWritesPrivateFiles(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "evidence.md")
+	writer := &EvidenceWriterTool{}
+	require.NoError(t, writer.writeEvidenceFile(path, "private audit evidence", "text"))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+}

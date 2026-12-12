@@ -495,7 +495,7 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 		// Create directory
 		taskDirName := naming.GetEvidenceTaskDirName(task.Name, ref, task.ID)
 		evidenceDir := filepath.Join(cfg.Storage.DataDir, "evidence", taskDirName, window, naming.SubfolderArchive)
-		if err := os.MkdirAll(evidenceDir, 0755); err != nil {
+		if err := os.MkdirAll(evidenceDir, 0700); err != nil {
 			cmd.Printf("  ⚠️  Failed to create directory: %v\n", err)
 			stats.Errors++
 			continue
@@ -551,7 +551,7 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 				}
 
 				if data, err := buildAttachmentProvenance(&att); err == nil {
-					_ = os.WriteFile(provenancePath, data, 0644)
+					_ = os.WriteFile(provenancePath, data, 0600)
 				}
 
 				stats.Downloaded++
@@ -573,7 +573,7 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 					refFilename := fmt.Sprintf("url_reference_%d.txt", att.ID)
 					refPath := filepath.Join(evidenceDir, refFilename)
 					urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\nDownload Error: %v\n", att.URL, att.Notes, att.Collected, err)
-					if writeErr := os.WriteFile(refPath, []byte(urlContent), 0644); writeErr == nil {
+					if writeErr := os.WriteFile(refPath, []byte(urlContent), 0600); writeErr == nil {
 						stats.URLReferences++
 					} else {
 						stats.Errors++
@@ -607,7 +607,7 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 				}
 
 				content := buildSubmissionMarkdown(&att)
-				if err := os.WriteFile(destPath, []byte(content), 0644); err != nil {
+				if err := os.WriteFile(destPath, []byte(content), 0600); err != nil {
 					if format != "quiet" {
 						cmd.Printf(" (error: %v)\n", err)
 					}
@@ -689,7 +689,7 @@ func writeAttachmentProvenanceIfMissing(att *tugboatModels.EvidenceAttachment, p
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(provenancePath, data, 0644)
+	_ = os.WriteFile(provenancePath, data, 0600)
 }
 
 // formatDownloadBytes formats bytes into human-readable format
