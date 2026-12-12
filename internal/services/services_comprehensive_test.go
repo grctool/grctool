@@ -5,13 +5,16 @@ package services
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
@@ -19,6 +22,39 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
+
+type archiveTestProvider struct {
+	interfaces.EvidenceSubmitter
+	downloads []string
+}
+
+func (p *archiveTestProvider) DownloadAttachment(_ context.Context, id string) (io.ReadCloser, string, error) {
+	p.downloads = append(p.downloads, id)
+	return io.NopCloser(strings.NewReader("evidence")), "", nil
+}
+
+func TestSyncArchivesOnlyLocalAttachmentNames(t *testing.T) {
+	dir := t.TempDir()
+	st := newTestStorage(t, dir)
+	svc := &SyncService{storage: st, logger: newTestLogger(t)}
+	provider := &archiveTestProvider{}
+	stats := &SyncStats{}
+	attachments := []interfaces.Attachment{
+		{ID: "bad-file", Filename: "../outside.txt", Type: "file", CollectedDate: "2026-02-01"},
+		{ID: "bad/id", URL: "https://example.invalid/test", Type: "url", CollectedDate: "2026-02-01"},
+		{ID: "good", Filename: "evidence.txt", Type: "file", CollectedDate: "2026-02-01"},
+	}
+	require.NoError(t, svc.saveInterfaceAttachmentsForTask(context.Background(), domain.EvidenceTask{ReferenceID: "ET-0001"}, attachments, provider, stats))
+	require.Equal(t, []string{"good"}, provider.downloads)
+	require.Equal(t, 2, stats.Errors)
+	require.Equal(t, 1, stats.Downloaded)
+	archive, err := st.PrepareEvidenceArchive("ET-0001", "2026-Q1")
+	require.NoError(t, err)
+	info, err := os.Stat(filepath.Join(archive, "evidence.txt"))
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
+	require.NoFileExists(t, filepath.Join(filepath.Dir(archive), "outside.txt"))
+}
 
 // ---------------------------------------------------------------------------
 // Helpers

@@ -17,9 +17,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -765,14 +765,26 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 		for _, att := range windowAtts {
 			if att.Type == "url" {
 				filename := fmt.Sprintf("url_reference_%s.txt", att.ID)
-				destPath := filepath.Join(evidenceDir, filename)
+				destPath, err := attachmentDestination(evidenceDir, filename)
+				if err != nil {
+					s.logger.Warn("Rejected attachment path", logger.Error(err))
+					stats.Errors++
+					continue
+				}
 				urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\n", att.URL, att.Notes, att.CollectedDate)
-				if err := os.WriteFile(destPath, []byte(urlContent), 0644); err != nil {
+				if err := config.WriteNewFile(destPath, []byte(urlContent), 0600); err != nil {
+					s.logger.Warn("Failed to save URL reference", logger.Error(err))
 					stats.Errors++
 				} else {
 					stats.Downloaded++
 				}
 			} else if att.Filename != "" {
+				destPath, err := attachmentDestination(evidenceDir, att.Filename)
+				if err != nil {
+					s.logger.Warn("Rejected attachment path", logger.Error(err))
+					stats.Errors++
+					continue
+				}
 				// Download via interface
 				reader, _, err := submitter.DownloadAttachment(ctx, att.ID)
 				if err != nil {
@@ -783,14 +795,14 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 					continue
 				}
 				if reader != nil {
-					destPath := filepath.Join(evidenceDir, att.Filename)
-					data, err := io.ReadAll(reader)
-					reader.Close()
-					if err != nil {
+					data, readErr := io.ReadAll(reader)
+					if err := errors.Join(readErr, reader.Close()); err != nil {
+						s.logger.Warn("Failed to read attachment", logger.Error(err))
 						stats.Errors++
 						continue
 					}
-					if err := os.WriteFile(destPath, data, 0644); err != nil {
+					if err := config.WriteNewFile(destPath, data, 0600); err != nil {
+						s.logger.Warn("Failed to save attachment", logger.Error(err))
 						stats.Errors++
 						continue
 					}
@@ -805,6 +817,13 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 	}
 
 	return nil
+}
+
+func attachmentDestination(dir, filename string) (string, error) {
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || strings.ContainsRune(filename, '\\') {
+		return "", fmt.Errorf("invalid attachment filename %q", filename)
+	}
+	return filepath.Join(dir, filename), nil
 }
 
 // getAllEvidenceTasksFromProvider fetches all evidence tasks from the first registered provider.
@@ -917,7 +936,12 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 				if filename == "" {
 					filename = fmt.Sprintf("attachment_%d", att.ID)
 				}
-				destPath := filepath.Join(evidenceDir, filename)
+				destPath, err := attachmentDestination(evidenceDir, filename)
+				if err != nil {
+					s.logger.Warn("Rejected attachment path", logger.Error(err))
+					stats.Errors++
+					continue
+				}
 
 				s.logger.Debug("Downloading attachment file",
 					logger.Int("attachment_id", att.ID),
@@ -939,7 +963,7 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 				filename := fmt.Sprintf("url_reference_%d.txt", att.ID)
 				destPath := filepath.Join(evidenceDir, filename)
 				urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\n", att.URL, att.Notes, att.Collected)
-				if err := os.WriteFile(destPath, []byte(urlContent), 0644); err != nil {
+				if err := config.WriteNewFile(destPath, []byte(urlContent), 0600); err != nil {
 					s.logger.Warn("Failed to save URL reference",
 						logger.Int("attachment_id", att.ID),
 						logger.Error(err))
