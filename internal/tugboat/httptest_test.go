@@ -232,7 +232,9 @@ func TestMakeRequest_WithBody(t *testing.T) {
 	var receivedBody map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
-		json.Unmarshal(data, &receivedBody)
+		if err := json.Unmarshal(data, &receivedBody); err != nil {
+			t.Error(err)
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()

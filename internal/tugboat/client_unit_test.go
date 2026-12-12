@@ -157,7 +157,9 @@ func TestClient_makeRequest(t *testing.T) {
 				// Check body
 				bodyBytes, _ := io.ReadAll(req.Body)
 				var body map[string]string
-				json.Unmarshal(bodyBytes, &body)
+				if err := json.Unmarshal(bodyBytes, &body); err != nil {
+					t.Error(err)
+				}
 				assert.Equal(t, "Test Policy", body["name"])
 			},
 		},
