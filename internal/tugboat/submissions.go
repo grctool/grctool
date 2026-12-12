@@ -208,12 +208,16 @@ func (c *Client) DownloadAttachment(ctx context.Context, attachmentID int, destP
 	// Create HTTP request to download from S3
 	req, err := http.NewRequestWithContext(ctx, "GET", downloadInfo.URL, nil)
 	if err != nil {
-		return fmt.Errorf("failed to create download request: %w", err)
+		return fmt.Errorf("failed to create download request for attachment %d", attachmentID)
 	}
 
 	// Use standard HTTP client for S3 download (no auth needed, URL is signed)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
 		return fmt.Errorf("failed to download file: %w", err)
 	}
 	defer resp.Body.Close()
@@ -229,17 +233,15 @@ func (c *Client) DownloadAttachment(ctx context.Context, attachmentID int, destP
 	if err != nil {
 		return fmt.Errorf("failed to create destination file: %w", err)
 	}
-	defer outFile.Close()
-
 	// Copy file content
-	written, err := io.Copy(outFile, resp.Body)
-	if err != nil {
+	written, copyErr := io.Copy(outFile, resp.Body)
+	if err := errors.Join(copyErr, outFile.Close()); err != nil {
 		return fmt.Errorf("failed to write file content: %w", err)
 	}
 
 	c.logger.Debug("Attachment downloaded successfully",
 		logger.Int("attachment_id", attachmentID),
-		logger.Int("bytes_written", int(written)))
+		logger.Field{Key: "bytes_written", Value: written})
 
 	return nil
 }
@@ -453,11 +455,10 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 	written, err := io.Copy(outFile, resp.Body)
 	closeErr := outFile.Close()
 	if err != nil || closeErr != nil || (resp.ContentLength >= 0 && written != resp.ContentLength) {
-		_ = os.Remove(safePath)
 		if joinErr := errors.Join(err, closeErr); joinErr != nil {
-			return nil, fmt.Errorf("failed to write content: %w", joinErr)
+			return nil, errors.Join(fmt.Errorf("failed to write content: %w", joinErr), os.Remove(safePath))
 		}
-		return nil, fmt.Errorf("incomplete URL download: got %d bytes, expected %d", written, resp.ContentLength)
+		return nil, errors.Join(fmt.Errorf("incomplete URL download: got %d bytes, expected %d", written, resp.ContentLength), os.Remove(safePath))
 	}
 
 	// Use the sanitized filename from the safe path
@@ -471,7 +472,7 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 
 	c.logger.Debug("URL download completed",
 		logger.String("filename", safeFilename),
-		logger.Int("bytes_written", int(written)))
+		logger.Field{Key: "bytes_written", Value: written})
 
 	return result, nil
 }
@@ -732,15 +733,27 @@ func safeCreateFile(basePath, filename string) (*os.File, string, error) {
 		return nil, "", fmt.Errorf("path traversal detected: %q is outside %q", fullPath, basePath)
 	}
 
-	// Create the file (G304 is a false positive here since we validated the path)
-	if info, statErr := os.Lstat(fullPath); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, "", fmt.Errorf("refusing to follow destination symlink %q", fullPath)
-	} else if statErr != nil && !os.IsNotExist(statErr) {
-		return nil, "", fmt.Errorf("inspect destination path: %w", statErr)
-	}
-	file, err := os.Create(fullPath) // #nosec G304 -- path is validated above and symlink destinations are rejected
+	root, err := os.OpenRoot(basePath)
 	if err != nil {
 		return nil, "", err
+	}
+	if info, statErr := root.Lstat(cleanFilename); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", errors.Join(fmt.Errorf("refusing to follow destination symlink %q", fullPath), root.Close())
+	} else if statErr != nil && !os.IsNotExist(statErr) {
+		return nil, "", errors.Join(fmt.Errorf("inspect destination path: %w", statErr), root.Close())
+	}
+	file, openErr := root.OpenFile(cleanFilename, os.O_WRONLY|os.O_CREATE, 0600)
+	if err := errors.Join(openErr, root.Close()); err != nil {
+		if file != nil {
+			err = errors.Join(err, file.Close())
+		}
+		return nil, "", err
+	}
+	if err := file.Chmod(0600); err != nil {
+		return nil, "", errors.Join(err, file.Close())
+	}
+	if err := file.Truncate(0); err != nil {
+		return nil, "", errors.Join(err, file.Close())
 	}
 
 	return file, fullPath, nil

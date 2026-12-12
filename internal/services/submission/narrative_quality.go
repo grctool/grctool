@@ -6,7 +6,7 @@ package submission
 import (
 	"bufio"
 	"fmt"
-	"os"
+	"github.com/grctool/grctool/internal/naming"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -48,7 +48,7 @@ func narrativeWarnings(path, filename string) []models.ValidationError {
 	warn := func(code, message string) {
 		warnings = append(warnings, models.ValidationError{Code: code, Severity: "warning", Field: filename, Message: message})
 	}
-	file, err := os.Open(path)
+	file, err := naming.OpenRegularFile(path)
 	if err != nil {
 		warn("NARRATIVE_UNREADABLE", fmt.Sprintf("Unable to read evidence narrative: %v", err))
 		return warnings

@@ -17,11 +17,11 @@ package cmd
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/spf13/cobra"
 )
 
@@ -71,7 +71,7 @@ func completeTaskRefs(cmd *cobra.Command, args []string, toComplete string) ([]s
 
 	var completions []string
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		data, err := naming.ReadRegularFile(file)
 		if err != nil {
 			continue
 		}
@@ -128,7 +128,7 @@ func completePolicyRefs(cmd *cobra.Command, args []string, toComplete string) ([
 
 	var completions []string
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		data, err := naming.ReadRegularFile(file)
 		if err != nil {
 			continue
 		}
@@ -177,7 +177,7 @@ func completeControlRefs(cmd *cobra.Command, args []string, toComplete string) (
 
 	var completions []string
 	for _, file := range files {
-		data, err := os.ReadFile(file)
+		data, err := naming.ReadRegularFile(file)
 		if err != nil {
 			continue
 		}

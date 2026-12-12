@@ -13,6 +13,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/events"
+	"github.com/grctool/grctool/internal/naming"
 )
 
 // Request is one thing an auditor asked for in an audit period.
@@ -34,7 +35,7 @@ type Catalog struct {
 // LoadCatalog reads the request list. A missing file is an empty catalog.
 func LoadCatalog(dataDir string) (Catalog, error) {
 	path := catalogPath(dataDir)
-	data, err := os.ReadFile(path)
+	data, err := naming.ReadRegularFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return Catalog{Next: 1}, nil

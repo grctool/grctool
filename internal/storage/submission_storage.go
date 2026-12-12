@@ -54,7 +54,7 @@ func (us *Storage) SaveSubmission(submission *models.EvidenceSubmission) error {
 }
 
 // SaveSubmissionToSubfolder saves the current submission snapshot.
-func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmission, subfolder string) error {
+func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmission, subfolder string) (resultErr error) {
 	if submission == nil {
 		return fmt.Errorf("submission cannot be nil")
 	}
@@ -62,18 +62,18 @@ func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmissi
 	if err != nil {
 		return err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 	return saveSubmissionSnapshot(us.getEvidenceSubfolderDir(submission.TaskRef, submission.Window, subfolder), submission)
 }
 
 // UpdateArchivedSubmission coordinates changes to archive files and their metadata.
 // The callback runs under the metadata lock and must only perform local work.
-func (us *Storage) UpdateArchivedSubmission(taskRef, window string, update func(*models.EvidenceSubmission) error) error {
+func (us *Storage) UpdateArchivedSubmission(taskRef, window string, update func(*models.EvidenceSubmission) error) (resultErr error) {
 	lock, err := us.lockSubmissionMetadata(taskRef, window, naming.SubfolderArchive)
 	if err != nil {
 		return err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 
 	dir := us.getEvidenceSubfolderDir(taskRef, window, naming.SubfolderArchive)
 	submission, err := loadSubmissionSnapshot(dir)
@@ -136,12 +136,12 @@ func (us *Storage) LoadSubmission(taskRef, window string) (*models.EvidenceSubmi
 }
 
 // LoadSubmissionFromSubfolder loads submission metadata from a window subfolder.
-func (us *Storage) LoadSubmissionFromSubfolder(taskRef, window, subfolder string) (*models.EvidenceSubmission, error) {
+func (us *Storage) LoadSubmissionFromSubfolder(taskRef, window, subfolder string) (_ *models.EvidenceSubmission, resultErr error) {
 	lock, err := us.lockSubmissionMetadata(taskRef, window, subfolder)
 	if err != nil {
 		return nil, err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 	if subfolder == "" {
 		return us.loadMergedSubmission(taskRef, window)
 	}
@@ -239,7 +239,7 @@ func (us *Storage) SaveValidationResultToSubfolder(taskRef, window string, resul
 // LoadValidationResult loads validation results for a task window
 func (us *Storage) LoadValidationResult(taskRef, window string) (*models.ValidationResult, error) {
 	for _, dir := range us.windowDirs(taskRef, window) {
-		data, err := os.ReadFile(filepath.Join(dir, submissionMetadataDir, validationFilename))
+		data, err := naming.ReadRegularFile(filepath.Join(dir, submissionMetadataDir, validationFilename))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -256,13 +256,13 @@ func (us *Storage) LoadValidationResult(taskRef, window string) (*models.Validat
 }
 
 // AddSubmissionHistory adds an entry to the submission history
-func (us *Storage) AddSubmissionHistory(taskRef, window string, entry models.SubmissionHistoryEntry) error {
+func (us *Storage) AddSubmissionHistory(taskRef, window string, entry models.SubmissionHistoryEntry) (resultErr error) {
 	lockKey := sha256.Sum256([]byte(taskRef + "\x00" + window))
 	lock, err := filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submission-history-"+hex.EncodeToString(lockKey[:])+".lock"), filelock.DefaultTimeout)
 	if err != nil {
 		return fmt.Errorf("lock submission history: %w", err)
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 
 	// Load existing history or create new
 	history, err := us.LoadSubmissionHistory(taskRef, window)
@@ -292,20 +292,20 @@ func (us *Storage) AddSubmissionHistory(taskRef, window string, entry models.Sub
 }
 
 // AddSubmissionHistoryToSubfolder adds an entry to the submission history in a specific subfolder
-func (us *Storage) AddSubmissionHistoryToSubfolder(taskRef, window string, entry models.SubmissionHistoryEntry, subfolder string) error {
+func (us *Storage) AddSubmissionHistoryToSubfolder(taskRef, window string, entry models.SubmissionHistoryEntry, subfolder string) (resultErr error) {
 	key := sha256.Sum256([]byte(taskRef + "\x00" + window + "\x00" + subfolder))
 	lock, err := filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submission-history-subfolder-"+hex.EncodeToString(key[:])+".lock"), filelock.DefaultTimeout)
 	if err != nil {
 		return fmt.Errorf("lock submission history: %w", err)
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 	metadataDir := filepath.Join(us.getEvidenceSubfolderDir(taskRef, window, subfolder), submissionMetadataDir)
 	if mkdirErr := os.MkdirAll(metadataDir, 0700); mkdirErr != nil {
 		return fmt.Errorf("create submission metadata directory: %w", mkdirErr)
 	}
 	path := filepath.Join(metadataDir, historyFilename)
 	history := &models.SubmissionHistory{TaskRef: taskRef, Window: window}
-	if data, readErr := os.ReadFile(path); readErr == nil {
+	if data, readErr := naming.ReadRegularFile(path); readErr == nil {
 		if unmarshalErr := yaml.Unmarshal(data, history); unmarshalErr != nil {
 			return fmt.Errorf("decode submission history: %w", unmarshalErr)
 		}
@@ -422,8 +422,8 @@ func (us *Storage) SaveBatch(batch *models.SubmissionBatch) (err error) {
 	defer func() { err = errors.Join(err, root.Close()) }()
 
 	// Create batch directory if it doesn't exist
-	if err := root.MkdirAll(filepath.Dir(manifestPath), 0700); err != nil {
-		return fmt.Errorf("failed to create batch directory: %w", err)
+	if mkdirErr := root.MkdirAll(filepath.Dir(manifestPath), 0700); mkdirErr != nil {
+		return fmt.Errorf("failed to create batch directory: %w", mkdirErr)
 	}
 
 	// Save batch manifest
@@ -513,7 +513,7 @@ func (us *Storage) ListBatches() ([]models.SubmissionBatch, error) {
 
 // CalculateFileChecksum calculates SHA256 checksum for a file
 func (us *Storage) CalculateFileChecksum(filePath string) (string, error) {
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return "", fmt.Errorf("failed to open file: %w", err)
 	}
@@ -668,7 +668,7 @@ func retrievalStagePID(dir string, entry os.DirEntry) (int, bool) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(retrievalStageVersion)) {
 		return 0, false
 	}
-	data, err := os.ReadFile(marker)
+	data, err := naming.ReadRegularFile(marker)
 	return pid, err == nil && string(data) == retrievalStageVersion
 }
 

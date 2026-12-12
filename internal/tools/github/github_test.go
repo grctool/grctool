@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -469,6 +471,22 @@ func TestLoadFromCache_Missing(t *testing.T) {
 
 	client := newTestClient(t, http.NewServeMux())
 	assert.Nil(t, client.LoadFromCache("nonexistent"))
+}
+
+func TestSearchCacheRefusesPathsOutsideTheCache(t *testing.T) {
+	client := newTestClient(t, http.NewServeMux())
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(client.cacheDir, "searches")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	const cached = `{"results":{"issues":[]},"timestamp":"2099-01-01T00:00:00Z"}`
+	path := filepath.Join(outside, "external.json")
+	require.NoError(t, os.WriteFile(path, []byte(cached), 0600))
+	require.Nil(t, client.LoadFromCache("external"))
+	client.SaveToCache("external", &GitHubSearchResults{})
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, cached, string(data))
 }
 
 // ---------------------------------------------------------------------------

@@ -81,11 +81,11 @@ func loadCollection[T any](fs interfaces.FileService, collection string) ([]T, [
 // if anything fails afterwards the record is still on disk, at worst twice.
 func saveEntity[T any](fs interfaces.FileService, collection, name string, entity *T, idOf func(*T) string) error {
 	path := fs.GetFullPath(collection, name)
-	before, _ := os.ReadFile(path)
+	before, _ := naming.ReadRegularFile(path)
 	if err := fs.Save(collection, name, entity); err != nil {
 		return err
 	}
-	if after, err := os.ReadFile(path); err != nil || !sameRecord(before, after) {
+	if after, err := naming.ReadRegularFile(path); err != nil || !sameRecord(before, after) {
 		events.Raise(events.PostChange)
 	}
 	id := idOf(entity)
@@ -438,7 +438,7 @@ func (us *Storage) ScanFileClaims(kind registry.Kind) ([]registry.FileClaim, err
 	for _, id := range ids {
 		path := us.fileStorage.GetFullPath(collection, id)
 		claim := registry.FileClaim{Path: path, NameReference: nameReference(id)}
-		data, readErr := os.ReadFile(path)
+		data, readErr := naming.ReadRegularFile(path)
 		var body struct {
 			ID          json.RawMessage `json:"id"`
 			ReferenceID string          `json:"reference_id"`

@@ -18,6 +18,7 @@ package tools
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -182,7 +183,7 @@ func (drt *DocsReaderTool) Execute(ctx context.Context, params map[string]interf
 }
 
 // searchDocuments performs the actual document search
-func (drt *DocsReaderTool) searchDocuments(ctx context.Context, docsPath, pattern, query string, minRelevance float64, maxResults int, extractSections bool) ([]DocSearchResult, error) {
+func (drt *DocsReaderTool) searchDocuments(ctx context.Context, docsPath, pattern, query string, minRelevance float64, maxResults int, extractSections bool) (_ []DocSearchResult, err error) {
 	var results []DocSearchResult
 
 	// Find matching files
@@ -190,6 +191,14 @@ func (drt *DocsReaderTool) searchDocuments(ctx context.Context, docsPath, patter
 	if err != nil {
 		return nil, fmt.Errorf("failed to find matching files: %w", err)
 	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(docsPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open documentation directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 
 	drt.logger.Debug("Found matching files", logger.Int("count", len(files)))
 
@@ -202,11 +211,11 @@ func (drt *DocsReaderTool) searchDocuments(ctx context.Context, docsPath, patter
 		default:
 		}
 
-		result, err := drt.analyzeDocument(filePath, query, extractSections)
-		if err != nil {
+		result, analyzeErr := drt.analyzeDocument(root, filePath, query, extractSections)
+		if analyzeErr != nil {
 			drt.logger.Warn("Failed to analyze document",
 				logger.String("file", filePath),
-				logger.Field{Key: "error", Value: err})
+				logger.Field{Key: "error", Value: analyzeErr})
 			continue
 		}
 
@@ -230,6 +239,9 @@ func (drt *DocsReaderTool) searchDocuments(ctx context.Context, docsPath, patter
 
 // findMatchingFiles finds files matching the given pattern
 func (drt *DocsReaderTool) findMatchingFiles(docsPath, pattern string) ([]string, error) {
+	if !filepath.IsLocal(pattern) {
+		return nil, fmt.Errorf("invalid documentation pattern %q", pattern)
+	}
 	var files []string
 
 	// Handle glob patterns
@@ -286,12 +298,16 @@ func (drt *DocsReaderTool) findMatchingFiles(docsPath, pattern string) ([]string
 }
 
 // analyzeDocument analyzes a single document for relevance to the query
-func (drt *DocsReaderTool) analyzeDocument(filePath, query string, extractSections bool) (*DocSearchResult, error) {
-	file, err := os.Open(filePath)
+func (drt *DocsReaderTool) analyzeDocument(root *os.Root, filePath, query string, extractSections bool) (_ *DocSearchResult, err error) {
+	relative, err := filepath.Rel(root.Name(), filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve documentation path: %w", err)
+	}
+	file, err := root.Open(relative)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file: %w", err)
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 
 	result := &DocSearchResult{
 		FilePath:      filePath,

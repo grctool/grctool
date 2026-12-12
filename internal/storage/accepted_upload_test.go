@@ -72,7 +72,7 @@ func TestCleanUploadCache_PreservesOnlyCopyUntilArchiveDigestMatches(t *testing.
 	}))
 	lease, err := store.LockSubmissionRun(task, window)
 	require.NoError(t, err)
-	defer lease.Release()
+	t.Cleanup(func() { require.NoError(t, lease.Release()) })
 	require.NoError(t, store.CleanUploadCache(task, window))
 	assert.FileExists(t, cached, "the recorded archive contains different bytes")
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, submitted), []byte("original"), 0600))
@@ -100,4 +100,26 @@ func TestSnapshotUploadRejectsUnsafeSourceAndName(t *testing.T) {
 	}
 	_, err = store.SnapshotUpload("ET-0001", "2026-Q1", models.EvidenceFileRef{Filename: "link.txt", RelativePath: filepath.Join(window, "link.txt")})
 	require.Error(t, err)
+}
+
+func TestArchiveAcceptedUploadRefusesExternalSubmittedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewStorage(config.StorageConfig{DataDir: dir})
+	require.NoError(t, err)
+	window := filepath.Join("evidence", "ET-0001", "2026-Q1")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, window), 0700))
+	file := models.EvidenceFileRef{Filename: "record.csv", RelativePath: filepath.Join(window, "record.csv")}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, file.RelativePath), []byte("record"), 0600))
+	file, err = s.SnapshotUpload("ET-0001", "2026-Q1", file)
+	require.NoError(t, err)
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, window, ".submitted")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, _, err = s.ArchiveAcceptedUpload("ET-0001", "2026-Q1", file)
+	require.Error(t, err)
+	require.NoFileExists(t, filepath.Join(outside, file.Filename))
+	file.ChecksumSHA256 = "../../outside"
+	_, _, err = s.ArchiveAcceptedUpload("ET-0001", "2026-Q1", file)
+	require.ErrorContains(t, err, "invalid accepted evidence checksum")
 }

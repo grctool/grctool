@@ -200,7 +200,7 @@ func (us *Storage) evidenceFiles(taskRef, window, state string, hash bool) ([]mo
 
 // loadHistory reads one history file, nil when there is none.
 func loadHistory(path string) (*models.SubmissionHistory, error) {
-	data, err := os.ReadFile(path)
+	data, err := naming.ReadRegularFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

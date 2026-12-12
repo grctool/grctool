@@ -18,6 +18,7 @@ package terraform
 import (
 	"context"
 	"fmt"
+	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -332,7 +333,7 @@ func (aa *AtmosAnalyzer) isAtmosStackFile(path string) bool {
 
 // parseAtmosStackFile parses an Atmos stack configuration file
 func (aa *AtmosAnalyzer) parseAtmosStackFile(filePath string) (*AtmosStack, error) {
-	content, err := os.ReadFile(filePath)
+	content, err := naming.ReadRegularFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file: %w", err)
 	}

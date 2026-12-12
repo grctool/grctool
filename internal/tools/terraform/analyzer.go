@@ -19,6 +19,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -159,7 +160,7 @@ func (a *Analyzer) scanPath(ctx context.Context, scanPath string, resourceTypes 
 
 // scanFile scans a single Terraform file for resource blocks
 func (a *Analyzer) scanFile(ctx context.Context, filePath string, resourceTypes []string) ([]models.TerraformScanResult, error) {
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file %s: %w", filePath, err)
 	}

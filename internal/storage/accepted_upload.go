@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -23,10 +24,6 @@ import (
 
 func (us *Storage) uploadCache(taskRef, window string) string {
 	return filepath.Join(us.getEvidenceWindowDir(taskRef, window), submissionMetadataDir, "upload-cache")
-}
-
-func (us *Storage) uploadSnapshot(taskRef, window, filename, digest string) string {
-	return filepath.Join(us.uploadCache(taskRef, window), digest, filename)
 }
 
 // SnapshotUpload takes a private copy whose name, size and digest describe the bytes to send.
@@ -75,7 +72,11 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	if mkdirErr := root.MkdirAll(cache, 0700); mkdirErr != nil {
 		return file, mkdirErr
 	}
-	tmpName := filepath.Join(cache, ".snapshot-"+rand.Text())
+	var random [8]byte
+	if _, randomErr := rand.Read(random[:]); randomErr != nil {
+		return file, randomErr
+	}
+	tmpName := filepath.Join(cache, ".snapshot-"+strconv.FormatUint(binary.BigEndian.Uint64(random[:]), 10))
 	tmp, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return file, err
@@ -106,33 +107,48 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 // A pending record can be recovered without making another network request.
 // The copy goes where new evidence goes; every working copy of those bytes, in
 // whichever folder of the window, is removed.
-func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.EvidenceFileRef) (models.EvidenceFileRef, bool, error) {
+func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.EvidenceFileRef) (_ models.EvidenceFileRef, _ bool, err error) {
 	name := filepath.FromSlash(file.Filename)
 	if !filepath.IsLocal(name) {
 		return file, false, fmt.Errorf("refused evidence file name %q", file.Filename)
 	}
+	digest, err := hex.DecodeString(file.ChecksumSHA256)
+	if err != nil || len(digest) != sha256.Size {
+		return file, false, fmt.Errorf("invalid accepted evidence checksum for %q", file.Filename)
+	}
+	root, err := os.OpenRoot(us.dataDir)
+	if err != nil {
+		return file, false, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	dirs := us.windowDirs(taskRef, window)
-	snapshot := us.uploadSnapshot(taskRef, window, file.Filename, file.ChecksumSHA256)
+	for i, dir := range dirs {
+		dirs[i], err = filepath.Rel(us.dataDir, dir)
+		if err != nil {
+			return file, false, err
+		}
+	}
+	snapshot := filepath.Join(dirs[0], submissionMetadataDir, "upload-cache", file.ChecksumSHA256, name)
 	for _, dir := range dirs {
 		candidate := filepath.Join(dir, submissionMetadataDir, "upload-cache", file.ChecksumSHA256, name)
-		if _, err := os.Stat(candidate); err == nil {
+		if _, statErr := root.Stat(candidate); statErr == nil {
 			snapshot = candidate
 			break
 		}
 	}
 	base := filepath.Base(name)
 	submittedDir := filepath.Join(dirs[0], naming.SubfolderSubmitted, filepath.Dir(name))
-	if err := os.MkdirAll(submittedDir, 0700); err != nil {
-		return file, false, err
+	if mkdirErr := root.MkdirAll(submittedDir, 0700); mkdirErr != nil {
+		return file, false, mkdirErr
 	}
 	dest := filepath.Join(submittedDir, base)
 	for i := 0; ; i++ {
-		err := us.copyAcceptedSnapshot(snapshot, dest, file.ChecksumSHA256)
-		if err == nil {
+		copyErr := copyAcceptedSnapshot(root, snapshot, dest, file.ChecksumSHA256)
+		if copyErr == nil {
 			break
 		}
-		if !errors.Is(err, os.ErrExist) {
-			return file, false, err
+		if !errors.Is(copyErr, os.ErrExist) {
+			return file, false, copyErr
 		}
 		ext := filepath.Ext(base)
 		suffix := "_" + file.ChecksumSHA256[:min(12, len(file.ChecksumSHA256))]
@@ -149,20 +165,16 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 		}
 		dest = filepath.Join(submittedDir, stem+suffix+ext)
 	}
-	relative, err := filepath.Rel(us.dataDir, dest)
-	if err != nil {
-		return file, false, err
-	}
 	var sent, different bool
 	for _, dir := range dirs {
 		working := filepath.Join(dir, name)
-		digest, err := us.CalculateFileChecksum(working)
+		digest, checksumErr := rootFileChecksum(root, working)
 		switch {
-		case errors.Is(err, os.ErrNotExist):
-		case err != nil:
-			return file, false, err
+		case errors.Is(checksumErr, os.ErrNotExist):
+		case checksumErr != nil:
+			return file, false, checksumErr
 		case digest == file.ChecksumSHA256:
-			if err := os.Remove(working); err != nil {
+			if err := root.Remove(working); err != nil {
 				return file, false, err
 			}
 			sent = true
@@ -170,59 +182,73 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 			different = true
 		}
 	}
-	file.RelativePath, file.ArchivePending = relative, false
+	file.RelativePath, file.ArchivePending = dest, false
 	// Another folder's file of the same name is its own file, not a new version.
 	return file, different && !sent, nil
 }
 
 // copyAcceptedSnapshot publishes without hard links. The receipt identifies an
 // interrupted exclusive copy so a retry can repair it without selecting a new name.
-func (us *Storage) copyAcceptedSnapshot(snapshot, dest, digest string) error {
+func copyAcceptedSnapshot(root *os.Root, snapshot, dest, digest string) error {
 	receipt := naming.UploadReceipt(filepath.Dir(dest), filepath.Base(dest))
-	if got, err := us.CalculateFileChecksum(dest); err == nil {
+	if got, err := rootFileChecksum(root, dest); err == nil {
 		if got == digest {
-			_ = os.Remove(receipt)
+			if removeErr := root.Remove(receipt); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				return removeErr
+			}
 			return nil
 		}
-		owner, ownerErr := os.ReadFile(receipt)
+		owner, ownerErr := root.ReadFile(receipt)
 		if ownerErr != nil || string(owner) != digest {
 			return os.ErrExist
 		}
 		// Protect an unrelated replacement, even if an old receipt is present.
-		if compareErr := compareArchivePrefix(snapshot, dest); compareErr != nil {
+		if compareErr := compareArchivePrefix(root, snapshot, dest); compareErr != nil {
 			return compareErr
 		}
-		if removeErr := os.Remove(dest); removeErr != nil {
+		if removeErr := root.Remove(dest); removeErr != nil {
 			return removeErr
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	source, err := os.Open(snapshot)
+	source, err := root.Open(snapshot)
 	if err != nil {
 		return err
 	}
 	defer source.Close()
-	if publishErr := publishSubmissionMetadata(receipt, []byte(digest)); publishErr != nil {
+	if publishErr := publishSubmissionMetadataAt(root, receipt, []byte(digest)); publishErr != nil {
 		return publishErr
 	}
-	target, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	target, err := root.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		_ = os.Remove(receipt)
-		return err
+		return errors.Join(err, root.Remove(receipt))
 	}
 	_, copyErr := io.Copy(target, source)
 	if joinErr := errors.Join(copyErr, target.Sync(), target.Close()); joinErr != nil {
 		return joinErr
 	}
-	actual, err := us.CalculateFileChecksum(dest)
+	actual, err := rootFileChecksum(root, dest)
 	if err != nil {
 		return err
 	}
 	if actual != digest {
 		return fmt.Errorf("archived upload %s does not match its accepted checksum", filepath.Base(dest))
 	}
-	return os.Remove(receipt)
+	return root.Remove(receipt)
+}
+
+func rootFileChecksum(root *os.Root, path string) (string, error) {
+	file, err := root.Open(path)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.New()
+	_, readErr := io.Copy(hash, file)
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func uploadCopyReceipt(dir, name string) string { return naming.UploadReceipt(dir, name) }
@@ -237,13 +263,13 @@ func IsIncompleteAcceptedUpload(dir, name string) bool {
 	return err == nil
 }
 
-func compareArchivePrefix(snapshot, dest string) error {
-	source, err := os.Open(snapshot)
+func compareArchivePrefix(root *os.Root, snapshot, dest string) error {
+	source, err := root.Open(snapshot)
 	if err != nil {
 		return err
 	}
 	defer source.Close()
-	target, err := os.Open(dest)
+	target, err := root.Open(dest)
 	if err != nil {
 		return err
 	}
@@ -358,8 +384,8 @@ func cleanCache(cache string, drop func(path, digest, filename string) (bool, er
 		if !digest.IsDir() {
 			if suffix, ok := strings.CutPrefix(digest.Name(), ".snapshot-"); ok && digest.Type().IsRegular() {
 				if _, parseErr := strconv.ParseUint(suffix, 10, 64); parseErr == nil {
-					if err := os.Remove(dir); err != nil {
-						return err
+					if removeErr := os.Remove(dir); removeErr != nil {
+						return removeErr
 					}
 				}
 			}

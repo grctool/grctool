@@ -133,7 +133,7 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	if err != nil {
 		return nil, fmt.Errorf("lock submission run: %w", err)
 	}
-	defer lease.Release()
+	defer lease.ReleaseInto(&runErr)
 	defer func() {
 		if cleanupErr := s.storage.CleanUploadCache(req.TaskRef, req.Window); cleanupErr != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("clean upload cache: %w", cleanupErr))

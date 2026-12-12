@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
 
@@ -121,8 +122,8 @@ func ApplyGuides(dir string, plans []GuidePlan, bodies map[string][]byte) error 
 			if readErr != nil {
 				return readErr
 			}
-			if err := config.WriteNewFile(plan.Backup, current, 0o644); err != nil {
-				return err
+			if backupErr := config.WriteNewFile(plan.Backup, current, 0o644); backupErr != nil {
+				return backupErr
 			}
 		}
 		if writeErr := config.WriteNewFile(plan.Path, body, 0o644); writeErr != nil {
@@ -165,7 +166,7 @@ func unusedSibling(path string) (string, error) {
 }
 
 func readDigests(path string) (map[string]string, error) {
-	data, err := os.ReadFile(path)
+	data, err := naming.ReadRegularFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]string{}, nil
@@ -180,7 +181,7 @@ func readDigests(path string) (map[string]string, error) {
 }
 
 func fileDigest(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	data, err := naming.ReadRegularFile(path)
 	if err != nil {
 		return "", err
 	}

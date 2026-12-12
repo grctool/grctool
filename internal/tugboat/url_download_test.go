@@ -6,12 +6,38 @@ package tugboat
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
+	"github.com/stretchr/testify/require"
 )
+
+func TestSafeCreateFileKeepsDownloadsPrivateAndRejectsLinks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.txt")
+	require.NoError(t, os.WriteFile(path, []byte("older report"), 0644))
+	file, savedPath, err := safeCreateFile(dir, filepath.Base(path))
+	require.NoError(t, err)
+	require.Equal(t, path, savedPath)
+	_, err = file.WriteString("new")
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "new", string(data))
+	if err := os.Symlink(path, filepath.Join(dir, "link.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, _, err = safeCreateFile(dir, "link.txt")
+	require.ErrorContains(t, err, "refusing to follow destination symlink")
+}
 
 // Unit tests for URL download helper functions
 

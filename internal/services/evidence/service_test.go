@@ -588,6 +588,24 @@ func TestSaveEvidenceToFile_RejectsPathComponentsInRecordName(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, "other.csv"))
 }
 
+func TestSourceCollectorUsesPrivateCopiesAndPreservesExistingEvidence(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.txt")
+	require.NoError(t, os.WriteFile(source, []byte("original"), 0644))
+	collector := NewSourceFileCollector(dir)
+	destination := filepath.Join(dir, "collected")
+	first, err := collector.CollectSourceFile(source, "", destination)
+	require.NoError(t, err)
+	second, err := collector.CollectSourceFile(source, "", destination)
+	require.NoError(t, err)
+	require.NotEqual(t, first.CopiedPath, second.CopiedPath)
+	for _, path := range []string{destination, filepath.Join(dir, filepath.FromSlash(first.CopiedPath)), filepath.Join(dir, filepath.FromSlash(second.CopiedPath))} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // convertToModelsTask / convertToModelsControls / convertToModelsPolicies
 // ---------------------------------------------------------------------------

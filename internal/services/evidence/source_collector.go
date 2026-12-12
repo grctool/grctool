@@ -18,6 +18,7 @@ package evidence
 import (
 	"bufio"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -26,6 +27,7 @@ import (
 	"strings"
 
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/utils"
 )
 
@@ -138,7 +140,7 @@ func (s *SourceFileCollector) extractSnippet(filePath, lineRange string) (string
 	}
 
 	// Read file and extract lines
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return "", err
 	}
@@ -207,30 +209,29 @@ func (s *SourceFileCollector) parseLineRange(rangeStr string) (int, int, error) 
 // Returns the relative path within the evidence folder
 func (s *SourceFileCollector) copySourceFile(sourcePath, destDir string) (string, error) {
 	// Ensure destination directory exists
-	if err := os.MkdirAll(destDir, 0755); err != nil {
+	if err := os.MkdirAll(destDir, 0700); err != nil {
 		return "", fmt.Errorf("failed to create destination directory: %w", err)
 	}
 
 	// Get filename
 	filename := filepath.Base(sourcePath)
 
-	// Check if file already exists, append counter if needed
-	destPath := filepath.Join(destDir, filename)
-	counter := 1
-	for {
-		if _, err := os.Stat(destPath); os.IsNotExist(err) {
-			break
+	// Use exclusive creation to preserve an existing file or a competing copy.
+	extension := filepath.Ext(filename)
+	nameWithoutExt := strings.TrimSuffix(filename, extension)
+	name := filename
+	var destPath string
+	for counter := 1; ; counter++ {
+		destPath = filepath.Join(destDir, name)
+		err := s.copyFile(sourcePath, destPath)
+		if errors.Is(err, os.ErrExist) {
+			name = fmt.Sprintf("%s_%d%s", nameWithoutExt, counter, extension)
+			continue
 		}
-		// File exists, try with counter
-		ext := filepath.Ext(filename)
-		nameWithoutExt := strings.TrimSuffix(filename, ext)
-		destPath = filepath.Join(destDir, fmt.Sprintf("%s_%d%s", nameWithoutExt, counter, ext))
-		counter++
-	}
-
-	// Copy file
-	if err := s.copyFile(sourcePath, destPath); err != nil {
-		return "", fmt.Errorf("failed to copy file: %w", err)
+		if err != nil {
+			return "", fmt.Errorf("failed to copy file: %w", err)
+		}
+		break
 	}
 
 	// Return path relative to data directory
@@ -244,35 +245,26 @@ func (s *SourceFileCollector) copySourceFile(sourcePath, destDir string) (string
 
 // copyFile copies a file from src to dst
 func (s *SourceFileCollector) copyFile(src, dst string) error {
-	sourceFile, err := os.Open(src)
+	sourceFile, err := naming.OpenRegularFile(src)
 	if err != nil {
 		return err
 	}
 	defer sourceFile.Close()
 
-	destFile, err := os.Create(dst)
+	destFile, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- Destination names are generated basenames under the selected output directory.
 	if err != nil {
 		return err
 	}
-	defer destFile.Close()
-
-	_, err = io.Copy(destFile, sourceFile)
-	if err != nil {
-		return err
+	_, copyErr := io.Copy(destFile, sourceFile)
+	if err := errors.Join(copyErr, destFile.Close()); err != nil {
+		return errors.Join(err, os.Remove(dst))
 	}
-
-	// Preserve file permissions
-	sourceInfo, err := os.Stat(src)
-	if err != nil {
-		return err
-	}
-
-	return os.Chmod(dst, sourceInfo.Mode())
+	return nil
 }
 
 // calculateChecksum calculates SHA256 checksum of a file
 func (s *SourceFileCollector) calculateChecksum(filePath string) (string, error) {
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return "", err
 	}

@@ -296,7 +296,7 @@ func (fs *FileStorage) loadJSONFile(path string, target interface{}) error {
 	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("failed to read file %s: not a regular file", path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := naming.ReadRegularFile(path)
 	if err != nil {
 		return fmt.Errorf("failed to read file %s: %w", path, err)
 	}

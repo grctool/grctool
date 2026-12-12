@@ -5,7 +5,9 @@ package naming
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -154,15 +156,39 @@ func warnOnce(message string) {
 // ReadRegularFile reads a record, plan or metadata file. Anything that is not a
 // regular file is skipped with a warning, since reading it could wait forever.
 func ReadRegularFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+	file, err := OpenRegularFile(path)
 	if err != nil {
 		return nil, err
+	}
+	data, readErr := io.ReadAll(file)
+	return data, errors.Join(readErr, file.Close())
+}
+
+// OpenRegularFile opens a file beneath its selected parent directory.
+func OpenRegularFile(path string) (file *os.File, err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+			if file != nil {
+				err = errors.Join(err, file.Close())
+				file = nil
+			}
+		}
+	}()
+	name := filepath.Base(path)
+	info, statErr := root.Stat(name)
+	if statErr != nil {
+		return nil, statErr
 	}
 	if !info.Mode().IsRegular() {
 		warnOnce(fmt.Sprintf("skipping %s: it is not a regular file", path))
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	return os.ReadFile(path)
+	return root.Open(name)
 }
 
 // RegisterTaskRecords tells the classifier where a data directory keeps its

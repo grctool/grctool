@@ -32,6 +32,7 @@ import (
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/tools/types"
 )
 
@@ -285,7 +286,11 @@ func (s *SemanticSearch) LoadIndex(path string) error {
 // indexFile processes a single Go file and adds it to the index
 func (s *SemanticSearch) indexFile(filePath string, index *CodeIndex) error {
 	fset := token.NewFileSet()
-	node, err := parser.ParseFile(fset, filePath, nil, parser.ParseComments)
+	content, err := naming.ReadRegularFile(filePath)
+	if err != nil {
+		return err
+	}
+	node, err := parser.ParseFile(fset, filePath, content, parser.ParseComments)
 	if err != nil {
 		return err
 	}
@@ -311,10 +316,7 @@ func (s *SemanticSearch) indexFile(filePath string, index *CodeIndex) error {
 	}
 
 	// Count lines
-	content, err := os.ReadFile(filePath)
-	if err == nil {
-		fileInfo.LOC = strings.Count(string(content), "\n") + 1
-	}
+	fileInfo.LOC = strings.Count(string(content), "\n") + 1
 
 	// Infer purpose from file name and package
 	fileInfo.Purpose = s.inferFilePurpose(filePath, node)

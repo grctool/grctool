@@ -19,7 +19,9 @@ package helpers
 
 import (
 	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -163,37 +165,9 @@ evidence:
         - terraform/
 `
 
-	configPath := tempDir + "/.grctool.yaml"
-	err := exec.Command("bash", "-c", "echo '"+configContent+"' > "+configPath).Run()
+	configPath := filepath.Join(tempDir, ".grctool.yaml")
+	err := os.WriteFile(configPath, []byte(configContent+"\n"), 0600)
 	require.NoError(t, err)
 
 	return tempDir
-}
-
-// Environment variable helpers
-func WithTestEnv(env map[string]string, fn func()) {
-	// Save current environment
-	oldEnv := make(map[string]string)
-	for key := range env {
-		oldEnv[key] = exec.Command("bash", "-c", "echo $"+key).String()
-	}
-
-	// Set test environment
-	for key, value := range env {
-		exec.Command("bash", "-c", "export "+key+"="+value).Run()
-	}
-
-	// Run function
-	defer func() {
-		// Restore environment
-		for key, value := range oldEnv {
-			if value == "" {
-				exec.Command("bash", "-c", "unset "+key).Run()
-			} else {
-				exec.Command("bash", "-c", "export "+key+"="+value).Run()
-			}
-		}
-	}()
-
-	fn()
 }

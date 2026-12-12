@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -127,7 +128,7 @@ func (h *HCLParser) parseFiles(ctx context.Context, scanPaths []string, includeM
 
 // parseFile parses a single Terraform file
 func (h *HCLParser) parseFile(filePath string, includeDiagnostics bool) (*models.TerraformModule, error) {
-	src, err := os.ReadFile(filePath)
+	src, err := naming.ReadRegularFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file %s: %w", filePath, err)
 	}

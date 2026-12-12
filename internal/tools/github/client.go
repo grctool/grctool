@@ -488,20 +488,18 @@ func (client *GitHubClient) generateCacheKey(query, searchType, since string, li
 }
 
 func (client *GitHubClient) LoadFromCache(cacheKey string) *GitHubSearchResults {
-	searchesCacheDir := filepath.Join(client.cacheDir, "searches")
-	cacheFile := filepath.Join(searchesCacheDir, fmt.Sprintf("%s.json", cacheKey))
-
-	// Check if cache file exists
-	if _, err := os.Stat(cacheFile); os.IsNotExist(err) {
+	filename := cacheKey + ".json"
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename {
 		return nil
 	}
-
-	// Read cache file
-	data, err := os.ReadFile(cacheFile)
+	root, err := os.OpenRoot(client.cacheDir)
 	if err != nil {
 		return nil
 	}
-
+	data, readErr := root.ReadFile(filepath.Join("searches", filename))
+	if closeErr := root.Close(); readErr != nil || closeErr != nil {
+		return nil // A cache read failure is a miss.
+	}
 	var cacheData struct {
 		Results   GitHubSearchResults `json:"results"`
 		Timestamp time.Time           `json:"timestamp"`
@@ -520,6 +518,11 @@ func (client *GitHubClient) LoadFromCache(cacheKey string) *GitHubSearchResults 
 }
 
 func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchResults) {
+	filename := cacheKey + ".json"
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename {
+		return
+	}
+
 	cacheData := struct {
 		Results   GitHubSearchResults `json:"results"`
 		Timestamp time.Time           `json:"timestamp"`
@@ -529,7 +532,7 @@ func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchRe
 	}
 
 	// Create cache directory
-	searchesCacheDir := filepath.Join(client.cacheDir, "searches")
+	searchesCacheDir := client.cacheDir
 	if err := os.MkdirAll(searchesCacheDir, 0700); err != nil {
 		client.logger.Warn("Failed to create cache directory",
 			logger.String("cache_dir", searchesCacheDir),
@@ -538,7 +541,21 @@ func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchRe
 	}
 
 	// Save to cache file
-	cacheFile := filepath.Join(searchesCacheDir, fmt.Sprintf("%s.json", cacheKey))
+	root, err := os.OpenRoot(searchesCacheDir)
+	if err != nil {
+		client.logger.Warn("Failed to open cache directory", logger.Error(err))
+		return
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			client.logger.Warn("Failed to close cache directory", logger.Error(err))
+		}
+	}()
+	if err := root.MkdirAll("searches", 0700); err != nil {
+		client.logger.Warn("Failed to create searches directory", logger.Error(err))
+		return
+	}
+	cacheFile := filepath.Join("searches", filename)
 	data, err := json.MarshalIndent(cacheData, "", "  ")
 	if err != nil {
 		client.logger.Warn("Failed to marshal cache data",
@@ -547,7 +564,7 @@ func (client *GitHubClient) SaveToCache(cacheKey string, results *GitHubSearchRe
 		return
 	}
 
-	if err := os.WriteFile(cacheFile, data, 0600); err != nil {
+	if err := root.WriteFile(cacheFile, data, 0600); err != nil {
 		client.logger.Warn("Failed to save GitHub search results to cache",
 			logger.String("cache_key", cacheKey),
 			logger.String("cache_file", cacheFile),

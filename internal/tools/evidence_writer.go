@@ -161,7 +161,7 @@ func (ewt *EvidenceWriterTool) GetClaudeToolDefinition() models.ClaudeTool {
 
 // calculateFileChecksum computes the SHA256 checksum of a file
 func calculateFileChecksum(filePath string) (string, error) {
-	data, err := os.ReadFile(filePath)
+	data, err := naming.ReadRegularFile(filePath)
 	if err != nil {
 		return "", fmt.Errorf("reading file for checksum: %w", err)
 	}
@@ -292,8 +292,20 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		return "", nil, fmt.Errorf("locating evidence directory: %w", err)
 	}
 	evidenceDir := windowDir // Write directly to root
-
-	if mkdirErr := os.MkdirAll(evidenceDir, 0700); mkdirErr != nil {
+	absoluteDir, err := filepath.Abs(evidenceDir)
+	if err != nil {
+		return "", nil, fmt.Errorf("locating evidence directory: %w", err)
+	}
+	root, relativeDir, err := openStorageRoot(ewt.config.Storage.DataDir, absoluteDir)
+	if err != nil {
+		return "", nil, fmt.Errorf("locating evidence directory: %w", err)
+	}
+	defer func() {
+		if closeErr := root.Close(); closeErr != nil {
+			ewt.logger.Warn("Close evidence directory", logger.Error(closeErr))
+		}
+	}()
+	if mkdirErr := root.MkdirAll(relativeDir, 0700); mkdirErr != nil {
 		return "", nil, fmt.Errorf("creating evidence directory '%s': %w: %w", evidenceDir, ErrDirectoryCreation, mkdirErr)
 	}
 
@@ -319,7 +331,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	for index := len(plan.Entries) + 1; ; index++ {
 		filename = GenerateEvidenceFilename(index, title) + extension
 		evidencePath = filepath.Join(evidenceDir, filename)
-		writeErr := ewt.writeEvidenceFile(evidencePath, content, format)
+		writeErr := ewt.writeEvidenceFile(root, filepath.Join(relativeDir, filename), content, format)
 		if errors.Is(writeErr, os.ErrExist) {
 			continue
 		}
@@ -456,7 +468,7 @@ func (ewt *EvidenceWriterTool) resolveTaskReference(taskRef string) (*domain.Evi
 }
 
 // writeEvidenceFile writes the evidence content to the specified file
-func (ewt *EvidenceWriterTool) writeEvidenceFile(filePath, content, format string) error {
+func (ewt *EvidenceWriterTool) writeEvidenceFile(root *os.Root, filePath, content, format string) error {
 	// For markdown files, ensure proper formatting
 	if format == "markdown" && !strings.HasPrefix(content, "#") {
 		// Add a basic header if content doesn't start with one
@@ -464,15 +476,12 @@ func (ewt *EvidenceWriterTool) writeEvidenceFile(filePath, content, format strin
 	}
 
 	// Create the file; it must not exist yet
-	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := root.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return fmt.Errorf("writing file to disk: %w", err)
 	}
-	_, err = file.WriteString(content)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
+	_, writeErr := file.WriteString(content)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return fmt.Errorf("writing file to disk: %w", err)
 	}
 

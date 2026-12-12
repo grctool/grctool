@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/spf13/cobra"
 )
 
@@ -138,7 +139,7 @@ func runAgentContext(cmd *cobra.Command, args []string) error {
 	}
 
 	// Read and display documentation
-	content, err := os.ReadFile(docPath)
+	content, err := naming.ReadRegularFile(docPath)
 	if err != nil {
 		return fmt.Errorf("failed to read documentation: %w", err)
 	}

@@ -452,7 +452,10 @@ Multi-factor authentication is required.
 All data must be encrypted at rest.
 `)
 
-	result, err := drt.analyzeDocument(docPath, "access authentication", true)
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, root.Close()) })
+	result, err := drt.analyzeDocument(root, docPath, "access authentication", true)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -464,4 +467,18 @@ All data must be encrypted at rest.
 
 	// Should have extracted sections
 	assert.NotEmpty(t, result.Sections, "should extract markdown sections")
+}
+
+func TestDocsReaderDoesNotReadOutsideTheSelectedDirectory(t *testing.T) {
+	docs := t.TempDir()
+	drt := newDocsReaderForTest(t, docs)
+	out := writeTestDoc(t, t.TempDir(), "outside.md", "secret access control")
+	if err := os.Symlink(out, filepath.Join(docs, "linked.md")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	rows, err := drt.searchDocuments(context.Background(), docs, "*.md", "secret", 0, 10, false)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	_, err = drt.searchDocuments(context.Background(), docs, "../*.md", "secret", 0, 10, false)
+	require.ErrorContains(t, err, "invalid documentation pattern")
 }

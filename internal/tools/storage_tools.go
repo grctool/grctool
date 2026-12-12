@@ -419,11 +419,11 @@ func writeStorageFile(root *os.Root, relative, content string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	if err := file.Chmod(0600); err != nil {
-		return err
+	if modeErr := file.Chmod(0600); modeErr != nil {
+		return modeErr
 	}
-	if err := file.Truncate(0); err != nil {
-		return err
+	if truncateErr := file.Truncate(0); truncateErr != nil {
+		return truncateErr
 	}
 	_, err = file.WriteString(content)
 	return err

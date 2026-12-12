@@ -71,8 +71,8 @@ func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error)
 
 // WindowFiles is TaskWindowFiles for folders already read.
 func (f Folders) WindowFiles(taskRef, window string) (_ []WindowFile, err error) {
-	if err := checkComponents(taskRef, window); err != nil {
-		return nil, err
+	if checkErr := checkComponents(taskRef, window); checkErr != nil {
+		return nil, checkErr
 	}
 	dirs := f.TaskDirs(taskRef)
 	if len(dirs) == 0 {

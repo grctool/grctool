@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/grctool/grctool/internal/naming"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -431,7 +432,7 @@ func (tt *TerraformTool) scanPath(ctx context.Context, scanPath string, resource
 
 // scanFile scans a single Terraform file for resource blocks
 func (tt *TerraformTool) scanFile(ctx context.Context, filePath string, resourceTypes []string) ([]models.TerraformScanResult, error) {
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file %s: %w", filePath, err)
 	}
@@ -1210,7 +1211,7 @@ func (tt *TerraformTool) scanPathForHCLBlocks(ctx context.Context, scanPath, blo
 
 // scanFileForHCLBlocks scans a file for specific HCL block types
 func (tt *TerraformTool) scanFileForHCLBlocks(filePath, blockType string) ([]models.TerraformScanResult, error) {
-	file, err := os.Open(filePath)
+	file, err := naming.OpenRegularFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file %s: %w", filePath, err)
 	}
