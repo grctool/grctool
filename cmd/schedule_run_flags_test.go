@@ -113,7 +113,7 @@ func useStubExecutor(t *testing.T) *stubExecutor {
 func runSchedule(t *testing.T, args []string, flags map[string]string) (string, error) {
 	t.Helper()
 	reset := func() {
-		for _, k := range []string{"dry-run", "force", "output", "event", "control", "parallel"} {
+		for _, k := range []string{"dry-run", "force", "output", "event", "control", "parallel", "period"} {
 			f := scheduleRunCmd.Flags().Lookup(k)
 			_ = scheduleRunCmd.Flags().Set(k, f.DefValue)
 			f.Changed = false

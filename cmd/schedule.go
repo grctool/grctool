@@ -107,6 +107,12 @@ Use --output json for a list of schedules that ran or were skipped.
 A schedule bound to an audit period is skipped when that period is not collecting, unless --force is set.
 Schedules with no audit period run as usual.
 
+Use --period NAME to run a full collection cycle for an audit period: every
+evidence task in the period's scope that has a task_mappings entry, plus the
+tasks of schedules bound to that period. The period must be collecting
+(fieldwork or evidence_collection, inside its window) unless --force is set.
+Schedules bound to the period are marked completed or failed by their tasks.
+
 Flags override the YAML defaults:
   --schedule NAME  run that schedule (repeatable; same as the positional name)
   --parallel N     collect up to N evidence tasks at once (YAML: schedules.parallel, default 1)
@@ -139,6 +145,7 @@ func init() {
 	scheduleRunCmd.Flags().String("event", "", "run enabled schedules listening for this event")
 	scheduleRunCmd.Flags().Int("parallel", 0, "evidence tasks to collect at once (default: schedules.parallel in .grctool.yaml, else 1)")
 	scheduleRunCmd.Flags().StringArray("schedule", nil, "run this schedule by name; repeat to run several (same as the positional name)")
+	scheduleRunCmd.Flags().String("period", "", "run a full collection cycle for this audit period")
 	scheduleRunCmd.Flags().String("control", "", "run evidence tasks mapped to this control reference")
 }
 
@@ -697,6 +704,7 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	format, _ := cmd.Flags().GetString("output")
 	eventName, _ := cmd.Flags().GetString("event")
 	controlRef, _ := cmd.Flags().GetString("control")
+	periodName, _ := cmd.Flags().GetString("period")
 	parallelFlag, _ := cmd.Flags().GetInt("parallel")
 	scheduleFlags, _ := cmd.Flags().GetStringArray("schedule")
 	if format != "" && format != "json" {
@@ -706,6 +714,9 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 		return configError(fmt.Errorf("--event and --control cannot be combined"))
 	}
 	names := scheduleNames(args, scheduleFlags)
+	if periodName != "" && (len(names) > 0 || eventName != "" || controlRef != "") {
+		return configError(fmt.Errorf("--period cannot be combined with a schedule name, --schedule, --event, or --control"))
+	}
 	if len(names) > 0 && (eventName != "" || controlRef != "") {
 		return configError(fmt.Errorf("a schedule name cannot be combined with --event or --control"))
 	}
@@ -734,6 +745,12 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	records := make([]scheduleRunRecord, 0)
 
 	switch {
+	case periodName != "":
+		rec, err := runPeriodCycle(cmd, s, cfg, periodName, now, dryRun, force, asJSON, parallel)
+		if err != nil {
+			return err
+		}
+		records = append(records, rec)
 	case controlRef != "":
 		rec, err := runControlSchedule(cmd, controlRef, dryRun, asJSON, parallel)
 		if err != nil {
@@ -1050,6 +1067,168 @@ func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool, par
 		return rec, nil
 	}
 	rec.Result = "executed"
+	return rec, nil
+}
+
+// runPeriodCycle runs a full collection cycle for one audit period: the tasks
+// of schedules bound to the period, then every other task in the period's scope
+// that has a task mapping. Tasks in scope with no mapping are reported, not run.
+func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Config, name string, now time.Time, dryRun, force, asJSON bool, parallel int) (scheduleRunRecord, error) {
+	out := cmd.OutOrStdout()
+	periods, err := loadStatusPeriods(cfg)
+	if err != nil {
+		return scheduleRunRecord{}, err
+	}
+	var period *lifecycle.AuditPeriod
+	var known []string
+	for _, p := range periods {
+		known = append(known, p.Name)
+		if strings.EqualFold(p.Name, strings.TrimSpace(name)) {
+			period = p
+		}
+	}
+	if period == nil {
+		return scheduleRunRecord{}, configError(fmt.Errorf("unknown audit period %q (known periods: %s)", name, listOrNone(known)))
+	}
+	rec := scheduleRunRecord{Schedule: "period:" + period.Name, Period: period.Name}
+
+	if !force {
+		if reason := auditPeriodSkipReason(s, period.Name, now); reason != "" {
+			rec.Result, rec.Reason = "skipped", reason
+			if !asJSON {
+				fmt.Fprintf(out, "Skipping audit period %s: %s. Use --force to run anyway.\n", period.Name, reason)
+			}
+			return rec, nil
+		}
+	}
+
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("opening storage: %w", err)
+	}
+	tasks, err := store.GetAllEvidenceTasks()
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("loading evidence tasks: %w", err)
+	}
+	controls, err := store.GetAllControls()
+	if err != nil {
+		return scheduleRunRecord{}, fmt.Errorf("loading controls: %w", err)
+	}
+	orch := loadOrchestrator(s)
+
+	// Schedules bound to the period go first, with their own tools.
+	plan := &scheduler.CollectionPlan{}
+	seen := map[string]bool{}
+	taskSchedules := map[string][]string{}
+	var bound []string
+	for _, sc := range cfg.Schedules.Schedules {
+		if !sc.Enabled || !strings.EqualFold(sc.AuditPeriod, period.Name) {
+			continue
+		}
+		bound = append(bound, sc.Name)
+		for _, pt := range orch.BuildPlanForSchedule(sc.Name).Tasks {
+			key := lifecycle.CanonicalTaskKey(pt.TaskRef)
+			taskSchedules[key] = append(taskSchedules[key], sc.Name)
+			if !seen[key] {
+				seen[key] = true
+				plan.Tasks = append(plan.Tasks, pt)
+			}
+		}
+	}
+
+	// Then the period's own scope: listed tasks, and stored tasks it covers.
+	var scope []string
+	scope = append(scope, period.Tasks...)
+	all := assembleStatusEntities(nil, controls, tasks)
+	inScope := lifecycle.Filter{Types: []lifecycle.EntityType{lifecycle.EntityEvidenceTask}, Period: period}
+	for _, e := range inScope.Apply(all) {
+		scope = append(scope, e.Ref)
+	}
+	var unmapped []string
+	for _, ref := range scope {
+		key := lifecycle.CanonicalTaskKey(ref)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if _, ok := orch.GetMappingForTask(ref); !ok {
+			unmapped = append(unmapped, ref)
+			continue
+		}
+		plan.Tasks = append(plan.Tasks, orch.BuildPlan([]string{ref}).Tasks...)
+	}
+
+	if len(plan.Tasks) == 0 {
+		rec.Result, rec.Reason = "skipped", "no mapped evidence tasks in the period's scope"
+		if !asJSON {
+			fmt.Fprintf(out, "No evidence tasks with a tool mapping are in scope for audit period %s.\n", period.Name)
+			if len(unmapped) > 0 {
+				fmt.Fprintf(out, "Tasks with no tool mapping: %s\n", strings.Join(unmapped, ", "))
+			}
+		}
+		return rec, nil
+	}
+
+	if dryRun {
+		rec.Result = "dry-run"
+		if !asJSON {
+			var refs []string
+			for _, pt := range plan.Tasks {
+				refs = append(refs, pt.TaskRef)
+			}
+			fmt.Fprintf(out, "[dry-run] Would collect audit period %s via tasks: %s\n", period.Name, strings.Join(refs, ", "))
+			if len(unmapped) > 0 {
+				fmt.Fprintf(out, "[dry-run] Tasks with no tool mapping: %s\n", strings.Join(unmapped, ", "))
+			}
+		}
+		return rec, nil
+	}
+
+	if !asJSON {
+		fmt.Fprintf(out, "Collecting audit period %s (%d tasks)\n", period.Name, len(plan.Tasks))
+	}
+	summary := orch.ExecuteParallel(cmd.Context(), plan, collectToolExecutor, parallel)
+	rec.Tasks = summary.Tasks
+	if !asJSON {
+		printCollectionSummary(out, summary)
+		if len(unmapped) > 0 {
+			fmt.Fprintf(out, "  Tasks with no tool mapping: %s\n", strings.Join(unmapped, ", "))
+		}
+	}
+
+	// A bound schedule fails when any of its tasks failed.
+	failedTask := map[string]bool{}
+	for _, ts := range summary.Tasks {
+		if ts.Status == scheduler.TaskStatusFailed {
+			failedTask[lifecycle.CanonicalTaskKey(ts.TaskRef)] = true
+		}
+	}
+	for _, sc := range bound {
+		failed := false
+		for key, scs := range taskSchedules {
+			for _, n := range scs {
+				if n == sc && failedTask[key] {
+					failed = true
+				}
+			}
+		}
+		var markErr error
+		if failed {
+			markErr = s.MarkFailed(sc, now, "audit period collection had failing tasks")
+		} else {
+			markErr = s.MarkCompleted(sc, now)
+		}
+		if markErr != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: failed to save state for %s: %v\n", sc, markErr)
+		}
+	}
+
+	if summary.Failed > 0 {
+		rec.Result = "failed"
+		rec.Reason = fmt.Sprintf("%d tools failed", summary.Failed)
+	} else {
+		rec.Result = "executed"
+	}
 	return rec, nil
 }
 

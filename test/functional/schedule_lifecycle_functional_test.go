@@ -51,7 +51,7 @@ schedules:
     - {task_ref: ET-0001, tools: ["evidence-task-details"], schedule: details}
 lifecycle:
   audit_periods:
-    - {name: soc2-2026, framework: SOC2, start: "2026-01-01", end: "2026-12-31", state: evidence_collection, tasks: ["ET-1"]}
+    - {name: soc2-2026, framework: SOC2, start: "2020-01-01", end: "2099-12-31", state: evidence_collection, tasks: ["ET-1"]}
 `
 
 // runGrctool runs the built binary in dir with a config file and returns
@@ -306,4 +306,33 @@ func TestFEAT003_InvocationErrorsExitTwo(t *testing.T) {
 			assert.Equal(t, 2, code, "stdout: %s\nstderr: %s", stdout, stderr)
 		})
 	}
+}
+
+// FEAT-003 criterion 4 through the binary: a full cycle for a named audit period.
+func TestFEAT003_ScheduleRunPeriodCycle(t *testing.T) {
+	dir := feat003Seeded(t)
+
+	stdout, stderr, code := runGrctool(t, dir, "schedule", "run", "--period", "nope")
+	assert.Equal(t, 2, code, "unknown period is a config error; stdout: %s\nstderr: %s", stdout, stderr)
+
+	stdout, stderr, code = runGrctool(t, dir, "schedule", "run", "--period", "soc2-2026", "--output", "json")
+	assert.Equal(t, 0, code, "stdout: %s\nstderr: %s", stdout, stderr)
+	var recs []struct {
+		Schedule string `json:"schedule"`
+		Result   string `json:"result"`
+		Tasks    []struct {
+			TaskRef string `json:"task_ref"`
+			Status  string `json:"status"`
+		} `json:"tasks"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &recs), stdout)
+	require.Len(t, recs, 1)
+	assert.Equal(t, "period:soc2-2026", recs[0].Schedule)
+	assert.Equal(t, "executed", recs[0].Result)
+	require.Len(t, recs[0].Tasks, 1)
+	assert.Regexp(t, "^ET-0*1$", recs[0].Tasks[0].TaskRef, "the period lists ET-1; the first mapping for it runs")
+	assert.Equal(t, "ok", recs[0].Tasks[0].Status)
+
+	_, _, code = runGrctool(t, dir, "schedule", "run", "--period", "soc2-2026", "healthy")
+	assert.Equal(t, 2, code, "--period cannot be combined with a schedule name")
 }
