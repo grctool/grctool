@@ -114,10 +114,10 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 }
 
 // hasScorableFile reports whether the scan found an evidence file. Hidden files
-// and the collection plan are not evidence.
+// are not evidence; the scan already leaves out the collection plan.
 func hasScorableFile(window *models.WindowState) bool {
 	for _, file := range window.Files {
-		if !strings.HasPrefix(file.Filename, ".") && !naming.IsPlanFile(file.Filename) {
+		if !strings.HasPrefix(file.Filename, ".") {
 			return true
 		}
 	}

@@ -40,7 +40,17 @@ func writeTaskRecord(t *testing.T, dir, ref, id, name string) {
 // a window.
 func writeOwnerRecords(t *testing.T, dir, windowDir, ref string) {
 	t.Helper()
+	writeGenerationRecord(t, dir, windowDir, ref)
+	writePlanRecord(t, dir, windowDir, ref)
+}
+
+func writeGenerationRecord(t *testing.T, dir, windowDir, ref string) {
+	t.Helper()
 	writeWorkspaceFile(t, dir, windowDir+"/.generation/metadata.yaml", "task_id: \"x\"\ntask_ref: "+ref+"\nstatus: generated\n")
+}
+
+func writePlanRecord(t *testing.T, dir, windowDir, ref string) {
+	t.Helper()
 	writeWorkspaceFile(t, dir, windowDir+"/collection_plan_metadata.yaml", "task_ref: "+ref+"\nentries: []\n")
 }
 
@@ -77,14 +87,21 @@ func TestFEAT009_FolderOwnership(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		for _, metadata := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s metadata=%t", tc.name, metadata), func(t *testing.T) {
+		// Each kind of record decides on its own.
+		for _, kind := range []string{"both", "generation", "plan", "none"} {
+			t.Run(tc.name+" metadata="+kind, func(t *testing.T) {
+				metadata := kind != "none"
 				dir, window := layoutWorkspace(t)
 				tc.records(t, dir)
 				windowDir := "data/evidence/" + tc.folder + "/" + window
 				writeWorkspaceFile(t, dir, windowDir+"/01_historic_evidence.md", "# Historic\n")
-				if metadata {
+				switch kind {
+				case "both":
 					writeOwnerRecords(t, dir, windowDir, tc.owner)
+				case "generation":
+					writeGenerationRecord(t, dir, windowDir, tc.owner)
+				case "plan":
+					writePlanRecord(t, dir, windowDir, tc.owner)
 				}
 				unclear := !metadata && tc.unclearWithoutMetadata
 				// Commands take a task by its record; a removed one has none.
@@ -147,6 +164,16 @@ func TestFEAT009_FolderOwnership(t *testing.T) {
 					assert.FileExists(t, filepath.Join(dir, windowDir, "01_historic_evidence.md"))
 				}
 				assert.NoDirExists(t, filepath.Join(dir, "data/evidence", other))
+
+				// What migrate left is read and packaged as before.
+				for _, ref := range refs {
+					out := mustRun(t, dir, "evidence", "review", ref, "--window", window)
+					assert.Equal(t, ref == tc.owner, strings.Contains(out, "# Historic"), "review %s after migrate", ref)
+				}
+				mustRun(t, dir, "evidence", "package", "--period", "now", "--window", window, "--output", zipPath)
+				entries = strings.Join(zipNames(t, zipPath), "\n")
+				assert.Contains(t, entries, "raw/"+tc.owner+"/"+window+"/01_historic_evidence.md")
+				assert.NotContains(t, entries, "raw/"+other+"/")
 			})
 		}
 	}
@@ -299,8 +326,8 @@ func TestFEAT013_CollectionPlansAreNotEvidence(t *testing.T) {
 	writeWorkspaceFile(t, dir, "data/docs/evidence_collections.json", `{"records":[{"task_ref":"ET-0001","window":"`+window+`",
 		"collected_at":"2025-12-01T00:00:00Z","tools":["evidence-task-details"],"summary":"old text","evaluated":false}]}`)
 	section := taskSection(first(packageDescription(t, dir, window)), "ET-0001")
-	assert.Contains(t, section, "The full output is not in this package.")
-	assert.NotContains(t, section, "in the raw files")
+	assert.Contains(t, section, "An earlier version of GRCTool shortened this summary.")
+	assert.NotContains(t, section, "The full output")
 
 	// A plan written after an evaluation does not make it out of date, and
 	// neither does a score saved when plans were still counted.
@@ -320,6 +347,12 @@ func TestFEAT013_CollectionPlansAreNotEvidence(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, data, 0o644))
 	assert.Equal(t, "skipped", updateAction(t, dir, "ET-0001", window, 0)["Action"])
+
+	// The plan entry does not hide a change to the evidence it sits beside.
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0001/"+window+"/notes.md", "# notes, changed\n")
+	section = taskSection(first(packageDescription(t, dir, window)), "ET-0001")
+	assert.Contains(t, section, "Evaluation: out of date.")
+	assert.Equal(t, "evaluated", updateAction(t, dir, "ET-0001", window, 0)["Action"])
 }
 
 // Records, plans and metadata that are not regular files are skipped, not read.

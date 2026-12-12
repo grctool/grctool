@@ -18,9 +18,10 @@ import (
 )
 
 // Which task a folder under evidence/ belongs to is decided here and nowhere
-// else. What grctool wrote inside the folder decides; failing that, the folder
-// name checked against the task records. A reference found somewhere inside a
-// name never decides it by itself.
+// else. What grctool wrote inside the folder decides, unless the folder name
+// plainly says another task, which makes it unclear. A folder with nothing
+// recorded goes by its name, checked against the task records. A reference
+// found somewhere inside a name never decides it by itself.
 
 // FolderForm is how a folder under the evidence root names its task.
 type FolderForm int
@@ -140,7 +141,6 @@ type folderOwner struct {
 
 var (
 	taskRecordDirs sync.Map // evidence root -> directory of task records
-	recordedOwners sync.Map // folder path -> map[ref][]place; ownership does not change within a command
 	warned         sync.Map
 )
 
@@ -183,7 +183,7 @@ func loadTaskRecords(evidenceRoot string) TaskRecords {
 		return records
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || IsFilesystemMetadata(entry.Name()) {
 			continue
 		}
 		data, err := ReadRegularFile(filepath.Join(dir, entry.Name()))
@@ -218,9 +218,6 @@ func loadTaskRecords(evidenceRoot string) TaskRecords {
 // recordedTasks returns the tasks grctool recorded inside a folder, each with
 // the places that record it. Missing or damaged metadata says nothing.
 func recordedTasks(folder string) map[string][]string {
-	if cached, ok := recordedOwners.Load(folder); ok {
-		return cached.(map[string][]string)
-	}
 	found := map[string][]string{}
 	windows, err := os.ReadDir(folder)
 	if err != nil {
@@ -255,81 +252,102 @@ func recordedTasks(folder string) map[string][]string {
 			}
 		}
 	}
-	// Kept for the life of the command: what grctool writes into a folder
-	// later is for the task the folder was already given to.
-	recordedOwners.Store(folder, found)
 	return found
 }
 
 // ownerOf decides which task the folder name under evidenceRoot belongs to.
-func ownerOf(evidenceRoot, name string) folderOwner {
+// It reads the folder each time it is asked. A folder whose name says one task
+// and whose files record another is unclear, like one that records two.
+func ownerOf(evidenceRoot, name string, records func() TaskRecords) folderOwner {
 	if strings.HasPrefix(name, ".") {
 		return folderOwner{form: NotTaskFolder}
 	}
 	path := filepath.Join(evidenceRoot, name)
 	recorded := recordedTasks(path)
+	named, nameForm, candidates := readName(name, records)
 
-	if len(recorded) == 1 {
-		for ref := range recorded {
-			form := GenerationFolder
-			switch m := LegacyDirRegex.FindStringSubmatch(name); {
-			case name == ref:
-				form = ReferenceFolder
-			case m != nil && m[1] == ref:
-				// <ref>_<name>, unless it is this task's own <name>_<ref>_<id>.
-				if last := lastRefDirRegex.FindStringSubmatch(name); last == nil || last[2] != ref {
-					form = LegacyFolder
-				}
-			}
-			return folderOwner{ref: ref, form: form}
+	if len(recorded) == 0 {
+		if nameForm == UnclearFolder {
+			return folderOwner{form: nameForm, unclear: UnclearTaskFolder{
+				Path: path, Candidates: candidates,
+				Reason: "its name does not settle it and it holds no record of its task",
+				Remedy: "To settle it, move its window folders into evidence/<ref>/ of the task they belong to.",
+			}}
+		}
+		return folderOwner{ref: named, form: nameForm}
+	}
+
+	var refs, says []string
+	for ref := range recorded {
+		refs = append(refs, ref)
+	}
+	sort.Strings(refs)
+	places := map[string]int{}
+	for _, ref := range refs {
+		says = append(says, fmt.Sprintf("%s in %s", ref, strings.Join(recorded[ref], ", ")))
+		for _, window := range recorded[ref] {
+			places[window]++
 		}
 	}
-	if len(recorded) > 1 {
-		var refs, says []string
-		places := map[string]int{}
-		for ref := range recorded {
-			refs = append(refs, ref)
-		}
-		sort.Strings(refs)
-		for _, ref := range refs {
-			says = append(says, fmt.Sprintf("%s in %s", ref, strings.Join(recorded[ref], ", ")))
-			for _, window := range recorded[ref] {
-				places[window]++
-			}
-		}
+	unclear := func(reason, remedy string, candidates []string) folderOwner {
+		sort.Strings(candidates)
+		return folderOwner{form: UnclearFolder, unclear: UnclearTaskFolder{
+			Path: path, Candidates: slices.Compact(candidates), Reason: reason, Remedy: remedy,
+		}}
+	}
+	if len(refs) > 1 {
 		remedy := "Move each window into evidence/<ref>/ of the task it records."
 		for _, count := range places {
 			if count > 1 {
 				remedy = "In the window that records two tasks, delete the metadata naming the wrong one, then move each window into evidence/<ref>/ of its task."
 			}
 		}
-		return folderOwner{form: UnclearFolder, unclear: UnclearTaskFolder{
-			Path: path, Candidates: refs,
-			Reason: "its files record " + strings.Join(says, " and "), Remedy: remedy,
-		}}
+		all := slices.Clone(refs)
+		if named != "" {
+			all = append(all, named)
+		}
+		return unclear("its files record "+strings.Join(says, " and "), remedy, all)
 	}
 
+	ref := refs[0]
+	switch {
+	case named != "" && named != ref:
+		candidates = []string{named}
+	case nameForm != UnclearFolder || slices.Contains(candidates, ref):
+		form := GenerationFolder
+		switch m := LegacyDirRegex.FindStringSubmatch(name); {
+		case name == ref:
+			form = ReferenceFolder
+		case m != nil && m[1] == ref:
+			// <ref>_<name>, unless it is this task's own <name>_<ref>_<id>.
+			if last := lastRefDirRegex.FindStringSubmatch(name); last == nil || last[2] != ref {
+				form = LegacyFolder
+			}
+		}
+		return folderOwner{ref: ref, form: form}
+	}
+	said := strings.Join(candidates, " or ")
+	return unclear(
+		fmt.Sprintf("its name says %s but its files record %s", said, says[0]),
+		fmt.Sprintf("If the files are %s's, move its window folders into evidence/%s/. If they are not, delete the metadata naming %s (.generation/metadata.yaml and collection_plan_metadata.yaml).", ref, ref, ref),
+		append(candidates, ref))
+}
+
+// recordsOf returns a loader that reads the task records once, on first use.
+func recordsOf(evidenceRoot string) func() TaskRecords {
 	var records TaskRecords
-	ref, form, candidates := readName(name, func() TaskRecords {
+	return func() TaskRecords {
 		if records == nil {
 			records = loadTaskRecords(evidenceRoot)
 		}
 		return records
-	})
-	if form == UnclearFolder {
-		return folderOwner{form: form, unclear: UnclearTaskFolder{
-			Path: path, Candidates: candidates,
-			Reason: "its name does not settle it and it holds no record of its task",
-			Remedy: "To settle it, move its window folders into evidence/<ref>/ of the task they belong to.",
-		}}
 	}
-	return folderOwner{ref: ref, form: form}
 }
 
 // TaskFolder decides which task the folder name under evidenceRoot belongs to.
 // An unclear folder is reported on stderr.
 func TaskFolder(evidenceRoot, name string) (string, FolderForm) {
-	owner := ownerOf(evidenceRoot, name)
+	owner := ownerOf(evidenceRoot, name, recordsOf(evidenceRoot))
 	if owner.form == UnclearFolder {
 		warnOnce(owner.unclear.String())
 	}
@@ -338,7 +356,7 @@ func TaskFolder(evidenceRoot, name string) (string, FolderForm) {
 
 // UnclearFolderReason returns why a folder is unclear, if it is.
 func UnclearFolderReason(evidenceRoot, name string) (UnclearTaskFolder, bool) {
-	owner := ownerOf(evidenceRoot, name)
+	owner := ownerOf(evidenceRoot, name, recordsOf(evidenceRoot))
 	return owner.unclear, owner.form == UnclearFolder
 }
 
@@ -368,40 +386,69 @@ func taskFolderEntries(evidenceRoot string) ([]string, error) {
 	return names, nil
 }
 
-// UnclearFolders lists the unclear folders that could belong to the task.
-func UnclearFolders(evidenceRoot, taskRef string) ([]UnclearTaskFolder, error) {
+// Folders is which task each folder under an evidence root belongs to, as read
+// at one moment. It serves one scan and is not kept: whatever acts later reads
+// again.
+type Folders struct {
+	root   string
+	names  []string
+	owners map[string]folderOwner
+}
+
+// ReadFolders decides every folder under evidenceRoot. A missing root has none.
+func ReadFolders(evidenceRoot string) (Folders, error) {
 	names, err := taskFolderEntries(evidenceRoot)
 	if err != nil {
-		return nil, err
+		return Folders{}, err
 	}
-	var out []UnclearTaskFolder
+	folders := Folders{root: evidenceRoot, names: names, owners: map[string]folderOwner{}}
+	records := recordsOf(evidenceRoot)
 	for _, name := range names {
-		if owner := ownerOf(evidenceRoot, name); owner.form == UnclearFolder &&
+		folders.owners[name] = ownerOf(evidenceRoot, name, records)
+	}
+	return folders, nil
+}
+
+// Names lists the folders.
+func (f Folders) Names() []string { return f.names }
+
+// Owner is the task a folder belongs to. An unclear folder is reported on
+// stderr.
+func (f Folders) Owner(name string) (string, FolderForm) {
+	owner := f.owners[name]
+	if owner.form == UnclearFolder {
+		warnOnce(owner.unclear.String())
+	}
+	return owner.ref, owner.form
+}
+
+// Unclear lists the unclear folders that could belong to the task.
+func (f Folders) Unclear(taskRef string) []UnclearTaskFolder {
+	var out []UnclearTaskFolder
+	for _, name := range f.names {
+		if owner := f.owners[name]; owner.form == UnclearFolder &&
 			slices.Contains(owner.unclear.Candidates, taskRef) {
 			out = append(out, owner.unclear)
 		}
 	}
-	return out, nil
+	return out
 }
 
-// EvidenceTaskDirs returns the existing directories under evidenceRoot that hold
-// a task's evidence: older directories first, then the <ref> directory. A
-// symbolic link to a directory counts. Unclear folders that could be the task's
-// are reported on stderr and left out. A missing evidence root has none.
-func EvidenceTaskDirs(evidenceRoot, taskRef string) ([]string, error) {
-	entries, err := taskFolderEntries(evidenceRoot)
-	if err != nil {
-		return nil, err
+// TaskDirs returns the existing directories that hold a task's evidence: older
+// directories first, then the <ref> directory. A symbolic link to a directory
+// counts. Unclear folders that could be the task's are reported on stderr and
+// left out.
+func (f Folders) TaskDirs(taskRef string) []string {
+	for _, folder := range f.Unclear(taskRef) {
+		warnOnce(folder.String())
 	}
 	var names []string
-	for _, name := range entries {
-		owner := ownerOf(evidenceRoot, name)
-		switch {
-		case owner.form == UnclearFolder:
-			if slices.Contains(owner.unclear.Candidates, taskRef) {
-				warnOnce(owner.unclear.String())
-			}
-		case owner.ref == taskRef && taskRef != "", owner.form == NotTaskFolder && otherSchemeMatch(name, taskRef):
+	for _, name := range f.names {
+		owner := f.owners[name]
+		if owner.form == UnclearFolder {
+			continue
+		}
+		if owner.ref == taskRef && taskRef != "" || owner.form == NotTaskFolder && otherSchemeMatch(name, taskRef) {
 			names = append(names, name)
 		}
 	}
@@ -413,9 +460,18 @@ func EvidenceTaskDirs(evidenceRoot, taskRef string) ([]string, error) {
 	})
 	dirs := make([]string, len(names))
 	for i, name := range names {
-		dirs[i] = filepath.Join(evidenceRoot, name)
+		dirs[i] = filepath.Join(f.root, name)
 	}
-	return dirs, nil
+	return dirs
+}
+
+// EvidenceTaskDirs is Folders.TaskDirs of the evidence root as it is now.
+func EvidenceTaskDirs(evidenceRoot, taskRef string) ([]string, error) {
+	folders, err := ReadFolders(evidenceRoot)
+	if err != nil {
+		return nil, err
+	}
+	return folders.TaskDirs(taskRef), nil
 }
 
 // otherSchemeMatch handles a reference that is not ET-numbered: the folder is

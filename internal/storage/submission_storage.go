@@ -499,11 +499,6 @@ func (us *Storage) GetEvidenceFilesFromSubfolder(taskRef, window, subfolder stri
 			continue
 		}
 
-		// Skip non-evidence files
-		if entry.Name() == "collection_plan.md" || entry.Name() == "collection_plan_metadata.yaml" {
-			continue
-		}
-
 		filePath := filepath.Join(evidenceDir, entry.Name())
 		info, err := entry.Info()
 		if err != nil {

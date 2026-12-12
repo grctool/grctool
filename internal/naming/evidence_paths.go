@@ -161,7 +161,7 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 	// Never write into a <ref> folder that turned out to be another's, or
 	// unclear: the evidence would not be read back.
 	if _, err := os.Lstat(filepath.Join(evidenceRoot, taskRef)); err == nil {
-		switch owner := ownerOf(evidenceRoot, taskRef); {
+		switch owner := ownerOf(evidenceRoot, taskRef, recordsOf(evidenceRoot)); {
 		case owner.form == UnclearFolder:
 			return "", fmt.Errorf("cannot use evidence/%s: %s", taskRef, owner.unclear)
 		case owner.ref != "" && owner.ref != taskRef:

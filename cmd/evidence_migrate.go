@@ -39,9 +39,10 @@ This command:
    undone by hand
 
 Nothing is overwritten. A window that exists in both directories is left
-untouched and named. Migration never moves through a symbolic link, and a
-folder whose task cannot be told from its files or name is left alone. In each of these
-cases the command names what it left and exits nonzero.
+untouched and named. Migration never moves through a symbolic link. A folder
+whose task cannot be told from its files and name is left alone, and nothing is
+moved into such a folder. In each of these cases the command names what it left
+and exits nonzero.
 
 Examples:
   # Preview changes without making them
@@ -94,6 +95,17 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
+	// Who owns each folder is decided and acted on under one lock.
+	plan := func() error { return planMigration(cmd, storage, cfg.Storage.DataDir) }
+	if migrateDryRun {
+		return plan()
+	}
+	return filelock.With(registry.LockPath(cfg.Storage.DataDir), 30*time.Second, plan)
+}
+
+func planMigration(cmd *cobra.Command, store *storage.Storage, dataDir string) error {
+	evidenceDir := filepath.Join(dataDir, "evidence")
+
 	// Scan for directories using old format
 	entries, err := os.ReadDir(evidenceDir)
 	if err != nil {
@@ -129,7 +141,7 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 		cmd.Printf("Found: %s (Task: %s)\n", dirName, taskRef)
 
 		// Look up task to get Tugboat ID
-		task, err := storage.GetEvidenceTask(taskRef)
+		task, err := store.GetEvidenceTask(taskRef)
 		if err != nil {
 			record := migrationRecord{
 				OldPath: filepath.Join(evidenceDir, dirName),
@@ -187,7 +199,7 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 			moves = append(moves, r)
 		}
 	}
-	return migrateDirectories(cmd, cfg.Storage.DataDir, moves, refused, migrateDryRun)
+	return migrateDirectories(cmd, dataDir, moves, refused, migrateDryRun)
 }
 
 // migrationMove is one rename in the migration log. Paths are relative to the
@@ -259,6 +271,7 @@ func linkOnPath(evidenceDir, rel string) (string, error) {
 
 func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationRecord, refused []string, dryRun bool) error {
 	evidenceDir := filepath.Join(dataDir, "evidence")
+	// The caller holds the lock.
 	run := func() error {
 		now := time.Now().UTC()
 		log := &migrationLog{
@@ -317,6 +330,13 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 			} else if isLink {
 				continue
 			}
+			// Nothing goes into a folder that is another task's, or unclear.
+			if unclear, is := naming.UnclearFolderReason(evidenceDir, newName); is {
+				cmd.Printf("⚠️  Not moving %s into evidence/%s, which is not clearly %s's: %s. %s Left untouched.\n",
+					oldName, newName, record.TaskRef, unclear.Reason, unclear.Remedy)
+				refused = append(refused, oldName+" into "+newName)
+				continue
+			}
 			// The folders inside move with it; a linked one is refused too.
 			inside, err := os.ReadDir(record.OldPath)
 			if err != nil {
@@ -364,7 +384,7 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 				switch {
 				case !present:
 					move(from, to)
-				case entry.Name() != ".DS_Store":
+				case !naming.IsFilesystemMetadata(entry.Name()):
 					conflicts = append(conflicts, from)
 				}
 			}
@@ -401,8 +421,5 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 		}
 		return nil
 	}
-	if dryRun {
-		return run()
-	}
-	return filelock.With(registry.LockPath(dataDir), 30*time.Second, run)
+	return run()
 }

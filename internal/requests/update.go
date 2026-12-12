@@ -6,12 +6,14 @@ package requests
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
 )
 
@@ -70,8 +72,35 @@ type UpdateRequest struct {
 	Evaluate Evaluator
 }
 
+// reportUnclear names every unclear folder that could belong to a task of this
+// run. It comes before anything can end the run or a task early.
+func reportUnclear(req UpdateRequest) error {
+	folders, err := naming.ReadFolders(filepath.Join(req.DataDir, "evidence"))
+	if err != nil {
+		return err
+	}
+	refs := []string{req.TaskRef}
+	for _, r := range req.Catalog.InPeriod(req.Period) {
+		refs = append(refs, r.TaskRefs...)
+	}
+	if req.AllTasks {
+		for _, task := range req.Tasks {
+			refs = append(refs, task.Reference)
+		}
+	}
+	for _, ref := range refs {
+		if ref != "" {
+			folders.TaskDirs(ref) // warns once about each
+		}
+	}
+	return nil
+}
+
 // RunUpdate fills gaps in the current window and evaluates what is there.
 func RunUpdate(ctx context.Context, req UpdateRequest) ([]UpdateRow, int, error) {
+	if err := reportUnclear(req); err != nil {
+		return nil, 2, err
+	}
 	if strings.TrimSpace(req.Window) != "" && !ValidWindow(req.Window) {
 		return nil, 2, fmt.Errorf("invalid window %q", req.Window)
 	}

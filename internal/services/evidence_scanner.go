@@ -80,23 +80,19 @@ func (s *evidenceScannerImpl) ScanAll(ctx context.Context) (map[string]*models.E
 	// Walk the evidence directory to find all task directories
 	taskStates := make(map[string]*models.EvidenceTaskState)
 
-	entries, err := os.ReadDir(s.evidenceDir)
+	folders, err := naming.ReadFolders(s.evidenceDir)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read evidence directory: %w", err)
 	}
 
-	for _, entry := range entries {
+	for _, name := range folders.Names() {
 		// Check context cancellation
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 
-		if !entry.IsDir() {
-			continue
-		}
-
 		// An unclear folder is reported here and counted for no task.
-		taskRef, form := naming.TaskFolder(s.evidenceDir, entry.Name())
+		taskRef, form := folders.Owner(name)
 		if taskRef == "" || form == naming.UnclearFolder {
 			continue
 		}
@@ -105,10 +101,10 @@ func (s *evidenceScannerImpl) ScanAll(ctx context.Context) (map[string]*models.E
 		}
 		s.logger.Debug("Found task directory",
 			logger.Field{Key: "task_ref", Value: taskRef},
-			logger.Field{Key: "directory", Value: entry.Name()})
+			logger.Field{Key: "directory", Value: name})
 
 		// Scan this task
-		taskState, err := s.ScanTask(ctx, taskRef)
+		taskState, err := s.scanTask(ctx, folders, taskRef)
 		if err != nil {
 			s.logger.Warn("Failed to scan task",
 				logger.Field{Key: "task_ref", Value: taskRef},
@@ -127,15 +123,20 @@ func (s *evidenceScannerImpl) ScanAll(ctx context.Context) (map[string]*models.E
 
 // ScanTask scans a specific task's evidence directory
 func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*models.EvidenceTaskState, error) {
+	folders, err := naming.ReadFolders(s.evidenceDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find task directory: %w", err)
+	}
+	return s.scanTask(ctx, folders, taskRef)
+}
+
+func (s *evidenceScannerImpl) scanTask(ctx context.Context, folders naming.Folders, taskRef string) (*models.EvidenceTaskState, error) {
 	s.logger.Debug("Scanning task",
 		logger.Field{Key: "task_ref", Value: taskRef})
 
 	// A task's windows may be spread over the current <ref> directory and older
 	// {name}_{ref}_{id} directories.
-	taskDirs, err := naming.EvidenceTaskDirs(s.evidenceDir, taskRef)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find task directory: %w", err)
-	}
+	taskDirs := folders.TaskDirs(taskRef)
 
 	if len(taskDirs) == 0 {
 		// Task directory doesn't exist, return empty state
@@ -150,6 +151,7 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 	// Try to load task from storage for metadata
 	var task *domain.EvidenceTask
 	if s.storage != nil && taskID != "" {
+		var err error
 		task, err = s.storage.GetEvidenceTask(ctx, taskID)
 		if err != nil {
 			// Native tasks have no numeric storage id; look up the reference.
@@ -191,7 +193,7 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 			if _, done := windows[windowName]; done {
 				continue
 			}
-			windowState, err := s.ScanWindow(ctx, taskRef, windowName)
+			windowState, err := s.scanWindow(ctx, folders, taskRef, windowName)
 			if err != nil {
 				s.logger.Warn("Failed to scan window",
 					logger.Field{Key: "task_ref", Value: taskRef},
@@ -242,14 +244,19 @@ func (s *evidenceScannerImpl) ScanTask(ctx context.Context, taskRef string) (*mo
 
 // ScanWindow builds the state of one window from every folder of the task.
 func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, window string) (*models.WindowState, error) {
+	folders, err := naming.ReadFolders(s.evidenceDir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find task directory: %w", err)
+	}
+	return s.scanWindow(ctx, folders, taskRef, window)
+}
+
+func (s *evidenceScannerImpl) scanWindow(ctx context.Context, folders naming.Folders, taskRef string, window string) (*models.WindowState, error) {
 	s.logger.Debug("Scanning window",
 		logger.Field{Key: "task_ref", Value: taskRef},
 		logger.Field{Key: "window", Value: window})
 
-	dirs, err := naming.EvidenceTaskDirs(s.evidenceDir, taskRef)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find task directory: %w", err)
-	}
+	dirs := folders.TaskDirs(taskRef)
 	if len(dirs) == 0 {
 		return nil, fmt.Errorf("task directory not found for %s", taskRef)
 	}
@@ -259,7 +266,7 @@ func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, wi
 			windowDirs = append(windowDirs, filepath.Join(dir, window))
 		}
 	}
-	files, err := naming.TaskWindowFiles(s.evidenceDir, taskRef, window)
+	files, err := folders.WindowFiles(taskRef, window)
 	if err != nil {
 		return nil, err
 	}

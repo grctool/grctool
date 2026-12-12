@@ -593,3 +593,44 @@ func TestRunUpdate_KeepsRecordsSavedByAParallelRun(t *testing.T) {
 	assert.True(t, hasOther, "the parallel run's record was overwritten")
 	assert.True(t, hasOwn)
 }
+
+// FEAT-013: a folder's task is decided again after a collection, so settling a
+// folder while another task is collected takes effect.
+func TestRunUpdate_DecidesOwnershipAgainAfterACollection(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	a, _ := cat.Add("Q1-2026", "one", "")
+	_, _ = cat.Map(a.ID, "ET-0001")
+	_, _ = cat.Map(a.ID, "ET-0002")
+	window := filepath.Join(dir, "evidence", "Backup_review_ET-0002_328002", "2026-Q1")
+	record := filepath.Join(window, ".generation", "metadata.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(record), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(window, "notes.md"), []byte("notes"), 0o644))
+	require.NoError(t, os.WriteFile(record, []byte("task_ref: ET-0002\n"), 0o644))
+
+	var collected []string
+	rows, code, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir:  dir,
+		Now:      time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Period:   "Q1-2026",
+		Catalog:  cat,
+		Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}, {Reference: "ET-0002", Interval: "quarterly"}},
+		Mappings: map[string][]string{"ET-0001": {"tool"}, "ET-0002": {"tool"}},
+		Collect: collectorFunc(func(taskRef string) error {
+			collected = append(collected, taskRef)
+			if taskRef == "ET-0001" {
+				require.NoError(t, os.WriteFile(record, []byte("task_ref: ET-0003\n"), 0o644))
+			}
+			out := filepath.Join(dir, "evidence", taskRef, "2026-Q1")
+			require.NoError(t, os.MkdirAll(out, 0o755))
+			return os.WriteFile(filepath.Join(out, "out.txt"), []byte("raw"), 0o644)
+		}),
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, []string{"ET-0001", "ET-0002"}, collected)
+	require.Len(t, rows, 2)
+	assert.Equal(t, ActionCaptured, rows[1].Action)
+}

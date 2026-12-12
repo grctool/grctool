@@ -30,21 +30,31 @@ func CheckWindow(dataDir string, taskRef, window string, rec Collection) (Window
 	if err != nil {
 		return WindowState{}, err
 	}
+	var current []naming.FileSum
+	if naming.Unreadable(files) == nil && rec.Evaluation != nil && len(rec.Evaluation.Files) > 0 {
+		if current, err = naming.SumFiles(files); err != nil {
+			return WindowState{}, err
+		}
+	}
+	return windowState(files, current, rec), nil
+}
+
+// windowState compares files, and their sums in SumFiles order, with a record.
+func windowState(files []naming.WindowFile, current []naming.FileSum, rec Collection) WindowState {
 	state := WindowState{HasEvidence: naming.HasEvidence(files), Unreadable: naming.Unreadable(files)}
 	if state.Unreadable != nil || rec.Evaluation == nil {
-		return state, nil
+		return state
 	}
-	// Earlier builds listed the collection plan with the evidence.
+	// Earlier builds listed the collection plan with the evidence. Such an
+	// entry is dropped unless a file that counts now has its name.
 	covered := slices.DeleteFunc(slices.Clone(rec.Evaluation.Files), func(sum naming.FileSum) bool {
-		return naming.IsPlanFile(sum.Name)
+		return naming.IsPlanFile(sum.Name) && !slices.ContainsFunc(files, func(file naming.WindowFile) bool {
+			return file.Name == sum.Name
+		})
 	})
 	if len(covered) == 0 {
-		return state, nil
-	}
-	current, err := naming.SumFiles(files)
-	if err != nil {
-		return WindowState{}, err
+		return state
 	}
 	state.OutOfDate = !slices.Equal(current, covered)
-	return state, nil
+	return state
 }

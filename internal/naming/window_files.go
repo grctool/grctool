@@ -55,12 +55,20 @@ func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error)
 	if err := checkComponents(taskRef, window); err != nil {
 		return nil, err
 	}
-	dirs, err := EvidenceTaskDirs(evidenceRoot, taskRef)
+	folders, err := ReadFolders(evidenceRoot)
 	if err != nil {
 		return nil, err
 	}
+	return folders.WindowFiles(taskRef, window)
+}
+
+// WindowFiles is TaskWindowFiles for folders already read.
+func (f Folders) WindowFiles(taskRef, window string) ([]WindowFile, error) {
+	if err := checkComponents(taskRef, window); err != nil {
+		return nil, err
+	}
 	var files []WindowFile
-	for _, dir := range dirs {
+	for _, dir := range f.TaskDirs(taskRef) {
 		if _, err := os.Stat(dir); err != nil {
 			return nil, fmt.Errorf("cannot read evidence folder %s: %w", dir, err)
 		}
@@ -90,11 +98,11 @@ func WindowFiles(windowDir string) ([]WindowFile, error) {
 	return files, err
 }
 
-// IsPlanFile reports whether a path is one of the collection plan files, which
-// are grctool's own bookkeeping.
+// IsPlanFile reports whether a name within a window is one of the two
+// collection plan files grctool writes there, which are its own bookkeeping. A
+// file of the same name anywhere below is evidence.
 func IsPlanFile(name string) bool {
-	base := filepath.Base(name)
-	return base == "collection_plan.md" || base == "collection_plan_metadata.yaml"
+	return name == "collection_plan.md" || name == "collection_plan_metadata.yaml"
 }
 
 func listWindow(dir, prefix, state string, files *[]WindowFile) error {
@@ -106,7 +114,7 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 		name, path := entry.Name(), filepath.Join(dir, entry.Name())
 		top := prefix == "" && state == StateCurrent
 		submitted := top && name == SubfolderSubmitted
-		if (strings.HasPrefix(name, ".") && !submitted) || IsPlanFile(name) {
+		if (strings.HasPrefix(name, ".") && !submitted) || (top && !entry.IsDir() && IsPlanFile(name)) {
 			continue
 		}
 		unreadable := func(state string, err error) {
@@ -186,13 +194,18 @@ func SumFiles(files []WindowFile) ([]FileSum, error) {
 		}
 		sums = append(sums, FileSum{Name: file.Name, SHA256: hex.EncodeToString(hash.Sum(nil))})
 	}
+	SortSums(sums)
+	return sums, nil
+}
+
+// SortSums puts sums in the order SumFiles returns them.
+func SortSums(sums []FileSum) {
 	sort.Slice(sums, func(i, j int) bool {
 		if sums[i].Name != sums[j].Name {
 			return sums[i].Name < sums[j].Name
 		}
 		return sums[i].SHA256 < sums[j].SHA256
 	})
-	return sums, nil
 }
 
 func checkComponents(parts ...string) error {
