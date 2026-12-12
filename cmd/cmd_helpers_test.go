@@ -1362,9 +1362,7 @@ func TestGenerateClaudeInstructions(t *testing.T) {
 // completion.go — completePolicyRefs, completeControlRefs edge cases
 // ============================================================
 
-func TestCompletePolicyRefsNoConfig(t *testing.T) {
-	t.Parallel()
-
+func TestCompletePolicyRefsNoConfig(t *testing.T) { // not parallel: loads the global configuration
 	cmd := &cobra.Command{}
 	// This will fail to load config and return empty
 	completions, directive := completePolicyRefs(cmd, nil, "")
@@ -1373,9 +1371,7 @@ func TestCompletePolicyRefsNoConfig(t *testing.T) {
 	_ = completions
 }
 
-func TestCompleteControlRefsNoConfig(t *testing.T) {
-	t.Parallel()
-
+func TestCompleteControlRefsNoConfig(t *testing.T) { // not parallel: loads the global configuration
 	cmd := &cobra.Command{}
 	completions, directive := completeControlRefs(cmd, nil, "")
 	assert.Equal(t, cobra.ShellCompDirectiveNoFileComp, directive)
