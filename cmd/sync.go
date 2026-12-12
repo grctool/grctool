@@ -18,7 +18,9 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/appcontext"
@@ -36,7 +38,7 @@ import (
 var syncCmd = &cobra.Command{
 	Use:   "sync",
 	Short: "Synchronize data from Tugboat Logic",
-	Long: `Download and store policies, procedures, and evidence tasks from Tugboat Logic.
+	Long: `Download and store policies, controls, and evidence tasks from Tugboat Logic.
 
 This command connects to your Tugboat Logic instance and downloads all relevant data
 for local processing and evidence collection. The data is stored locally to improve
@@ -70,13 +72,13 @@ func init() {
 	syncCmd.AddCommand(syncSummaryCmd)
 
 	// Sync options
-	syncCmd.Flags().Bool("incremental", false, "perform incremental sync only")
+	syncCmd.Flags().Bool("incremental", false, "same as a sync without it: every sync reads every record and writes only those that changed")
 	syncCmd.Flags().Bool("policies", false, "sync policies only")
-	syncCmd.Flags().Bool("procedures", false, "sync procedures only")
+	syncCmd.Flags().Bool("procedures", false, "not supported: the command stops without syncing anything")
 	syncCmd.Flags().Bool("evidence", false, "sync evidence tasks only")
 	syncCmd.Flags().Bool("controls", false, "sync controls only")
 	syncCmd.Flags().Bool("dry-run", false, "show what would be synced without making changes")
-	syncCmd.Flags().Bool("force", false, "force full sync even if data is recent")
+	syncCmd.Flags().Bool("force", false, "same as a sync without it: every sync reads every record")
 
 	// Sync validate options
 	syncValidateCmd.Flags().Bool("policies", false, "validate policies only")
@@ -88,6 +90,11 @@ func init() {
 }
 
 func runSync(cmd *cobra.Command, args []string) error {
+	// A sync without procedures is not what was asked for, so nothing is done.
+	if procedures, _ := cmd.Flags().GetBool("procedures"); procedures {
+		return errors.New("grctool cannot sync procedures; nothing was synced. Run the command without --procedures")
+	}
+
 	// Create context with basic enrichment
 	ctx := context.Background()
 	ctx = appcontext.EnrichContext(ctx, cmd)
@@ -109,7 +116,6 @@ func runSync(cmd *cobra.Command, args []string) error {
 	cmd.SetContext(ctx) // Update command context with everything
 
 	policies, _ := cmd.Flags().GetBool("policies")
-	procedures, _ := cmd.Flags().GetBool("procedures")
 	evidence, _ := cmd.Flags().GetBool("evidence")
 	controls, _ := cmd.Flags().GetBool("controls")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
@@ -139,7 +145,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	// Determine what to sync before any network call. Dry-run prints this
 	// preview and returns without a client, so a missing org never becomes
 	// a request for a hard-coded or empty org.
-	syncAll := !policies && !procedures && !evidence && !controls
+	syncAll := !policies && !evidence && !controls
 	syncOptions := services.SyncOptions{
 		OrgID:     cfg.Tugboat.OrgID,
 		Framework: "", // Sync all frameworks
@@ -161,9 +167,6 @@ func runSync(cmd *cobra.Command, args []string) error {
 		}
 		if syncAll {
 			cmd.Println("  ✓ Submissions")
-		}
-		if procedures {
-			cmd.Println("  ⚠️  Procedures (not yet implemented)")
 		}
 		return nil
 	}
@@ -213,7 +216,11 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 
 	// Display results
-	cmd.Printf("✅ Sync completed in %v\n", result.Duration)
+	if len(result.Errors) == 0 {
+		cmd.Printf("✅ Sync completed in %v\n", result.Duration)
+	} else {
+		cmd.Printf("⚠️  Sync finished with errors in %v\n", result.Duration)
+	}
 	cmd.Println("📊 Sync Results:")
 
 	if syncOptions.Policies {
@@ -232,18 +239,16 @@ func runSync(cmd *cobra.Command, args []string) error {
 	}
 
 	// A full sync also saves what was submitted.
-	var notSaved int
 	if syncAll {
 		submissions := syncSubmittedFiles(ctx, cmd, cfg, storage, client, log)
-		notSaved = submissions.Errors
 		cmd.Printf("  📎 Submissions: %d listed, %d saved, %d unchanged, %d not saved",
 			submissions.Listed, submissions.saved(), submissions.Skipped, submissions.Errors)
 		if submissions.Withdrawn > 0 {
 			cmd.Printf(", %d withdrawn at the provider", submissions.Withdrawn)
 		}
 		cmd.Println()
-		if notSaved > 0 {
-			result.Errors = append(result.Errors, fmt.Sprintf("%d submitted file(s) or task(s) not saved; see the messages above", notSaved))
+		if submissions.Errors > 0 {
+			result.Errors = append(result.Errors, fmt.Sprintf("%d submitted file(s) or task(s) not saved; see the messages above", submissions.Errors))
 		}
 	}
 
@@ -256,10 +261,6 @@ func runSync(cmd *cobra.Command, args []string) error {
 		for _, errMsg := range result.Errors {
 			cmd.PrintErrf("  - %s\n", errMsg)
 		}
-	}
-
-	if procedures {
-		cmd.PrintErrln("⚠️  Procedure sync not yet implemented in new architecture")
 	}
 
 	// Update last sync time
@@ -279,9 +280,9 @@ func runSync(cmd *cobra.Command, args []string) error {
 	// The schedules run after the command, unless this sync is part of a
 	// schedule run.
 	events.Raise(events.PostSync)
-	if notSaved > 0 {
+	if len(result.Errors) > 0 {
 		cmd.SilenceUsage = true
-		return fmt.Errorf("sync did not save %d submitted file(s) or task(s)", notSaved)
+		return fmt.Errorf("the sync is not complete; what could be synced is saved: %s", strings.Join(result.Errors, "; "))
 	}
 	return nil
 }

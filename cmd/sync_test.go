@@ -129,8 +129,8 @@ func TestSyncCommand(t *testing.T) {
 		{
 			name:      "procedures flag",
 			args:      []string{"--procedures"},
-			expectErr: true, // Will fail without valid config but flags should parse
-			errMsg:    "configuration",
+			expectErr: true, // refused before anything is loaded
+			errMsg:    "cannot sync procedures",
 		},
 		{
 			name:      "dry run flag",
