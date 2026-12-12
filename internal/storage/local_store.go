@@ -50,6 +50,7 @@ func (lds *LocalDataStore) GetBaseDir() string {
 
 // NewLocalDataStore creates a new LocalDataStore instance
 func NewLocalDataStore(baseDir string, paths config.StoragePaths) (*LocalDataStore, error) {
+	baseDir = filepath.Clean(baseDir)
 	// Ensure base directory exists
 	if err := os.MkdirAll(baseDir, 0700); err != nil {
 		return nil, fmt.Errorf("failed to create base directory: %w", err)

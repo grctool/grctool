@@ -168,11 +168,9 @@ type BaseAnalysisStrategy struct {
 	logger interface{} // Will be logger.Logger when used
 }
 
-// EnhancedAnalysisStrategy provides enhanced analysis with caching and filtering
+// EnhancedAnalysisStrategy provides enhanced analysis and filtering.
 type EnhancedAnalysisStrategy struct {
 	BaseAnalysisStrategy
-	cacheDir     string
-	cacheStorage interface{} // Will be *storage.Storage when used
 }
 
 // HCLAnalysisStrategy provides comprehensive HCL parsing and analysis

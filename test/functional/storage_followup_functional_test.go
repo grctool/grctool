@@ -92,3 +92,22 @@ func TestStorageFollowup_ExplicitReportUsesUmask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, bundle.Mode().Perm()&0o077)
 }
+
+func TestStorageFollowup_PolicyDoesNotCreateSpuriousTrees(t *testing.T) {
+	dir := t.TempDir()
+	writeWorkspaceFile(t, dir, ".grctool.yaml", "storage:\n  data_dir: ./data\n")
+	writeWorkspaceFile(t, dir, "policy.md", "# Policy\n")
+	out, err := runBin(t, dir, "--config", ".grctool.yaml", "policy", "add", "--name", "Access policy", "--content-file", "policy.md")
+	require.NoError(t, err, "%s", out)
+	for _, extra := range []string{"data/data", "data/.cache/terraform/docs"} {
+		assert.NoDirExists(t, filepath.Join(dir, extra))
+		writeWorkspaceFile(t, dir, filepath.Join(extra, "keep"), "user file")
+	}
+	out, err = runBin(t, dir, "--config", ".grctool.yaml", "policy", "add", "--name", "Another policy", "--content-file", "policy.md")
+	require.NoError(t, err, "%s", out)
+	for _, extra := range []string{"data/data", "data/.cache/terraform/docs"} {
+		data, err := os.ReadFile(filepath.Join(dir, extra, "keep"))
+		require.NoError(t, err)
+		assert.Equal(t, "user file", string(data))
+	}
+}

@@ -30,38 +30,21 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
-	"github.com/grctool/grctool/internal/storage"
 )
 
 // Analyzer provides Terraform configuration scanning capabilities with multiple strategies
 type Analyzer struct {
-	config       *config.TerraformToolConfig
-	logger       logger.Logger
-	strategy     AnalysisStrategy
-	cacheStorage *storage.Storage
-	cacheDir     string
+	config   *config.TerraformToolConfig
+	logger   logger.Logger
+	strategy AnalysisStrategy
 }
 
 // NewAnalyzer creates a new Terraform analyzer with the base strategy
 func NewAnalyzer(cfg *config.Config, log logger.Logger) *Analyzer {
-	// Set up cache directory
-	cacheDir := filepath.Join(cfg.Storage.DataDir, ".cache", "terraform")
-
-	// Create cache storage for scan results
-	cacheCfg := config.StorageConfig{
-		DataDir: cacheDir,
-	}
-	cacheStorage, err := storage.NewStorage(cacheCfg)
-	if err != nil {
-		log.Warn("Failed to initialize terraform cache storage", logger.Field{Key: "error", Value: err})
-	}
-
 	return &Analyzer{
-		config:       &cfg.Evidence.Tools.Terraform,
-		logger:       log,
-		strategy:     &BaseAnalysisStrategy{logger: log},
-		cacheStorage: cacheStorage,
-		cacheDir:     cacheDir,
+		config:   &cfg.Evidence.Tools.Terraform,
+		logger:   log,
+		strategy: &BaseAnalysisStrategy{logger: log},
 	}
 }
 
@@ -70,8 +53,6 @@ func NewEnhancedAnalyzer(cfg *config.Config, log logger.Logger) *Analyzer {
 	analyzer := NewAnalyzer(cfg, log)
 	analyzer.strategy = &EnhancedAnalysisStrategy{
 		BaseAnalysisStrategy: BaseAnalysisStrategy{logger: log},
-		cacheDir:             analyzer.cacheDir,
-		cacheStorage:         analyzer.cacheStorage,
 	}
 	return analyzer
 }

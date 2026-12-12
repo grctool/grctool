@@ -17,6 +17,7 @@ package storage
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -45,6 +46,7 @@ func NewStorage(cfg config.StorageConfig) (*Storage, error) {
 	if cfg.DataDir == "" {
 		return nil, fmt.Errorf("data_dir cannot be empty")
 	}
+	cfg.DataDir = filepath.Clean(cfg.DataDir)
 
 	// Apply defaults and resolve paths relative to data_dir
 	paths := cfg.Paths.WithDefaults().ResolveRelativeTo(cfg.DataDir)
