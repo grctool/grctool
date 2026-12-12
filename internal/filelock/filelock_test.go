@@ -118,11 +118,33 @@ func TestCrashedHolderReleasesLock(t *testing.T) {
 	if _, err := Acquire(p, 50*time.Millisecond); !errors.Is(err, ErrTimeout) {
 		t.Fatalf("lock must be held by child, got %v", err)
 	}
-	cmd.Process.Kill()
-	cmd.Wait()
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	var exited *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &exited) {
+		t.Fatalf("expected the killed child to exit with an error, got %v", err)
+	}
 	l, err := Acquire(p, 2*time.Second)
 	if err != nil {
 		t.Fatalf("lock not released by killed holder: %v", err)
 	}
-	l.Release()
+	if err := l.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type failingUnlock struct{ err error }
+
+func (h failingUnlock) unlock() error { return h.err }
+
+func TestReleaseIntoPreservesBothErrors(t *testing.T) {
+	operationErr := errors.New("operation failed")
+	releaseErr := errors.New("release failed")
+	result := operationErr
+	lock := &Lock{h: failingUnlock{err: releaseErr}}
+	lock.ReleaseInto(&result)
+	if !errors.Is(result, operationErr) || !errors.Is(result, releaseErr) {
+		t.Fatalf("want both operation and release errors, got %v", result)
+	}
 }

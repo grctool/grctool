@@ -70,13 +70,20 @@ func (l *Lock) Release() error {
 	return nil
 }
 
+// ReleaseInto releases the lock and preserves any error already recorded by the caller.
+func (l *Lock) ReleaseInto(result *error) {
+	if err := l.Release(); err != nil {
+		*result = errors.Join(*result, err)
+	}
+}
+
 // With runs fn while holding the lock on path.
-func With(path string, timeout time.Duration, fn func() error) error {
+func With(path string, timeout time.Duration, fn func() error) (result error) {
 	l, err := Acquire(path, timeout)
 	if err != nil {
 		return err
 	}
-	defer l.Release()
+	defer l.ReleaseInto(&result)
 	return fn()
 }
 
