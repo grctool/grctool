@@ -214,7 +214,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	}
 	// A record whose files are gone is a gap, like a window never collected.
 	hasEvidence := state.HasEvidence
-	if hasEvidence && stored.Evaluated && !state.OutOfDate {
+	if hasEvidence && stored.Evaluated && !state.OutOfDate && state.Rejected == "" {
 		row.Action = ActionSkipped
 		row.Score = stored.Score
 		return row, nil
@@ -230,6 +230,9 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			return row, nil
 		}
 		row.Action = ActionEvaluated
+		if state.Rejected != "" {
+			row.Action, row.Error = ActionFailed, state.Rejected
+		}
 		return row, nil
 	}
 	if !hasEvidence {
@@ -295,6 +298,9 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	row.Score = score
 	if row.Action != ActionCaptured {
 		row.Action = ActionEvaluated
+	}
+	if state.Rejected != "" {
+		row.Action, row.Error = ActionFailed, state.Rejected
 	}
 	return row, nil
 }

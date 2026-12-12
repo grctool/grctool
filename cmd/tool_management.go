@@ -209,7 +209,8 @@ func runEvidenceGenerator(cmd *cobra.Command, args []string) error {
 
 	// Execute tool
 	result, source, err := evidenceGenerator.Execute(ctx, params)
-	if err != nil {
+	// With a partial result, the answer says what is missing.
+	if err != nil && result == "" {
 		return fmt.Errorf("evidence generation failed: %w", err)
 	}
 
@@ -500,7 +501,8 @@ func runGrctoolRun(cmd *cobra.Command, args []string) error {
 
 	// Execute tool
 	result, source, err := grctoolRun.Execute(ctx, params)
-	if err != nil {
+	// With a partial result, the answer says what is missing.
+	if err != nil && result == "" {
 		return fmt.Errorf("grctool command execution failed: %w", err)
 	}
 

@@ -157,7 +157,8 @@ func (g *GrctoolRunTool) GetClaudeToolDefinition() models.ClaudeTool {
 	}
 }
 
-// Execute runs the grctool command execution tool
+// Execute runs the grctool command execution tool. A command that fails gives
+// its output together with an error.
 func (g *GrctoolRunTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
 	g.logger.Info("Starting grctool command execution")
 
@@ -262,6 +263,9 @@ func (g *GrctoolRunTool) Execute(ctx context.Context, params map[string]interfac
 		logger.Field{Key: "duration", Value: result.Duration},
 	)
 
+	if result.ExitCode != 0 {
+		return string(responseJSON), source, fmt.Errorf("grctool %s ended with code %d", command, result.ExitCode)
+	}
 	return string(responseJSON), source, nil
 }
 

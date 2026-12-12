@@ -32,8 +32,8 @@ import (
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/notevidence"
 	"github.com/grctool/grctool/internal/storage"
-	"github.com/grctool/grctool/internal/tools/github"
 )
 
 // EvidenceValidatorTool performs validation checks on evidence files
@@ -356,9 +356,9 @@ func (e *EvidenceValidatorTool) latestWindow(reference string) (string, []naming
 
 // checkContent runs the checks of a validation level on one text.
 func (e *EvidenceValidatorTool) checkContent(content, format, level string, result *EvidenceValidationResult) {
-	if github.IsPlaceholder([]byte(content)) {
+	if reason := notevidence.Reason([]byte(content)); reason != "" {
 		result.Issues = append(result.Issues, ValidationIssue{
-			Type: "error", Category: "content", Severity: "high", Description: github.PlaceholderAdvice, Suggestion: "Run the GitHub tool again",
+			Type: "error", Category: "content", Severity: "high", Description: reason, Suggestion: "Delete the file and collect the evidence again",
 		})
 	}
 	e.validateFormat(content, format, result)

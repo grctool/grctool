@@ -80,7 +80,7 @@ func TestStorageToolsRejectPathsOutsideDataRoot(t *testing.T) {
 		require.Error(t, err)
 		_, err = validator.validateEvidenceFile(context.Background(), path, "basic")
 		require.Error(t, err)
-		_, err = generator.generateFromPromptFile(context.Background(), path, nil, "markdown", dataDir)
+		_, err = generator.generateFromPromptFile(context.Background(), path, nil, "markdown")
 		require.Error(t, err)
 	}
 	data, err := os.ReadFile(outside)

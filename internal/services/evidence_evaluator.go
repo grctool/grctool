@@ -27,8 +27,8 @@ import (
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/notevidence"
 	"github.com/grctool/grctool/internal/storage"
-	"github.com/grctool/grctool/internal/tools/github"
 )
 
 // ErrNoEvidence means a window has no evidence files to evaluate.
@@ -98,7 +98,7 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 	s.evaluateRequirementsMatch(task, windowState, result)
 	s.evaluateQuality(task, windowState, result)
 	s.evaluateControlAlignment(task, windowState, result)
-	if err := findPlaceholders(files, result); err != nil {
+	if err := rejectFiles(files, result); err != nil {
 		return nil, err
 	}
 
@@ -118,16 +118,16 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 	return result, nil
 }
 
-// findPlaceholders adds a critical issue for each file that is no evidence at
+// rejectFiles adds a critical issue for each file that is no evidence at
 // all, so the window fails whatever its score.
-func findPlaceholders(files []naming.WindowFile, result *models.EvaluationResult) error {
+func rejectFiles(files []naming.WindowFile, result *models.EvaluationResult) error {
 	for _, file := range files {
 		content, err := os.ReadFile(file.Path)
 		if err != nil {
 			return fmt.Errorf("failed to read evidence file: %w", err)
 		}
-		if github.IsPlaceholder(content) {
-			result.AddIssue(models.IssueCritical, "content", github.PlaceholderAdvice, file.Name, "Run the GitHub tool again")
+		if reason := notevidence.Reason(content); reason != "" {
+			result.AddIssue(models.IssueCritical, "content", reason, file.Name, "Delete the file and collect the evidence again")
 		}
 	}
 	return nil
@@ -211,7 +211,7 @@ func (s *EvidenceEvaluatorService) EvaluateSubfolder(ctx context.Context, taskRe
 	s.evaluateRequirementsMatch(task, windowState, result)
 	s.evaluateQuality(task, windowState, result)
 	s.evaluateControlAlignment(task, windowState, result)
-	if err := findPlaceholders(files, result); err != nil {
+	if err := rejectFiles(files, result); err != nil {
 		return nil, err
 	}
 

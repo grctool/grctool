@@ -16,8 +16,8 @@ import (
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/notevidence"
 	"github.com/grctool/grctool/internal/requests"
-	"github.com/grctool/grctool/internal/tools/github"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -54,11 +54,16 @@ func reviewWindow(dataDir string, task *domain.EvidenceTask, cols requests.Colle
 
 // displayStoredEvaluation shows the evaluation stored by evidence update or
 // evidence evaluate, and returns it in the shape the recommendation uses.
-func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection, outOfDate bool) *models.ValidationResult {
+func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection, state requests.WindowState) *models.ValidationResult {
 	cmd.Println("📊 EVALUATION STATUS")
 	cmd.Println(strings.Repeat("─", 67))
+	outOfDate := state.OutOfDate
 	if outOfDate {
-		cmd.Println("⚠️  OUT OF DATE: the evidence changed after this evaluation.")
+		if state.Rejected != "" {
+			cmd.Println("⚠️  OUT OF DATE: a file in this window holds no evidence.")
+		} else {
+			cmd.Println("⚠️  OUT OF DATE: the evidence changed after this evaluation.")
+		}
 		cmd.Printf("Evaluate again with: grctool evidence evaluate %s --window %s\n\n", rec.TaskRef, rec.Window)
 	}
 
@@ -131,8 +136,8 @@ func displayEvidenceContent(cmd *cobra.Command, files []naming.WindowFile) {
 		cmd.Printf("--- %s [%s, %s, %s]\n", file.Name, file.State,
 			file.ModTime.UTC().Format("2006-01-02"), requests.FileFormat(file.Name))
 		cmd.Println(excerpt(data))
-		if github.IsPlaceholder(data) {
-			cmd.Printf("  ⚠️  %s: %s.\n", file.Name, github.PlaceholderAdvice)
+		if reason := notevidence.Reason(data); reason != "" {
+			cmd.Printf("  ⚠️  %s: %s.\n", file.Name, reason)
 		}
 	}
 	if shown == 0 {

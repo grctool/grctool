@@ -117,6 +117,8 @@ func taskCoverage(in CoverageInput, ref string) TaskCoverage {
 		out.Reason = state.Unreadable.Error()
 	case !state.HasEvidence:
 		out.Reason = "no evidence in " + out.Window
+	case state.Rejected != "":
+		out.Reason = state.Rejected
 	default:
 		out.HasEvidence = true
 	}

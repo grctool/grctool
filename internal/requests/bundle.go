@@ -254,6 +254,9 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 				if rec.Evaluated {
 					b.WriteString("Evaluation: none. No evidence files remain in this window.\n")
 				}
+			case state.Rejected != "":
+				warning = "Not complete evidence: " + state.Rejected + "."
+				fmt.Fprintf(&b, "Evaluation: not accepted. %s\n", state.Rejected)
 			case state.OutOfDate:
 				warning = "The evaluation is out of date."
 				fmt.Fprintf(&b, "Evaluation: out of date. The evidence changed after it was scored %.1f.\n", rec.Score)

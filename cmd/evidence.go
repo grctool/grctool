@@ -702,7 +702,7 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 		cmd.Println("No evidence files remain in this window, so the stored evaluation no longer applies.")
 		cmd.Println()
 	case hasRecord && rec.Evaluated:
-		validationResult = displayStoredEvaluation(cmd, rec, state.OutOfDate)
+		validationResult = displayStoredEvaluation(cmd, rec, state)
 	default:
 		var validationErr error
 		validationResult, validationErr = storage.LoadValidationResult(task.ReferenceID, window)

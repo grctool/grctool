@@ -105,7 +105,8 @@ func (e *EvidenceGeneratorTool) GetClaudeToolDefinition() models.ClaudeTool {
 	}
 }
 
-// Execute runs the evidence generation tool
+// Execute runs the evidence generation tool. When only some of the sub-tools
+// fail, it returns what the others gave together with an error.
 func (e *EvidenceGeneratorTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
 	e.logger.Info("Starting evidence generation",
 		logger.Field{Key: "params", Value: params})
@@ -144,15 +145,37 @@ func (e *EvidenceGeneratorTool) Execute(ctx context.Context, params map[string]i
 	var err error
 
 	if hasPromptFile {
-		result, err = e.generateFromPromptFile(ctx, promptFile, toolsList, format, outputDir)
+		result, err = e.generateFromPromptFile(ctx, promptFile, toolsList, format)
 	} else {
-		result, err = e.generateFromTaskRef(ctx, taskRef, toolsList, format, outputDir)
+		result, err = e.generateFromTaskRef(ctx, taskRef, toolsList, format)
 	}
 
 	if err != nil {
 		e.logger.Error("Evidence generation failed",
 			logger.Field{Key: "error", Value: err})
 		return "", nil, fmt.Errorf("evidence generation failed: %w", err)
+	}
+
+	failed := []string{}
+	for _, source := range result.Sources {
+		if message, ok := source.Metadata["error"].(string); ok {
+			failed = append(failed, source.Type+": "+message)
+		}
+	}
+	var incomplete error
+	switch {
+	case len(failed) == len(result.Sources):
+		return "", nil, fmt.Errorf("no tool returned evidence: %s", strings.Join(failed, "; "))
+	case len(failed) > 0:
+		incomplete = fmt.Errorf("%d of %d tools returned no evidence: %s", len(failed), len(result.Sources), strings.Join(failed, "; "))
+	}
+
+	// A file in the evidence folder counts as evidence, so one is written only
+	// when every tool gave its part.
+	if outputDir != "" && incomplete == nil {
+		if result.OutputPath, err = e.saveEvidenceToFile(result, outputDir); err != nil {
+			return "", nil, fmt.Errorf("evidence generation failed: %w", err)
+		}
 	}
 
 	// Create evidence source metadata
@@ -162,28 +185,19 @@ func (e *EvidenceGeneratorTool) Execute(ctx context.Context, params map[string]i
 		Content:     result.Content,
 		ExtractedAt: result.GeneratedAt,
 		Metadata: map[string]interface{}{
-			"format":       format,
-			"tools_used":   toolsList,
-			"generated_at": result.GeneratedAt,
-			"task_id":      result.TaskID,
-			"synthesis":    result.Synthesis,
-			"sources":      result.Sources,
+			"format":        format,
+			"tools_used":    toolsList,
+			"generated_at":  result.GeneratedAt,
+			"task_id":       result.TaskID,
+			"synthesis":     result.Synthesis,
+			"sources":       result.Sources,
+			"not_collected": failed,
 		},
-	}
-
-	failed := []string{}
-	for _, source := range result.Sources {
-		if message, ok := source.Metadata["error"].(string); ok {
-			failed = append(failed, source.Type+": "+message)
-		}
-	}
-	if len(failed) == len(result.Sources) {
-		return "", nil, fmt.Errorf("no tool returned evidence: %s", strings.Join(failed, "; "))
 	}
 
 	// Format response
 	response := map[string]interface{}{
-		"success":       len(failed) == 0,
+		"success":       incomplete == nil,
 		"not_collected": failed,
 		"content":       result.Content,
 		"format":        format,
@@ -203,6 +217,9 @@ func (e *EvidenceGeneratorTool) Execute(ctx context.Context, params map[string]i
 		return "", source, fmt.Errorf("failed to marshal response: %w", err)
 	}
 
+	if incomplete != nil {
+		return string(responseJSON), source, incomplete
+	}
 	e.logger.Info("Evidence generation completed",
 		logger.Field{Key: "task_id", Value: result.TaskID},
 		logger.Field{Key: "format", Value: format},
@@ -245,7 +262,7 @@ type EvidenceGenerationResult struct {
 }
 
 // generateFromPromptFile generates evidence from a prompt file
-func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, promptFile string, tools []string, format string, outputDir string) (*EvidenceGenerationResult, error) {
+func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, promptFile string, tools []string, format string) (*EvidenceGenerationResult, error) {
 	// Check if prompt file exists and is safe to read
 	if !e.isPathSafe(promptFile) {
 		return nil, fmt.Errorf("unsafe path: %s", promptFile)
@@ -293,20 +310,11 @@ func (e *EvidenceGeneratorTool) generateFromPromptFile(ctx context.Context, prom
 
 	result.Content = content
 
-	// Save to output directory if specified
-	if outputDir != "" {
-		outputPath, err := e.saveEvidenceToFile(result, outputDir)
-		if err != nil {
-			return nil, err
-		}
-		result.OutputPath = outputPath
-	}
-
 	return result, nil
 }
 
 // generateFromTaskRef generates evidence from a task reference
-func (e *EvidenceGeneratorTool) generateFromTaskRef(ctx context.Context, taskRef string, tools []string, format string, outputDir string) (*EvidenceGenerationResult, error) {
+func (e *EvidenceGeneratorTool) generateFromTaskRef(ctx context.Context, taskRef string, tools []string, format string) (*EvidenceGenerationResult, error) {
 	// Get task details - the data service resolves task_ref (native
 	// reference, external ID, or raw task ID) via the canonical storage
 	// resolver.
@@ -357,15 +365,6 @@ func (e *EvidenceGeneratorTool) generateFromTaskRef(ctx context.Context, taskRef
 
 	result.Content = content
 
-	// Save to output directory if specified
-	if outputDir != "" {
-		outputPath, err := e.saveEvidenceToFile(result, outputDir)
-		if err != nil {
-			return nil, err
-		}
-		result.OutputPath = outputPath
-	}
-
 	return result, nil
 }
 
@@ -391,6 +390,7 @@ func (e *EvidenceGeneratorTool) coordinateSubTools(ctx context.Context, taskID s
 		}
 	}
 
+	collected := 0
 	for _, toolName := range tools {
 		e.logger.Debug("Coordinating sub-tool",
 			logger.Field{Key: "tool", Value: toolName},
@@ -415,6 +415,7 @@ func (e *EvidenceGeneratorTool) coordinateSubTools(ctx context.Context, taskID s
 				},
 			}
 		} else {
+			collected++
 			synthesisBuilder.WriteString(fmt.Sprintf("### %s Results\n", cases.Title(language.English).String(toolName)))
 			synthesisBuilder.WriteString(fmt.Sprintf("- Type: %s\n", source.Type))
 			synthesisBuilder.WriteString(fmt.Sprintf("- Resource: %s\n", source.Resource))
@@ -429,7 +430,10 @@ func (e *EvidenceGeneratorTool) coordinateSubTools(ctx context.Context, taskID s
 		sources = append(sources, source)
 	}
 
-	synthesisBuilder.WriteString(fmt.Sprintf("Generated %d source(s) at %s", len(sources), time.Now().Format(time.RFC3339)))
+	synthesisBuilder.WriteString(fmt.Sprintf("Generated %d source(s) at %s", collected, time.Now().Format(time.RFC3339)))
+	if missing := len(sources) - collected; missing > 0 {
+		synthesisBuilder.WriteString(fmt.Sprintf("; %d source(s) were not collected", missing))
+	}
 
 	return sources, synthesisBuilder.String(), nil
 }
@@ -488,8 +492,15 @@ func (e *EvidenceGeneratorTool) executeTool(ctx context.Context, toolName string
 		return models.EvidenceSource{}, fmt.Errorf("tool execution failed: %w", err)
 	}
 
+	if strings.TrimSpace(result) == "" && (source == nil || strings.TrimSpace(source.Content) == "") {
+		return models.EvidenceSource{}, fmt.Errorf("the tool returned an empty report")
+	}
+
 	// Return source if provided, otherwise create from result
 	if source != nil {
+		if strings.TrimSpace(source.Content) == "" {
+			source.Content = result
+		}
 		return *source, nil
 	}
 
