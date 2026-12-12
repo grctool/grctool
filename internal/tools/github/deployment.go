@@ -99,8 +99,8 @@ func runDeployment(s *session, given params) (*report, error) {
 		r.line("With required reviewers: %d", reviewed)
 		r.line("With a wait timer: %d", waiting)
 		r.line("Limited to some branches: %d", limited)
-		if withBranches && branchesOK {
-			r.line("Protected branches: %s", protectedCount(shown))
+		if withBranches {
+			r.line("Protected branches: %s", protectedText(shown, branchesOK))
 		}
 	}
 	if format == "summary" {

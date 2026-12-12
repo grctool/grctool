@@ -147,6 +147,7 @@ type session struct {
 	started  time.Time
 	oldest   time.Time // when the oldest answer used was read
 	cached   bool      // an answer came from the cache
+	files    *bool     // whether the token may read the files, once known
 }
 
 var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
@@ -269,6 +270,33 @@ func (s *session) read(path string, into any) error {
 func (s *session) exists(path string) error {
 	_, err := s.get(path, jsonAccept)
 	return err
+}
+
+// mayReadFiles tells whether the token may read the files of the repository.
+// GitHub answers 404 for a missing file and also for a token without access, so
+// only a readable root proves that a file is not there.
+func (s *session) mayReadFiles() (bool, error) {
+	if s.files != nil {
+		return *s.files, nil
+	}
+	err := s.exists(s.repoPath("contents"))
+	refused, is := refusal(err)
+	if err != nil && !is {
+		return false, fmt.Errorf("the files of the repository: %w", err)
+	}
+	// GitHub says this only to those who may read the repository.
+	may := err == nil || strings.Contains(strings.ToLower(refused.message), "repository is empty")
+	s.files = &may
+	return may, nil
+}
+
+// absent tells whether err, the answer to a read of a file or folder, proves
+// that it does not exist.
+func (s *session) absent(err error) (bool, error) {
+	if refused, ok := refusal(err); !ok || refused.status != http.StatusNotFound {
+		return false, nil
+	}
+	return s.mayReadFiles()
 }
 
 // pages calls each with the items of every page until GitHub has no more or

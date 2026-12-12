@@ -209,8 +209,15 @@ func runReviews(s *session, given params) (*report, error) {
 	}
 
 	var shownBranches []branch
+	branchesOK := false
 	if withCompliance {
-		if shownBranches, _, _, err = r.branches(s, info); err != nil {
+		var bases []string
+		for _, p := range list {
+			if p.MergedAt != nil {
+				bases = append(bases, p.Base.Ref)
+			}
+		}
+		if shownBranches, _, branchesOK, err = r.branches(s, info, bases...); err != nil {
 			return nil, err
 		}
 	}
@@ -269,7 +276,7 @@ func runReviews(s *session, given params) (*report, error) {
 		r.table("None.", []string{"Number", "Title", "State", "Because of", "Approved by"}, rows)
 	}
 	if withCompliance {
-		r.compliance(list, shownBranches)
+		r.compliance(list, shownBranches, branchesOK)
 	}
 	if withMetrics {
 		r.reviewers(list)
@@ -305,50 +312,82 @@ func (r *report) readChecks(s *session, p *pullRequest) error {
 		return err
 	}
 	var failed []string
+	counts := map[string]int{}
 	for _, run := range runs {
 		switch {
 		case run.Status != "completed":
 			failed = append(failed, run.Name+" ("+run.Status+")")
 		case run.Conclusion != "success" && run.Conclusion != "neutral" && run.Conclusion != "skipped":
 			failed = append(failed, run.Name+" ("+run.Conclusion+")")
+		default:
+			counts[run.Conclusion]++
 		}
 	}
 	for _, status := range statuses {
 		if status.State != "success" {
 			failed = append(failed, status.Context+" ("+status.State+")")
+		} else {
+			counts["success"]++
 		}
 	}
-	switch count := len(runs) + len(statuses); {
-	case len(failed) > 0:
-		p.checks = "not passed: " + strings.Join(failed, ", ")
-	case !ok || !statusOK:
-		p.checks = "not readable"
-	case count == 0:
-		p.checks = "none ran"
-	default:
-		p.checks = fmt.Sprintf("%d passed", count)
-	}
+	p.checks = checkText(failed, counts, ok && statusOK)
 	return nil
 }
 
+// checkText keeps what passed apart from what was skipped or neutral.
+func checkText(failed []string, counts map[string]int, complete bool) string {
+	var parts []string
+	if len(failed) > 0 {
+		parts = append(parts, "not passed: "+strings.Join(failed, ", "))
+	}
+	if passed := counts["success"]; passed > 0 {
+		parts = append(parts, fmt.Sprintf("%d passed", passed))
+	}
+	for _, kind := range []string{"skipped", "neutral"} {
+		if counts[kind] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[kind], kind))
+		}
+	}
+	switch {
+	case !complete && len(parts) == 0:
+		return "not readable"
+	case !complete:
+		parts = append(parts, "the rest is not readable")
+	case len(parts) == 0:
+		return "none ran"
+	}
+	return strings.Join(parts, "; ")
+}
+
 // compliance compares each merged pull request with the rules of its branch.
-func (r *report) compliance(list []*pullRequest, branches []branch) {
+// Without all the rules it can only tell that a pull request does not comply.
+func (r *report) compliance(list []*pullRequest, branches []branch, branchesOK bool) {
 	r.heading("Review compliance of merged pull requests")
 	r.line("A pull request meets the rule when enough people other than its author had approved it when it was merged, and nobody still asked for changes.")
-	r.line("The number comes from the rules that the branch has today. Where they ask for none or cannot be read, one approval is expected.")
+	r.line("The number comes from the rules that the branch has today. Where they ask for none, one approval is expected.")
+	r.line("When the rules cannot all be read, the number may be higher. A pull request with fewer approvals does not meet the rule; for any other the answer is unknown.")
+	r.line("Not checked: review by code owners, whether an approver had write access, and whether the checks passed.")
 	r.line("")
 	var rows [][]string
-	met, total := 0, 0
+	met, unknown, total := 0, 0, 0
 	for _, p := range list {
 		if p.MergedAt == nil {
 			continue
 		}
 		total++
-		expected, source := 1, "default"
+		expected, source, known := 1, "default", branchesOK
 		for i := range branches {
-			if branches[i].Name == p.Base.Ref && branches[i].approvals() > 0 {
+			if branches[i].Name != p.Base.Ref {
+				continue
+			}
+			known = branches[i].known()
+			if branches[i].approvals() > 0 {
 				expected, source = branches[i].approvals(), "branch rule"
 			}
+		}
+		least := ""
+		if !known {
+			least = "at least "
 		}
 		approved, blocked := p.standing()
 		verdict := "yes"
@@ -356,17 +395,21 @@ func (r *report) compliance(list []*pullRequest, branches []branch) {
 		case len(blocked) > 0:
 			verdict = "no, changes were still asked for by " + strings.Join(blocked, ", ")
 		case len(approved) < expected:
-			verdict = fmt.Sprintf("no, %d of %d approvals", len(approved), expected)
+			verdict = fmt.Sprintf("no, %d of %s%d approvals", len(approved), least, expected)
+		case !known:
+			verdict = "unknown, the rules of the branch are not readable in full"
+			unknown++
 		default:
 			met++
 		}
-		rows = append(rows, []string{"#" + fmt.Sprint(p.Number), p.Title, joined(approved, "nobody"), fmt.Sprintf("%d (%s)", expected, source), verdict, p.checks})
+		rows = append(rows, []string{"#" + fmt.Sprint(p.Number), p.Title, joined(approved, "nobody"), fmt.Sprintf("%s%d (%s)", least, expected, source), verdict, p.checks})
 	}
 	if total > 0 {
-		r.line("Meet the rule: %d of %d merged pull requests.", met, total)
+		r.line("Meet the rule: %d of %d merged pull requests. Unknown: %d.", met, total, unknown)
 		r.line("")
 	}
-	r.facts["merged_prs_meeting_rule"] = met
+	r.facts["merged_prs_meeting_rule"] = count(met, unknown == 0)
+	r.facts["merged_prs_rule_unknown"] = unknown
 	r.table("No pull request was merged.", []string{"Number", "Title", "Approved by", "Approvals expected", "Meets the rule", "Checks on the last commit"}, rows)
 }
 

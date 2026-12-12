@@ -119,6 +119,7 @@ evidence:
 	f.gets[repo+"/dependency-graph/sbom"] = object{"sbom": object{}}
 	f.gets[repo+"/private-vulnerability-reporting"] = object{"enabled": true}
 	f.gets[repo+"/security-advisories"] = list{object{"ghsa_id": "GHSA-aaaa-bbbb-cccc", "state": "published", "severity": "high", "summary": "Path traversal in export"}}
+	f.gets[repo+"/contents"] = list{object{"type": "dir", "path": ".github"}}
 	f.gets[repo+"/contents/SECURITY.md"] = raw("# Security Policy\n\n## Reporting a vulnerability\n\nWrite to security@acme.example.\n")
 	commit := list{object{"sha": "0123456789abcdef", "author": object{"login": "dave"}, "commit": object{"message": "Rotate the signing key\n\nmore", "committer": object{"date": "2026-01-02T03:04:05Z"}}, "html_url": "https://github.example/c/1"}}
 	f.gets[repo+"/commits"] = commit

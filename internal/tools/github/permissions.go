@@ -127,8 +127,8 @@ func runPermissions(s *session, given params) (*report, error) {
 
 	r.facts["output_format"] = format
 	r.facts["collaborators"] = len(people)
-	r.facts["teams"] = len(teams)
-	r.facts["environments"] = len(environments)
+	r.facts["teams"] = count(len(teams), teamsOK)
+	r.facts["environments"] = count(len(environments), environmentsOK)
 
 	roles := map[string]int{}
 	for _, c := range people {
@@ -140,13 +140,15 @@ func runPermissions(s *session, given params) (*report, error) {
 		r.line("People with access: %d%s", len(people), roleCounts(roles))
 		r.line("Teams with access: %s", countOr(len(teams), teamsOK))
 		r.line("Branches: %s", countOr(total, branchesOK))
-		if branchesOK {
-			r.line("Protected branches: %s", protectedCount(shown))
-		}
+		r.line("Protected branches: %s", protectedText(shown, branchesOK))
 		r.line("Deployment environments: %s", countOr(len(environments), environmentsOK))
 		r.line("Security features: %s", featureCounts(features))
 		if withMembers && info.organization() {
-			r.line("Organization members: %s", countOr(len(orgAdmins)+len(orgMembers), membersOK))
+			seen := ""
+			if membersOK {
+				seen = " that this token can see"
+			}
+			r.line("Organization members: %s%s", countOr(len(orgAdmins)+len(orgMembers), membersOK), seen)
 		}
 	}
 	if format == "summary" {
@@ -236,6 +238,13 @@ func roleCounts(roles map[string]int) string {
 		names[i] = fmt.Sprintf("%s: %d", name, roles[name])
 	}
 	return " (" + strings.Join(names, ", ") + ")"
+}
+
+func protectedText(shown []branch, ok bool) string {
+	if !ok {
+		return "not readable"
+	}
+	return protectedCount(shown)
 }
 
 func protectedCount(shown []branch) string {

@@ -6,6 +6,7 @@ package github
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"path"
 	"slices"
@@ -42,8 +43,9 @@ type searched struct {
 	kind, title string
 	header      []string
 	hits        []hit
-	total       int  // what GitHub found
-	partial     bool // GitHub gave up before it had searched everything
+	total       int  // what was found
+	partial     bool // there may be more than total
+	note        string
 	refused     bool
 	skipped     string
 }
@@ -104,7 +106,7 @@ func runSearch(s *session, given params) (*report, error) {
 		if kind != "all" && kind != one {
 			continue
 		}
-		found, err := s.search(one, query, since, from, labels, limit)
+		found, err := r.search(s, one, query, since, from, labels, limit)
 		if err != nil {
 			if kind != "all" {
 				return nil, fmt.Errorf("the search failed: %w", err)
@@ -112,14 +114,14 @@ func runSearch(s *session, given params) (*report, error) {
 			if _, err := r.readable("Search in "+found.title, err); err != nil {
 				return nil, err
 			}
-			found.refused = true
-		} else {
+			found.refused, found.hits = true, nil
+		} else if found.skipped == "" {
 			r.sections++
 		}
 		results = append(results, found)
 	}
-	if !slices.ContainsFunc(results, func(f *searched) bool { return !f.refused }) {
-		return nil, fmt.Errorf("GitHub refused every search: %s", strings.Join(r.unread, "; "))
+	if !slices.ContainsFunc(results, func(f *searched) bool { return !f.refused && f.skipped == "" }) {
+		return nil, fmt.Errorf("GitHub refused every search that applies: %s", strings.Join(r.unread, "; "))
 	}
 	share(results, limit)
 
@@ -132,9 +134,10 @@ func runSearch(s *session, given params) (*report, error) {
 	if len(labels) > 0 {
 		r.line("Labels: %s", strings.Join(labels, ", "))
 	}
-	shown := 0
+	shown, refused := 0, false
 	for _, f := range results {
 		shown += len(f.hits)
+		refused = refused || f.refused
 		switch {
 		case f.refused:
 			r.line("%s: not readable", f.title)
@@ -143,13 +146,18 @@ func runSearch(s *session, given params) (*report, error) {
 		default:
 			text := fmt.Sprintf("%d found, %d shown", f.total, len(f.hits))
 			if f.partial {
-				text += "; GitHub stopped before it had searched everything, so there may be more"
+				text = "at least " + text + "; GitHub did not return everything, so there may be more"
+			}
+			if f.note != "" {
+				text += "; " + f.note
 			}
 			r.line("%s: %s", f.title, text)
 		}
-		r.facts[f.kind+"_count"] = len(f.hits)
+		searched := !f.refused && f.skipped == ""
+		r.facts[f.kind+"_count"] = count(len(f.hits), searched)
+		r.facts[f.kind+"_found"] = count(f.total, searched && !f.partial)
 	}
-	r.facts["query"], r.facts["search_type"], r.facts["total_count"] = query, kind, shown
+	r.facts["query"], r.facts["search_type"], r.facts["total_count"] = query, kind, count(shown, !refused)
 
 	for _, f := range results {
 		if f.skipped != "" {
@@ -164,7 +172,16 @@ func runSearch(s *session, given params) (*report, error) {
 		for _, h := range f.hits {
 			rows = append(rows, h.row)
 		}
-		r.table("Nothing matches.", f.header, rows)
+		none := "Nothing matches."
+		switch {
+		case f.partial:
+			none = "Nothing was found, but GitHub did not return everything."
+		case f.total > 0:
+			none = "None of the results is shown, because the limit is used up by the other kinds."
+		case f.kind == "workflow":
+			none = "Nothing matches in the files that GitHub has indexed."
+		}
+		r.table(none, f.header, rows)
 		for _, h := range f.hits {
 			if h.note != "" {
 				r.line("")
@@ -229,7 +246,29 @@ func searchPages[T any](s *session, f *searched, endpoint, query, order string, 
 	return nil
 }
 
-func (s *session) search(kind, query, since string, from time.Time, labels []string, limit int) (*searched, error) {
+// search runs one search. GitHub leaves out what the token may not see and
+// answers "nothing found", so an empty result needs proof that the token may
+// read that kind of thing.
+func (r *report) search(s *session, kind, query, since string, from time.Time, labels []string, limit int) (*searched, error) {
+	f, err := r.searchKind(s, kind, query, since, from, labels, limit)
+	if err != nil || f.total > 0 || f.skipped != "" {
+		return f, err
+	}
+	probe := map[string]string{"commit": "commits", "workflow": "contents", "issue": "issues", "pr": "pulls"}[kind]
+	path := s.repoPath(probe)
+	if kind != "workflow" {
+		path += "?per_page=1"
+	}
+	err = s.exists(path)
+	var said *apiError
+	if errors.As(err, &said) && (said.status == http.StatusConflict || said.status == http.StatusGone ||
+		strings.Contains(strings.ToLower(said.message), "repository is empty")) {
+		return f, nil // the repository is empty, or has no issues
+	}
+	return f, err
+}
+
+func (r *report) searchKind(s *session, kind, query, since string, from time.Time, labels []string, limit int) (*searched, error) {
 	scope := "repo:" + s.repository() + " " + query
 	room := func(f *searched) bool { return len(f.hits) < limit }
 	switch kind {
@@ -256,32 +295,52 @@ func (s *session) search(kind, query, since string, from time.Time, labels []str
 			f.skipped = "not searched, because files have no labels"
 			return f, nil
 		}
-		skipped := 0
-		err := searchPages(s, f, "code", scope+" path:.github/workflows", "", func(c struct {
+		type file struct {
 			Path string `json:"path"`
 			URL  string `json:"html_url"`
-		}) (bool, error) {
-			if extension := strings.ToLower(path.Ext(c.Path)); extension != ".yml" && extension != ".yaml" {
-				skipped++
-				return true, nil
+		}
+		var files []file
+		read := 0
+		if err := searchPages(s, f, "code", scope+" path:.github/workflows", "", func(c file) (bool, error) {
+			read++
+			if extension := strings.ToLower(path.Ext(c.Path)); extension == ".yml" || extension == ".yaml" {
+				files = append(files, c)
 			}
-			var last []commit
-			if err := s.read(s.repoPath("commits")+"?per_page=1&path="+url.QueryEscape(c.Path), &last); err != nil {
-				return false, err
-			}
+			return true, nil
+		}); err != nil {
+			return f, err
+		}
+		// GitHub counts every file in the folder, so its total is not the answer.
+		if found := f.total; read < found {
+			f.partial = true
+			f.note = fmt.Sprintf("GitHub counts %d files of any kind and returned %d", found, read)
+		}
+		f.total = 0
+		undated := 0
+		for _, one := range files {
 			var changed time.Time
-			if len(last) > 0 {
-				changed = last[0].Commit.Committer.Date
+			if since != "" || len(f.hits) < limit {
+				var err error
+				if changed, _, err = r.lastChange(s, one.Path); err != nil {
+					return f, err
+				}
 			}
-			if changed.Before(from) {
-				skipped++
-				return true, nil
+			if since != "" {
+				if changed.IsZero() {
+					undated++
+				} else if changed.Before(from) {
+					continue
+				}
 			}
-			f.hits = append(f.hits, hit{row: []string{c.Path, day(changed), c.URL}})
-			return room(f), nil
-		})
-		f.total -= skipped
-		return f, err
+			f.total++
+			if len(f.hits) < limit {
+				f.hits = append(f.hits, hit{row: []string{one.Path, day(changed), one.URL}})
+			}
+		}
+		if undated > 0 {
+			f.note = strings.TrimPrefix(fmt.Sprintf("%s; %d of them with an unknown date, which may be older", f.note, undated), "; ")
+		}
+		return f, nil
 	default:
 		f := &searched{kind: kind, title: "Issues", header: []string{"Issue", "State", "Opened", "Author", "Labels", "Title", "Link"}}
 		scope += " is:issue"

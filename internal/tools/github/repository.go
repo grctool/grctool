@@ -177,6 +177,34 @@ type ruleParameters struct {
 	Checks       []struct {
 		Context string `json:"context"`
 	} `json:"required_status_checks"`
+	Workflows []struct {
+		Path string `json:"path"`
+	} `json:"workflows"`
+	Scanners []struct {
+		Tool string `json:"tool"`
+	} `json:"code_scanning_tools"`
+	Deployments []string `json:"required_deployment_environments"`
+}
+
+// required names what a rule wants to have succeeded.
+func (p *ruleParameters) required(kind string) []string {
+	var names []string
+	for _, check := range p.Checks {
+		names = append(names, check.Context)
+	}
+	for _, w := range p.Workflows {
+		names = append(names, "workflow "+w.Path)
+	}
+	for _, scanner := range p.Scanners {
+		names = append(names, "code scanning by "+scanner.Tool)
+	}
+	for _, name := range p.Deployments {
+		names = append(names, "deployment to "+name)
+	}
+	if kind == "code_quality" {
+		names = append(names, "code quality")
+	}
+	return names
 }
 
 // branch is a branch with what protects it.
@@ -192,15 +220,15 @@ type branch struct {
 }
 
 // branches reads every branch, and the protection of the default branch and of
-// each branch that GitHub marks as protected.
-func (r *report) branches(s *session, info *repositoryInfo) (shown []branch, total int, ok bool, err error) {
+// each branch that GitHub marks as protected or that also names.
+func (r *report) branches(s *session, info *repositoryInfo, also ...string) (shown []branch, total int, ok bool, err error) {
 	list, err := all[branch](s, s.repoPath("branches"), "")
 	if ok, err = r.readable("Branches", err); !ok {
 		return nil, 0, false, err
 	}
 	for _, b := range list {
 		b.isDefault = b.Name == info.DefaultBranch
-		if !b.isDefault && !b.Protected {
+		if !b.isDefault && !b.Protected && !slices.Contains(also, b.Name) {
 			continue
 		}
 		if err := r.protect(s, &b); err != nil {
@@ -279,10 +307,8 @@ func (b *branch) checks() []string {
 	if b.classic != nil {
 		names = b.classic.checkNames()
 	}
-	for _, p := range b.parameters {
-		for _, check := range p.Checks {
-			names = append(names, check.Context)
-		}
+	for i := range b.parameters {
+		names = append(names, b.parameters[i].required(b.rules[i].Type)...)
 	}
 	slices.Sort(names)
 	return slices.Compact(names)
@@ -295,6 +321,24 @@ func (b *branch) unless(certain bool, value string) string {
 		return value
 	}
 	return "not readable"
+}
+
+// pushLimit says who may push to the branch without a pull request.
+func (b *branch) pushLimit() (text string, limited bool) {
+	var limits []string
+	if b.classic != nil && b.classic.Locked.Enabled {
+		return "nobody, the branch is locked", true
+	}
+	if b.classic != nil && b.classic.Restrictions != nil {
+		limits = append(limits, joined(b.classic.Restrictions.names(), "nobody"))
+	}
+	if b.hasRule("update") {
+		limits = append(limits, "those on the bypass list of the ruleset (GitHub does not name them here)")
+	}
+	if len(limits) == 0 && b.pullRequest() {
+		limits = append(limits, "nobody, a pull request is required")
+	}
+	return joined(limits, "no limit"), len(limits) > 0
 }
 
 func (b *branch) title() string {
@@ -312,7 +356,7 @@ func (b *branch) row() []string {
 		classic = &protection{}
 	}
 	protected := b.classic != nil || len(b.rules) > 0
-	forcePush := b.classic != nil && !classic.ForcePushes.Enabled || b.hasRule("non_fast_forward")
+	forcePush := b.classic != nil && !classic.ForcePushes.Enabled || b.hasRule("non_fast_forward") || b.hasRule("update") || classic.Locked.Enabled
 	deletion := b.classic != nil && !classic.Deletions.Enabled || b.hasRule("deletion")
 	admins := "no"
 	switch {
@@ -323,16 +367,17 @@ func (b *branch) row() []string {
 	case !protected:
 		admins = "-"
 	}
-	push := "no limit"
-	if classic.Restrictions != nil {
-		push = joined(classic.Restrictions.names(), "nobody")
+	push, limited := b.pushLimit()
+	approvals, checks := fmt.Sprint(b.approvals()), joined(b.checks(), "none")
+	if !b.known() {
+		approvals, checks = "at least "+approvals, checks+", and maybe more"
 	}
 	blocked := map[bool]string{true: "blocked", false: "allowed"}
 	return []string{
-		b.title(), b.unless(b.pullRequest(), yesNo(b.pullRequest())), b.unless(b.approvals() > 0, fmt.Sprint(b.approvals())),
-		b.unless(len(b.checks()) > 0, joined(b.checks(), "none")), b.unless(classic.EnforceAdmins.Enabled, admins),
+		b.title(), b.unless(b.pullRequest(), yesNo(b.pullRequest())), b.unless(b.approvals() > 0, approvals),
+		b.unless(len(b.checks()) > 0, checks), b.unless(classic.EnforceAdmins.Enabled, admins),
 		b.unless(forcePush, blocked[forcePush]), b.unless(deletion, blocked[deletion]),
-		b.unless(classic.Restrictions != nil, push),
+		b.unless(limited, push),
 	}
 }
 
@@ -390,12 +435,10 @@ func (r *report) branchDetails(b *branch) {
 			p := b.parameters[i]
 			extra = fmt.Sprintf(": %d approvals, new commits dismiss approvals: %s, code owner review: %s, last push needs approval: %s",
 				p.Approvals, yesNo(p.DismissStale), yesNo(p.CodeOwners), yesNo(p.LastPush))
-		case "required_status_checks":
-			var names []string
-			for _, check := range b.parameters[i].Checks {
-				names = append(names, check.Context)
-			}
-			extra = ": " + joined(names, "none")
+		case "required_status_checks", "workflows", "code_scanning", "required_deployments":
+			extra = ": " + joined(b.parameters[i].required(one.Type), "none")
+		case "update":
+			extra = ": only those on the bypass list of the ruleset may push. GitHub does not name them here"
 		}
 		r.line("- Ruleset rule from %s: %s%s", one.Source, one.Type, extra)
 	}

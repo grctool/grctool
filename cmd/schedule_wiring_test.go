@@ -112,7 +112,7 @@ func TestScheduleRunCmd_DescriptionUpdated(t *testing.T) {
 }
 
 func TestPrintTaskDueGroupings(t *testing.T) {
-	t.Parallel()
+	// Not parallel: it sets the global configuration, which other tests read.
 	// Create a temp directory with a config and some evidence tasks with due dates.
 	tempDir := t.TempDir()
 	dataDir := filepath.Join(tempDir, "data")
@@ -132,6 +132,7 @@ storage:
 	require.NoError(t, os.WriteFile(configFile, []byte(configContent), 0o644))
 
 	viper.Reset()
+	t.Cleanup(viper.Reset)
 	viper.SetConfigFile(configFile)
 	require.NoError(t, viper.ReadInConfig())
 

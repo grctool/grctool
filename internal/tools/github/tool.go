@@ -241,6 +241,15 @@ func (r *report) readable(what string, err error) (bool, error) {
 	return false, nil
 }
 
+// count is a number for the metadata. It is null unless everything that it
+// counts was read.
+func count(number int, complete bool) any {
+	if !complete {
+		return nil
+	}
+	return number
+}
+
 func (r *report) line(format string, args ...any) { fmt.Fprintf(&r.body, format+"\n", args...) }
 
 func (r *report) heading(text string) { fmt.Fprintf(&r.body, "\n## %s\n\n", text) }
@@ -273,7 +282,11 @@ func (r *report) render(s *session) string {
 		out.WriteString("Some answers came from the 30 minute cache. The time above is that of the oldest one.\n")
 	}
 	if len(r.unread) > 0 {
-		out.WriteString("\n## Not readable\n\nGitHub refused to show the following. This report is incomplete without it.\n\n")
+		out.WriteString("\n## Not readable\n\nGitHub refused to show the following. This report is incomplete without it.\n")
+		if slices.ContainsFunc(r.unread, func(item string) bool { return strings.Contains(item, "GitHub answered 404") }) {
+			out.WriteString("GitHub answers 404 both for what does not exist and for what the token may not see.\n")
+		}
+		out.WriteString("\n")
 		for _, item := range r.unread {
 			fmt.Fprintf(&out, "- %s\n", oneLine(item))
 		}

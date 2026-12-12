@@ -72,7 +72,9 @@ func (r *report) feature(name string, err error, off func(*apiError) bool, crite
 // securityFeatures reads every feature that GitHub reports on.
 func (r *report) securityFeatures(s *session, info *repositoryInfo) ([]*feature, error) {
 	var list []*feature
-	admin := info.Permissions["admin"]
+	// GitHub shows the analysis settings only to a token with admin access. The
+	// permissions alone are those of the person, who may hold a weaker token.
+	admin := info.Permissions["admin"] && len(info.Analysis) > 0
 	notFoundMeansOff := func(refused *apiError) bool { return admin && refused.status == http.StatusNotFound }
 
 	alerts, err := r.feature("Dependabot alerts", s.exists(s.repoPath("vulnerability-alerts")), notFoundMeansOff, "CC7.1")
@@ -215,8 +217,10 @@ var (
 func (r *report) readPolicy(s *session) (found *policy, ok bool, err error) {
 	for _, path := range []string{".github/SECURITY.md", "SECURITY.md", "docs/SECURITY.md"} {
 		got, err := s.get(s.filePath(path), rawAccept)
-		if refused, is := refusal(err); is && refused.status == http.StatusNotFound {
-			continue // The repository is readable, so the file is not there.
+		if absent, err := s.absent(err); err != nil {
+			return nil, false, err
+		} else if absent {
+			continue
 		}
 		if ok, err = r.readable("Security policy", err); !ok {
 			return nil, false, err
@@ -316,21 +320,25 @@ func runSecurity(s *session, given params) (*report, error) {
 	}
 
 	r.facts["output_format"] = format
-	for _, state := range []string{stateOn, stateOff} {
-		var names []string
+	for key, state := range map[string]string{"enabled_features": stateOn, "disabled_features": stateOff, "not_readable_features": stateUnreadable} {
+		names := []string{}
 		for _, f := range features {
 			if f.state == state {
 				names = append(names, f.name)
 			}
 		}
-		r.facts[state+"_features"] = names
+		r.facts[key] = names
 	}
 
 	if format != "matrix" {
 		r.heading("Summary")
 		r.repository(info)
 		r.line("Security features: %s", featureCounts(features))
-		r.line("Security advisories: %s", countOr(len(advisories), advisoriesOK))
+		seen := ""
+		if advisoriesOK {
+			seen = " that this token can see"
+		}
+		r.line("Security advisories: %s%s", countOr(len(advisories), advisoriesOK), seen)
 		if withPolicy {
 			text := "none"
 			if !policyOK {
@@ -340,9 +348,7 @@ func runSecurity(s *session, given params) (*report, error) {
 			}
 			r.line("Security policy: %s", text)
 		}
-		if branchesOK {
-			r.line("Protected branches: %s", protectedCount(shown))
-		}
+		r.line("Protected branches: %s", protectedText(shown, branchesOK))
 	}
 	if format != "summary" {
 		r.featureSection(features)
