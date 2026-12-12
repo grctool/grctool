@@ -117,7 +117,7 @@ func (c *Config) RequireTugboat(action string) error {
 	if c.TugboatConfigured() {
 		return nil
 	}
-	return fmt.Errorf("Tugboat is not configured (%s). Set tugboat.base_url in the top-level tugboat block of .grctool.yaml", action)
+	return fmt.Errorf("Tugboat is not configured (%s). Set tugboat.base_url in the top-level tugboat block of .grctool.yaml", action) //nolint:staticcheck // Preserve the established user-facing Tugboat error.
 }
 
 // RequireTugboatOrg returns an error when an operation needs a real org_id.
@@ -143,7 +143,7 @@ func (c *Config) AllowAuthLogin(baseURLInFile bool) error {
 	if baseURLInFile || !IsPlaceholderOrgID(c.Tugboat.OrgID) {
 		return nil
 	}
-	return fmt.Errorf("Tugboat is not configured (auth login). Set tugboat.base_url in the top-level tugboat block of .grctool.yaml")
+	return fmt.Errorf("Tugboat is not configured (auth login). Set tugboat.base_url in the top-level tugboat block of .grctool.yaml") //nolint:staticcheck // Preserve the established user-facing Tugboat error.
 }
 
 // validateProviderEntries rejects duplicate enabled types and a tugboat
