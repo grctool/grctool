@@ -248,7 +248,14 @@ other field of the local record, its links included, stays. AccountableHQ holds
 no links between records.
 
 **Unreadable records.** While a local file of a record type cannot be read, no
-remote record of that type is imported.
+remote record of that type is imported, none is reported as deleted on account
+of that file, and `--link` is refused. The other records are synced. The run
+names the file and fails, so the next one completes it.
+
+**Numbers as IDs.** An imported record keeps its AccountableHQ number as its
+local ID unless another record uses that number or a link names it. It then gets
+`accountablehq-<number>`, as it does while a file that may hold such a link
+cannot be read.
 
 **Deletion** is not propagated. A record deleted locally is imported again only
 when it changes remotely.

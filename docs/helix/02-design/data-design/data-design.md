@@ -627,10 +627,16 @@ Each entity JSON file embeds its identity, external ID mappings, and sync state 
     "content_hash": {
       "tugboat": "sha256:..."
     },
-    "conflict_state": ""
+    "conflict_state": "",
+    "derived": {
+      "priority": "3f1c0a9be27d"
+    }
   }
 }
 ```
+
+`derived` names the fields whose value GRCTool worked out, each with a hash of
+that value. Earlier versions ignore it. See FEAT-007 FR-015.
 
 ### Integration Point Contracts
 

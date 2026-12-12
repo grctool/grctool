@@ -49,11 +49,13 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - FR-010: Relationship preservation between policies, controls, and evidence tasks
 - FR-011: VCR (HTTP recording/playback) support for deterministic testing
 - FR-012: A full sync saves the files submitted in Tugboat, filed under the reference of the local task record and written by the same code as `evidence download` (FEAT-011). A file not saved is counted and named, and the command exits non-zero. A withdrawn submission is not retrieved, and nothing already saved is deleted
-- FR-013: Links added or removed with `grctool control link` and `unlink` (FEAT-012) are applied to the records a sync saves. The other links of a synced record are replaced when an answer carries its links, and kept when it does not
-- FR-014: A fetched record is the stored one whose external ID for Tugboat it is. A number matches a local ID only for an early Tugboat record, which has no Tugboat external ID. When another record uses the number, the new record is stored as `tugboat-<number>`, and links to it use that ID
-- FR-015: A field an answer does not carry is kept, one it carries empty is cleared, and a value GRCTool derives fills only an empty field. A derived status, next due date or description follows its source while it is still the derived value
+- FR-013: Links added or removed with `grctool control link` and `unlink` (FEAT-012) are applied to the records a sync saves. The other links of a synced record are replaced when an answer carries its links, and kept when it does not. An entry may be an ID, as text or a whole number, or an object with one. The IDs and the copies of the linked records are replaced together. When an entry has no usable ID, or a linked record may be in a file that cannot be read, all links of the record stay, the rest of it is stored, and the sync is partial
+- FR-014: A fetched record is the stored one whose external ID for Tugboat it is. External IDs are compared without the spaces around them, and a blank one is none. A number matches a local ID only for an early Tugboat record: one with no external IDs of any provider and no sync metadata, not even empty ones, since unlinking leaves those. When another record uses the number, the new record is stored as `tugboat-<number>`, and links to it use that ID
+- FR-015: A field an answer does not carry is kept, one it carries empty is cleared, and a value GRCTool derives fills only an empty field. `sync_metadata.derived` holds, for each field whose value GRCTool derived, a hash of that value; only a value that fits its hash follows its source. An answer that carries the field, from any provider, removes the mark, and a changed value no longer fits. A stored value without a mark was given
 - FR-016: A file that cannot be read or decoded, or that holds another record, is never written over. It is named, the other records are synced, and the command exits non-zero
 - FR-017: A failed listing or record makes the sync partial and the exit code non-zero. What succeeded stays saved
+- FR-018: A listing is read as its answers describe it (`next`, `num_pages`, `count`), and only without that information until a page is not full. A page that brings nothing new while more is announced, another page than the one asked for, an announced page that does not exist, and a count below the number of records received end the listing as incomplete: the records received are stored and FR-017 applies
+- FR-019: A lookup that fails because a file cannot be read is never taken for "not stored"
 
 ### Non-Functional Requirements
 
@@ -115,7 +117,7 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 **Acceptance Criteria:**
 
 - [x] `grctool sync validate` checks synced file integrity
-- [x] Validates entity counts against API totals
+- [x] Validates the number of entities linked to Tugboat against API totals; records of other providers and local ones are not counted, and no generated document is expected for them
 - [x] Reports missing, extra, or corrupted files
 - [x] `grctool sync summary` shows sync statistics and timing
 

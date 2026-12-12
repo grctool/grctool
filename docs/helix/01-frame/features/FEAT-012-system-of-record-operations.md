@@ -193,7 +193,7 @@ GRCTool owns control mappings. These commands are the one place to change them, 
 - [x] An unrecognized `--type` value is rejected with an error that names the valid types, rather than printing an empty listing
 - [x] An unrecognized `--provider` value is rejected with an error that names the valid providers, rather than looking like a provider with zero mapped entities
 - [x] Entities native to the master index (no external IDs at all) can be selected with `--native`. An empty external-ID value does not count as linked. `--native` cannot be combined with `--provider`
-- [x] Reverse lookup is exposed: `grctool index lookup --provider <name> --external-id <id> [--type policy|control|evidence_task] [--json]` resolves a provider-native ID to its master-index entity via the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters, satisfying FEAT-004 US-005's bidirectional-lookup criterion at the operator level (grctool-592c47c7, closes G6)
+- [x] Reverse lookup is exposed: `grctool index lookup --provider <name> --external-id <id> [--type policy|control|evidence_task] [--json]` resolves a provider-native ID to its master-index entity via the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters, satisfying FEAT-004 US-005's bidirectional-lookup criterion at the operator level (grctool-592c47c7, closes G6). A file that cannot be read and may hold the entity makes the lookup fail; it is not reported as no match
 
 ### US-123: Know Which Providers Are Live and What They May Do [FEAT-012]
 

@@ -83,9 +83,13 @@ if you have a workspace from v0.0.5.
   audit period. `schedule run` exits 1 when some task failed.
 - `evidence update` exits 2 when no audit period covers today and you pass no
   `--period`, `--task` or `--all-tasks`.
-- `sync` exits non-zero when a listing failed, or when a record, a submitted
-  file or a task's list of them could not be saved. What did succeed stays
-  saved. A failed listing used to exit 0.
+- `sync` exits non-zero when a listing failed or is not complete, or when a
+  record, its links, a submitted file or a task's list of them could not be
+  saved. What did succeed stays saved. A failed listing used to exit 0.
+- `sync provider` exits non-zero while a local file of a record type it syncs
+  cannot be read. What such a file holds takes no part in the sync.
+- `index lookup` names a local file it cannot read instead of saying that
+  nothing matches.
 - `sync --procedures` is refused before anything is contacted. It synced nothing
   and reported success.
 - `sync validate` exits non-zero when a local file is corrupt or missing.
@@ -115,9 +119,26 @@ if you have a workspace from v0.0.5.
   record of that number, and the next provider sync sent Tugboat's text there. A
   Tugboat record whose number is in use is stored as `tugboat-<number>`. Records
   an earlier sync already mixed up are not separated for you.
-- A value GRCTool works out itself, such as a task's priority or category, no
-  longer replaces one you stored. It only fills an empty field. An empty list
-  from Tugboat removes the links however it is written.
+- A record without any external ID counts as Tugboat's, by its number, only when
+  nothing in it says that it has or had a link to another provider. v0.0.5
+  records name their Tugboat ID and are not affected.
+- Spaces around an external ID make no difference, in any command.
+- A value GRCTool works out itself, such as a task's status, priority or next
+  due date, or a policy description taken from the summary, is now marked under
+  `sync_metadata.derived` in the file. Only a marked value follows its source. A
+  value that Tugboat or another provider sent, or that you changed, stays. So
+  does every value stored before this version, unless it is empty.
+- The links of a task are stored as IDs and as copies of the controls. Both are
+  now replaced together, whichever form Tugboat sends. An empty list removes the
+  links however it is written. When a list holds an entry without a usable ID, or
+  a linked record may be in a local file that cannot be read, the old links stay,
+  `sync` names the record and exits non-zero, and the next sync completes it.
+- `sync` reads every page that Tugboat announces, also when a page is shorter
+  than asked for. When the pages contradict each other (a page repeats, is
+  missing, or the count does not fit), what did arrive is stored and the sync is
+  not complete. It used to stop early and report success, or never end.
+- `sync validate` compares only Tugboat's records with Tugboat's count, and no
+  longer asks for documents of records that Tugboat does not know.
 - A local record file that cannot be read is not written over. `sync` names it,
   syncs the rest and exits non-zero. A record it may hold is not stored until
   you repair or move the file.
