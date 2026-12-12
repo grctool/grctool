@@ -102,8 +102,8 @@ func (c *GoldmarkGoPDFConverter) ConvertMarkdownToPDF(inputPath, outputPath stri
 
 	// Initialize professional features
 	fontManager := NewFontManager(pdf, opts.FontSize, opts.CodeFontSize)
-	if err := fontManager.LoadFonts(opts.FontFamily, opts.MonoFontFamily); err != nil {
-		return fmt.Errorf("loading fonts: %w", err)
+	if loadErr := fontManager.LoadFonts(opts.FontFamily, opts.MonoFontFamily); loadErr != nil {
+		return fmt.Errorf("loading fonts: %w", loadErr)
 	}
 
 	syntaxHL := NewSyntaxHighlighter(opts.SyntaxTheme)
@@ -155,8 +155,8 @@ func (c *GoldmarkGoPDFConverter) ConvertMarkdownToPDF(inputPath, outputPath stri
 	}
 
 	// Set initial font
-	if err := fontManager.SetStyle(FontStyleRegular); err != nil {
-		return fmt.Errorf("setting initial font: %w", err)
+	if setErr := fontManager.SetStyle(FontStyleRegular); setErr != nil {
+		return fmt.Errorf("setting initial font: %w", setErr)
 	}
 	_ = pdf.SetFontSize(opts.FontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
