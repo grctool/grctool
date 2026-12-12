@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `task_mappings` accept `schedules` (a task in several schedules) and `family`, `framework`, or `tag` selectors (a group of tasks); existing `task_ref` and `schedule` entries are unchanged
+- `grctool schedule run --period NAME` runs a full collection cycle for an audit period
+- `LocalEvidenceState` adds `scheduled` and `collecting`; existing values and state files are unchanged
 - `grctool lifecycle status` filters by `--period`, `--framework`, and `--state`, has `--output json`, and prints completion percentages per control family and overall (policy published, control effective, evidence task accepted). Unknown filter values exit 2
 - `grctool schedule run --parallel N` and `--schedule NAME` override the YAML defaults (`schedules.parallel`). Exit codes are 0 success, 1 partial failure, 2 config error. Each task reports its own status and a failing task no longer affects the others
 - `grctool schedule status --output json`, and each task row shows its schedule and last collected date
@@ -35,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standardized evidence task reference IDs with collection type column
 
 ### Fixed
+- `lifecycle status --period` follows links between tasks, controls, and policies from either side, and matches task references in any padding or case
+- Flag, argument, config, and audit period errors in `schedule` and `lifecycle` exit 2; `--parallel 0` is rejected
+- `schedule run` passes `task_ref` to each tool, and a schedule runs only its own mappings
+- `schedule status --output json` omits unset times, returns `[]` for empty groups, and lists manual and event schedules separately; `schedule list` shows a next run time for schedules that have not run
+- The `schedules` and `lifecycle.audit_periods` config sections are validated when configuration loads
 - Concurrent schedule state updates no longer overwrite each other, and state writes use a unique temp file
 - Framework code JSON mapping for Tugboat API compatibility
 - Organization ID inclusion in evidence task URLs for correct navigation

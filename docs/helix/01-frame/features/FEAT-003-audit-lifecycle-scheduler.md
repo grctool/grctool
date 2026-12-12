@@ -64,19 +64,34 @@ directory at once are not coordinated. `schedule status` also gained
 (`quarterly`, `monthly`, `annual`, `weekly`, `daily`, `hourly`) in place of
 cron, and startup validation of the `schedules` section.
 
-The feature stays in progress. These criteria have no implementation or no
-passing test yet:
+**Implementation status (2026-12-11, later):** the three open items are done.
+`task_mappings` entries take `schedule` plus `schedules`, and either `task_ref`
+or `family`, `framework`, and `tag` selectors (all that are set must match; an
+explicit `task_ref` wins over a group for the same task and schedule), so a
+task can sit in several schedules and a schedule can select a group. Existing
+single-schedule configs mean what they did. `schedule run --period NAME` runs
+the tasks of schedules bound to the period, then every other task in the
+period's scope that has a mapping, and reports in-scope tasks with no mapping;
+the period must be collecting unless `--force`. `LocalEvidenceState` gains
+`scheduled` and `collecting` (`HasEvidence`, `ParseLocalEvidenceState`); no
+existing value or state file changes. `schedule run` passes `task_ref` to each
+tool. Unset times are omitted and empty groups are `[]` in `schedule status
+--output json`, and manual and event schedules are listed as on-demand, not
+upcoming. Flag and argument errors, and config or audit period load errors, exit
+2. `schedules` and `lifecycle.audit_periods` are validated whenever
+configuration loads.
 
-- US-001: a task maps to one schedule (`task_mappings[].schedule`), not
-  several, and task groups by control family, framework, or tag cannot share
-  a schedule.
-- Feature criterion 7: the lifecycle package has its own evidence-task state
-  machine (`scheduled` through `rejected`, stored in `lifecycle_state`).
-  `LocalEvidenceState` in `evidence_state.go` is unchanged, so it is not yet
-  extended with `scheduled` and `collecting`.
-- Feature criterion 4: a schedule bound to an audit period runs its mapped
-  tasks while the period is collecting. `schedule run` does not yet take a
-  period and run every task listed in that period.
+The feature stays in progress for one decision. Feature criterion 2 says
+lifecycle state is persisted in `.state/`. Audit period state is
+(`audit_period_state.yaml`, beside `schedule_state.yaml`). Policy, control, and
+evidence-task lifecycle state is stored in each entity's own document
+(`lifecycle_state`), and is queryable through `lifecycle status`. Either the
+criterion should say "persisted locally" or those states should move to
+`.state/`. Not set to Implemented until that is decided. The scheduler also does
+not yet move a task through `scheduled` and `collecting` in storage while it
+runs; the state machine and `LocalEvidenceState` carry the states, and
+`Accepted -> Scheduled` and `Collecting -> Scheduled` (spec transitions) are not
+in the state machine, because Accepted is terminal today.
 
 ## Problem Statement
 

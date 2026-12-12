@@ -638,7 +638,9 @@ $ grctool schedule run quarterly-evidence --max-parallel 2
 > `--format` are not implemented; naming no schedule runs the due ones. Exit 3
 > is not used because collection tools report their own authentication failure
 > as a failed task (exit 1). Tools within a task run in order; `--parallel` bounds
-> how many tasks run at once.
+> how many tasks run at once. `--period NAME` runs a full collection cycle for an
+> audit period; `task_mappings` take `schedules` and `family`/`framework`/`tag`
+> selectors.
 
 ### 6.3 `grctool schedule status`
 
