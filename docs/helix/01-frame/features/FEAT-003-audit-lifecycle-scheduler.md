@@ -3,7 +3,7 @@ title: "Feature: Document & Audit Lifecycle Scheduler"
 feature_id: "FEAT-003"
 phase: "01-frame"
 category: "features"
-status: "Implemented"
+status: "In Progress"
 priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
@@ -17,7 +17,7 @@ updated: 2026-12-11
 
 | Field | Value |
 |-------|-------|
-| Status | Implemented |
+| Status | In Progress |
 | Priority | P0 (foundational for system-of-record operations) |
 | Owner | TBD |
 | Target | TBD |
