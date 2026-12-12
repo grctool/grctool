@@ -59,7 +59,6 @@ type renderContext struct {
 	currentY      float64
 	pageHeight    float64
 	listLevel     int
-	inCodeBlock   bool
 	inTable       bool
 	tableColCount int
 	// Professional features
