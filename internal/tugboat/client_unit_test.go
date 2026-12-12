@@ -206,7 +206,9 @@ func TestClient_makeRequest(t *testing.T) {
 					if tc.mockResponse.Body != nil {
 						bodyBytes, _ := io.ReadAll(tc.mockResponse.Body)
 						tc.mockResponse.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-						w.Write(bodyBytes)
+						if _, responseErr := w.Write(bodyBytes); responseErr != nil {
+							t.Errorf("write HTTP test response: %v", responseErr)
+						}
 					}
 				}
 			}))
@@ -434,7 +436,9 @@ func TestClient_retryableRequest(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]interface{}{"data": "success"})
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{"data": "success"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 

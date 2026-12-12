@@ -126,7 +126,9 @@ func TestSubmitEvidence_ValidateFilePath(t *testing.T) {
 	// Create a mock server that accepts submissions
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"success": true}`))
+		if _, responseErr := w.Write([]byte(`{"success": true}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -276,7 +278,9 @@ func TestSubmitEvidence_Success(t *testing.T) {
 
 		// Return success response
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"success": true, "message": "Evidence received"}`))
+		if _, responseErr := w.Write([]byte(`{"success": true, "message": "Evidence received"}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 

@@ -448,13 +448,19 @@ func TestDownloadDirectURL(t *testing.T) {
 		case "/file.pdf":
 			w.Header().Set("Content-Type", "application/pdf")
 			w.Header().Set("Content-Disposition", `attachment; filename="test-document.pdf"`)
-			w.Write([]byte("PDF content here"))
+			if _, responseErr := w.Write([]byte("PDF content here")); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case "/page.html":
 			w.Header().Set("Content-Type", "text/html")
-			w.Write([]byte("<html><body>Test page</body></html>"))
+			if _, responseErr := w.Write([]byte("<html><body>Test page</body></html>")); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case "/data.json":
 			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"key": "value"}`))
+			if _, responseErr := w.Write([]byte(`{"key": "value"}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		default:
 			http.NotFound(w, r)
 		}

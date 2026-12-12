@@ -208,7 +208,9 @@ func TestMakeRequest_SetsHeaders(t *testing.T) {
 		captured = r.Header.Clone()
 		capturedMethod = r.Method
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{}`))
+		if _, responseErr := w.Write([]byte(`{}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -268,7 +270,9 @@ func TestMakeRequest_WithRateLimiter(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{}`))
+		if _, responseErr := w.Write([]byte(`{}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -340,7 +344,9 @@ func TestHandleResponse_Success(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"name": "Test"})
+		if responseErr := json.NewEncoder(w).Encode(map[string]string{"name": "Test"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -360,7 +366,9 @@ func TestHandleResponse_HTTPError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"error": {"code": "NOT_FOUND", "message": "Resource not found"}}`))
+		if _, responseErr := w.Write([]byte(`{"error": {"code": "NOT_FOUND", "message": "Resource not found"}}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -380,7 +388,9 @@ func TestHandleResponse_HTTPErrorPlainText(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`Internal Server Error`))
+		if _, responseErr := w.Write([]byte(`Internal Server Error`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -401,7 +411,9 @@ func TestHandleResponse_WrappedAPIResponse(t *testing.T) {
 	// Some endpoints wrap data in {"data": ...}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"data": {"name": "Wrapped"}}`))
+		if _, responseErr := w.Write([]byte(`{"data": {"name": "Wrapped"}}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -423,7 +435,9 @@ func TestHandleResponse_MalformedJSON(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{not valid json`))
+		if _, responseErr := w.Write([]byte(`{not valid json`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -465,7 +479,9 @@ func TestClient_GetHelper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "GET", r.Method)
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+		if responseErr := json.NewEncoder(w).Encode(map[string]string{"status": "ok"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -482,7 +498,9 @@ func TestClient_PostHelper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "POST", r.Method)
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]int{"id": 1})
+		if responseErr := json.NewEncoder(w).Encode(map[string]int{"id": 1}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -499,7 +517,9 @@ func TestClient_PutHelper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "PUT", r.Method)
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"updated": "true"})
+		if responseErr := json.NewEncoder(w).Encode(map[string]string{"updated": "true"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -515,7 +535,9 @@ func TestClient_PatchHelper(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "PATCH", r.Method)
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"patched": "true"})
+		if responseErr := json.NewEncoder(w).Encode(map[string]string{"patched": "true"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -549,7 +571,9 @@ func TestTestConnection_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/org_evidence/")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"results":[]}`))
+		if _, responseErr := w.Write([]byte(`{"results":[]}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -736,7 +760,9 @@ func TestGetPolicies(t *testing.T) {
 				},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -761,7 +787,9 @@ func TestGetPolicies_WithFilters(t *testing.T) {
 		assert.Contains(t, r.URL.RawQuery, "status=active")
 		assert.Contains(t, r.URL.RawQuery, "embeds=tags")
 
-		json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}})
+		if responseErr := json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -783,7 +811,9 @@ func TestGetPolicies_NilOpts(t *testing.T) {
 		// With nil opts, endpoint should be plain /api/policy/
 		assert.Equal(t, "/api/policy/", r.URL.Path)
 		assert.Empty(t, r.URL.RawQuery)
-		json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}})
+		if responseErr := json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -821,7 +851,9 @@ func TestGetAllPolicies_Pagination(t *testing.T) {
 			}
 			resp.Results = policies
 		}
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -837,7 +869,9 @@ func TestGetAllPolicies_EmptyResult(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}})
+		if responseErr := json.NewEncoder(w).Encode(PolicyListResponse{Results: []models.Policy{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -862,7 +896,9 @@ func TestGetPolicyDetails(t *testing.T) {
 			Summary:  "A comprehensive policy",
 			Category: "Access Control",
 		}
-		json.NewEncoder(w).Encode(details)
+		if responseErr := json.NewEncoder(w).Encode(details); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -892,7 +928,9 @@ func TestGetControls(t *testing.T) {
 				{ID: 778806, Name: "Physical Access", Status: "implemented"},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -918,13 +956,17 @@ func TestGetAllControls_Pagination(t *testing.T) {
 			for i := range controls {
 				controls[i] = models.Control{ID: i + 1, Name: fmt.Sprintf("Control %d", i+1)}
 			}
-			json.NewEncoder(w).Encode(ControlListResponse{Results: controls})
+			if responseErr := json.NewEncoder(w).Encode(ControlListResponse{Results: controls}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
 			controls := make([]models.Control, 3)
 			for i := range controls {
 				controls[i] = models.Control{ID: 25 + i + 1, Name: fmt.Sprintf("Control %d", 25+i+1)}
 			}
-			json.NewEncoder(w).Encode(ControlListResponse{Results: controls})
+			if responseErr := json.NewEncoder(w).Encode(ControlListResponse{Results: controls}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -947,7 +989,9 @@ func TestGetControlDetails(t *testing.T) {
 				Name: "Logical Access Security",
 			},
 		}
-		json.NewEncoder(w).Encode(details)
+		if responseErr := json.NewEncoder(w).Encode(details); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -965,7 +1009,9 @@ func TestGetControlDetails_ArrayResponse(t *testing.T) {
 		details := []models.ControlDetails{
 			{Control: models.Control{ID: 778805, Name: "Control 1"}},
 		}
-		json.NewEncoder(w).Encode(details)
+		if responseErr := json.NewEncoder(w).Encode(details); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -979,7 +1025,9 @@ func TestGetControlDetails_EmptyArray(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]models.ControlDetails{})
+		if responseErr := json.NewEncoder(w).Encode([]models.ControlDetails{}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -994,7 +1042,9 @@ func TestGetControlDetails_HTTPError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`Not Found`))
+		if _, responseErr := w.Write([]byte(`Not Found`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1012,7 +1062,9 @@ func TestGetControlDetailsWithEvidenceEmbeds(t *testing.T) {
 		details := models.ControlDetails{
 			Control: models.Control{ID: 778805, Name: "Test Control"},
 		}
-		json.NewEncoder(w).Encode(details)
+		if responseErr := json.NewEncoder(w).Encode(details); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1040,7 +1092,9 @@ func TestGetEvidenceTasks(t *testing.T) {
 				{ID: 327993, Name: "Terraform Security"},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1061,7 +1115,9 @@ func TestGetEvidenceTasks_WithEmbeds(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.RawQuery, "embeds=assignees")
 		assert.Contains(t, r.URL.RawQuery, "embeds=tags")
-		json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: []models.EvidenceTask{}})
+		if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: []models.EvidenceTask{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1084,9 +1140,13 @@ func TestGetAllEvidenceTasks_Pagination(t *testing.T) {
 			for i := range tasks {
 				tasks[i] = models.EvidenceTask{ID: i + 1}
 			}
-			json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: tasks})
+			if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: tasks}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
-			json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: []models.EvidenceTask{{ID: 26}}})
+			if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: []models.EvidenceTask{{ID: 26}}}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -1115,7 +1175,9 @@ func TestGetEvidenceTaskDetails(t *testing.T) {
 			},
 			EntityType: "org_evidence",
 		}
-		json.NewEncoder(w).Encode(details)
+		if responseErr := json.NewEncoder(w).Encode(details); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1133,11 +1195,13 @@ func TestGetEvidenceTasksByControl(t *testing.T) {
 		assert.Contains(t, r.URL.RawQuery, "control_id=778805")
 		assert.Contains(t, r.URL.RawQuery, "org=13888")
 
-		json.NewEncoder(w).Encode(EvidenceTaskListResponse{
+		if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{
 			Results: []models.EvidenceTask{
 				{ID: 327992, Name: "GitHub Access Controls"},
 			},
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1166,7 +1230,9 @@ func TestGetEvidenceAttachments(t *testing.T) {
 				{ID: 50001, Type: "file", OrgEvidenceID: 327992},
 			},
 		}
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1192,7 +1258,9 @@ func TestGetEvidenceAttachments_Defaults(t *testing.T) {
 		assert.Contains(t, r.URL.RawQuery, "embeds=attachment")
 		assert.Contains(t, r.URL.RawQuery, "embeds=org_members")
 
-		json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}})
+		if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1208,7 +1276,9 @@ func TestGetEvidenceAttachments_WithDeletedFilter(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.RawQuery, "deleted=false")
-		json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}})
+		if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1232,11 +1302,15 @@ func TestGetAllEvidenceAttachments_Pagination(t *testing.T) {
 			for i := range items {
 				items[i] = models.EvidenceAttachment{ID: i + 1}
 			}
-			json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: items})
+			if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: items}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
-			json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{
+			if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{
 				Results: []models.EvidenceAttachment{{ID: 101}},
-			})
+			}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -1252,7 +1326,9 @@ func TestGetEvidenceAttachmentsByTask(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.RawQuery, "observation_period=2013-01-01,"+time.Now().UTC().Format(time.DateOnly))
-		json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}})
+		if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1266,7 +1342,9 @@ func TestGetEvidenceAttachmentsByTaskAndWindow(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.RawQuery, "observation_period=2025-01-01,2025-03-31")
-		json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}})
+		if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1280,10 +1358,12 @@ func TestGetAttachmentDownloadURL(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/org_evidence_attachment/9001/download/")
-		json.NewEncoder(w).Encode(models.AttachmentDownloadResponse{
+		if responseErr := json.NewEncoder(w).Encode(models.AttachmentDownloadResponse{
 			URL:              "https://s3.amazonaws.com/bucket/file.csv?token=abc",
 			OriginalFilename: "evidence.csv",
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1310,7 +1390,9 @@ func TestSubmitEvidence_SuccessWithHTTPTest(t *testing.T) {
 		receivedAuth = r.Header.Get("Authorization")
 		receivedAPIKey = r.Header.Get("X-API-KEY")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(SubmitEvidenceResponse{Success: true, Message: "Received"})
+		if responseErr := json.NewEncoder(w).Encode(SubmitEvidenceResponse{Success: true, Message: "Received"}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1349,7 +1431,9 @@ func TestSubmitEvidence_ServerError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error": "bad request"}`))
+		if _, responseErr := w.Write([]byte(`{"error": "bad request"}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1389,7 +1473,9 @@ func TestGetPolicies_ServerError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`Internal Server Error`))
+		if _, responseErr := w.Write([]byte(`Internal Server Error`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1404,7 +1490,9 @@ func TestGetControls_ServerError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`error`))
+		if _, responseErr := w.Write([]byte(`error`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1419,7 +1507,9 @@ func TestGetEvidenceTasks_ServerError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte(`error`))
+		if _, responseErr := w.Write([]byte(`error`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1440,10 +1530,14 @@ func TestGetAllPolicies_ErrorOnPage(t *testing.T) {
 			for i := range policies {
 				policies[i] = models.Policy{ID: models.IntOrString(fmt.Sprintf("%d", i))}
 			}
-			json.NewEncoder(w).Encode(PolicyListResponse{Results: policies})
+			if responseErr := json.NewEncoder(w).Encode(PolicyListResponse{Results: policies}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
 			w.WriteHeader(http.StatusInternalServerError)
-			w.Write([]byte(`error`))
+			if _, responseErr := w.Write([]byte(`error`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
@@ -1462,7 +1556,9 @@ func TestGetAllControls_ErrorOnPage(t *testing.T) {
 		callCount++
 		if callCount == 1 {
 			controls := make([]models.Control, 25)
-			json.NewEncoder(w).Encode(ControlListResponse{Results: controls})
+			if responseErr := json.NewEncoder(w).Encode(ControlListResponse{Results: controls}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
 			w.WriteHeader(http.StatusInternalServerError)
 		}
@@ -1482,7 +1578,9 @@ func TestGetAllEvidenceTasks_ErrorOnPage(t *testing.T) {
 		callCount++
 		if callCount == 1 {
 			tasks := make([]models.EvidenceTask, 25)
-			json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: tasks})
+			if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{Results: tasks}); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		} else {
 			w.WriteHeader(http.StatusInternalServerError)
 		}
@@ -1499,7 +1597,9 @@ func TestGetEvidenceTaskDetails_ServerError(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`not found`))
+		if _, responseErr := w.Write([]byte(`not found`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1512,7 +1612,9 @@ func TestGetControlDetailsWithEvidenceEmbeds_EmptyArray(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]models.ControlDetails{})
+		if responseErr := json.NewEncoder(w).Encode([]models.ControlDetails{}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -1527,7 +1629,9 @@ func TestGetControlDetailsWithEvidenceEmbeds_MalformedResponse(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`not json at all`))
+		if _, responseErr := w.Write([]byte(`not json at all`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
