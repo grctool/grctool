@@ -74,7 +74,7 @@ func (etf *EvidenceTaskFormatter) SetRelatedControls(controls []domain.Control) 
 	etf.relatedControls = make(map[string]domain.Control)
 	for _, control := range controls {
 		// Map by both string and int representations of ID
-		controlIDStr := fmt.Sprintf("%s", control.ID)
+		controlIDStr := control.ID
 		etf.relatedControls[controlIDStr] = control
 	}
 }
@@ -897,7 +897,7 @@ func (etf *EvidenceTaskFormatter) addEnhancedControlSection(md *strings.Builder,
 		// Create a map for quick control lookup by ID
 		controlMap := make(map[string]domain.Control)
 		for _, control := range controls {
-			controlMap[fmt.Sprintf("%s", control.ID)] = control
+			controlMap[control.ID] = control
 		}
 
 		for _, controlID := range task.Controls {
