@@ -4,10 +4,10 @@
 package cmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -125,7 +125,7 @@ func init() {
 
 	syncProviderCmd.Flags().Bool("all", false, "Sync every registered sync provider")
 	syncProviderCmd.Flags().String("since", "", "Time (duration like 24h, or RFC3339) for providers that list by time; AccountableHQ and Google Drive compare every record")
-	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual)")
+	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual). Where no last synced copy exists, only local_wins or remote_wins given here decides")
 	syncProviderCmd.Flags().String("direction", "", "Sync one way only: inbound (import), outbound (publish), or bidirectional (default)")
 	syncProviderCmd.Flags().Bool("dry-run", false, "Report what would be synced without writing anything")
 	syncProviderCmd.Flags().StringSlice("retry-create", nil, "Allow one new create of these unlinked entities (reference or ID), after a lost answer or an unlink")
@@ -410,6 +410,7 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *s
 	orchestrator := syncengine.NewSyncOrchestrator(req.registry, req.store, policy, req.log)
 	configureSyncOrchestrator(orchestrator, req.cfg, syncDataDir(req.cfg, req.store), req.log, documents)
 	orchestrator.SetActor("cli:sync provider")
+	orchestrator.SetExplicitPolicy(strings.TrimSpace(req.policy) != "")
 	// Direction is the orchestrator's, not the command's: every provider that
 	// reaches the cycle obeys it the same way (FEAT-002 US-6).
 	orchestrator.SetDirection(req.direction)
@@ -901,12 +902,32 @@ func printManualConflicts(cmd *cobra.Command, provider string, conflicts []synce
 		cmd.Printf("    accept the Doc's text: %s\n", changeCommandLine(provider, "accept", c.Accept))
 		cmd.Printf("    keep the local text:   %s\n", changeCommandLine(provider, "keep-local", c.Accept))
 	}
-	if len(conflicts) > 0 {
-		cmd.Println("  To settle, make both copies agree, set " +
-			"sync.policy_conflict_policies for the document, or run again with --conflict-policy.")
+	// The text of an existing policy from Drive is settled by its own commands.
+	var noCopy []string
+	withCopy, drive := false, false
+	for _, c := range conflicts {
+		switch {
+		case c.Accept != "":
+			drive = true
+		case c.NoCopy:
+			noCopy = append(noCopy, terminalSafe(cmp.Or(c.Reference, c.EntityID)))
+		default:
+			withCopy = true
+		}
 	}
-	if slices.ContainsFunc(conflicts, func(c syncengine.ManualConflict) bool { return c.Accept != "" }) {
-		cmd.Println("  Neither setting applies to the text of an existing policy from Drive; only these commands do.")
+	if len(noCopy) > 0 {
+		command := "grctool sync provider " + provider + " --conflict-policy "
+		cmd.Printf("  No last synced copy shows which side of %s changed, so no setting, schedule or newest_wins decides.\n"+
+			"  To settle, make both copies agree, or run one of these. It decides every conflict of that run:\n"+
+			"    keep the local version:  %slocal_wins\n"+
+			"    take the remote version: %sremote_wins\n", strings.Join(noCopy, ", "), command, command)
+	}
+	if withCopy {
+		cmd.Println("  To settle a conflict that has a last synced copy, make both copies agree, run again with " +
+			"--conflict-policy, or, for a policy, set sync.policy_conflict_policies.")
+	}
+	if drive {
+		cmd.Println("  No conflict policy applies to the text of an existing policy from Drive; only the commands shown with it do.")
 	}
 }
 

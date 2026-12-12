@@ -58,6 +58,8 @@ type SyncOrchestrator struct {
 	// documentPolicies holds per-document conflict policies, keyed by
 	// lower-cased reference, ID or external ID.
 	documentPolicies map[string]ConflictPolicy
+	// explicit is set by SetExplicitPolicy.
+	explicit bool
 	// preview runs the cycle without writing anything, anywhere.
 	preview bool
 	// retryCreate names entities for which one new create is allowed.
@@ -142,6 +144,12 @@ func (o *SyncOrchestrator) SetDocumentPolicies(policies map[string]ConflictPolic
 	for key, policy := range policies {
 		o.documentPolicies[strings.ToLower(strings.TrimSpace(key))] = policy
 	}
+}
+
+// SetExplicitPolicy says that the operator gave the conflict policy for this
+// run. Only then may it settle a conflict that has no last synced copy.
+func (o *SyncOrchestrator) SetExplicitPolicy(explicit bool) {
+	o.explicit = explicit
 }
 
 // SetPreview makes the cycle a dry run: it reads and compares as a real run

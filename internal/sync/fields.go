@@ -196,6 +196,9 @@ type ManualConflict struct {
 	// Accept, when set, is what accepts the remote text of this policy; Fields
 	// then shows what accepting would write.
 	Accept string `json:"accept,omitempty"`
+	// NoCopy says that no last synced copy shows which side changed, so that
+	// only an explicit local_wins or remote_wins settles the conflict.
+	NoCopy bool `json:"no_synced_copy,omitempty"`
 }
 
 func diffFields(local, remote map[string]string) []FieldDiff {

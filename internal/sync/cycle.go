@@ -78,6 +78,8 @@ type pendingConflict struct {
 	baseDetected bool
 	compared     string
 	record       *RemoteRecord
+	// noCopy says that no last synced copy shows which side changed.
+	noCopy bool
 }
 
 func (c *cycle) tracking() bool { return c.fields != nil && c.o.state != nil }
@@ -355,6 +357,14 @@ func (c *cycle) both(change interfaces.ChangeEntry, local any, record *RemoteRec
 		change: change, local: local, remote: record.fieldsAgainst(c.fields.SyncFields(local)),
 		baseDetected: true, compared: revision(local), record: record,
 	}
+	if state := c.states[stateKey(change.EntityType, change.EntityID)]; state == nil || state.Fields == nil {
+		p.noCopy = true
+	} else {
+		p.noCopy = slices.ContainsFunc(ChangedFields(c.fields.SyncFields(local), p.remote), func(name string) bool {
+			_, synced := state.Fields[name]
+			return !synced
+		})
+	}
 	// The edit time is only known when the entity says it was updated after the
 	// last sync.
 	var lastSync time.Time
@@ -534,6 +544,13 @@ func (c *cycle) resolve(ctx context.Context, conflicts []pendingConflict, pulls 
 	for _, p := range conflicts {
 		conflict := p.conflict
 		policy, note := c.policyFor(p)
+		// Without a last synced copy only the operator's own word settles it. The
+		// text of a policy from Drive waits for its own command in any case.
+		if asked := c.o.explicit && policy != ConflictPolicyNewestWins; p.noCopy && !asked && policy != ConflictPolicyManual && !c.confirms(p.local) {
+			note = fmt.Sprintf("%s does not decide without a last synced copy", policy)
+			c.result.Notes = append(c.result.Notes, fmt.Sprintf("%s %s: %s", conflict.EntityType, p.label(), note))
+			policy = ConflictPolicyManual
+		}
 		if policy == ConflictPolicyNewestWins {
 			if why := cannotOrder(conflict); why != "" {
 				policy = ConflictPolicyManual
@@ -716,7 +733,7 @@ func (c *cycle) manual(ctx context.Context, p pendingConflict, localFields map[s
 		}
 	}
 
-	detail := ManualConflict{EntityType: conflict.EntityType, EntityID: conflict.EntityID, ExternalID: conflict.EntityID}
+	detail := ManualConflict{EntityType: conflict.EntityType, EntityID: conflict.EntityID, ExternalID: conflict.EntityID, NoCopy: p.noCopy}
 	if p.local != nil {
 		parts := partsOf(p.local)
 		detail.EntityID, detail.Reference = parts.id, parts.ref
