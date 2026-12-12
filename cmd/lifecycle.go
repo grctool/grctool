@@ -53,7 +53,30 @@ var lifecycleStatusCmd = &cobra.Command{
 	Long: `Show the lifecycle state machine for an entity type, including all valid states
 and transitions. If no entity type is specified, shows all entity types.
 
-Valid entity types: policy, control, evidence_task, audit_period`,
+Valid entity types: policy, control, evidence_task, audit_period
+
+Filters (combine freely; all must match):
+  --period NAME      only entities in that audit period's scope. A period that
+                     lists tasks scopes those tasks and the controls and
+                     policies linked to them; a period with only a framework
+                     scopes that framework; otherwise everything.
+  --framework NAME   only entities of that framework (case-insensitive)
+  --state STATE      only entities in that lifecycle state
+  --output json      machine-readable report (entities, audit periods, summary)
+
+An unknown period, framework, or state is a config error (exit 2) that lists
+the valid values. A valid filter that matches nothing prints "No entities
+match the filters." and exits 0.
+
+Completion: an entity is complete when a policy is published, a control is
+effective, or an evidence task is accepted. Retired policies and deprecated
+controls are excluded from the counts. Percentages are complete / in scope,
+for all entities and per control family (the leading letters of the control
+reference, such as CC for CC6.1). An evidence task counts in the family of
+each control it links to; policies and unlinked tasks are under "(none)".
+Audit periods are not counted. Empty scope prints "n/a".
+
+Exit codes: 0 status shown, 2 config error (bad filter, unreadable config).`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runLifecycleStatus,
 }
@@ -74,6 +97,10 @@ Valid entity types: policy, control, evidence_task, audit_period`,
 }
 
 func init() {
+	lifecycleStatusCmd.Flags().String("period", "", "only entities in this audit period's scope")
+	lifecycleStatusCmd.Flags().String("framework", "", "only entities of this framework")
+	lifecycleStatusCmd.Flags().String("state", "", "only entities in this lifecycle state")
+	lifecycleStatusCmd.Flags().String("output", "", "output format: json (default: human text)")
 	rootCmd.AddCommand(lifecycleCmd)
 	lifecycleCmd.AddCommand(lifecycleStatusCmd)
 	lifecycleCmd.AddCommand(lifecycleTransitionCmd)
@@ -104,7 +131,24 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 
 	entityTypes := []string{"policy", "control", "evidence_task", "audit_period"}
 	if len(args) == 1 {
+		if !validEntityTypes[args[0]] {
+			return configError(fmt.Errorf("unknown entity type %q (valid types: %s)", args[0], "policy, control, evidence_task, audit_period"))
+		}
 		entityTypes = []string{args[0]}
+	}
+
+	var f statusFilters
+	f.period, _ = cmd.Flags().GetString("period")
+	f.framework, _ = cmd.Flags().GetString("framework")
+	f.state, _ = cmd.Flags().GetString("state")
+	format, _ := cmd.Flags().GetString("output")
+	if format != "" && format != "json" {
+		return configError(fmt.Errorf("unsupported --output %q (want json)", format))
+	}
+	f.asJSON = format == "json"
+	cmd.SilenceUsage = true
+	if f.asJSON || f.any() {
+		return runLifecycleStatusFiltered(cmd, entityTypes, f)
 	}
 
 	// Load config and storage once for all entity types.
@@ -126,6 +170,21 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 		}
 		if i < len(entityTypes)-1 {
 			fmt.Fprintln(out)
+		}
+	}
+
+	if store != nil {
+		if all, err := buildStatusEntities(store); err == nil {
+			filter := lifecycle.Filter{}
+			for _, et := range entityTypes {
+				if et != "audit_period" {
+					filter.Types = append(filter.Types, lifecycle.EntityType(et))
+				}
+			}
+			if len(filter.Types) > 0 {
+				fmt.Fprintln(out)
+				printCompletionSummary(cmd, lifecycle.Summarize(filter.Apply(all)))
+			}
 		}
 	}
 
