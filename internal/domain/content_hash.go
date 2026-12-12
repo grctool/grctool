@@ -32,8 +32,8 @@ func ComputeContentHash(entity interface{}) (string, error) {
 	}
 
 	var m map[string]interface{}
-	if err := json.Unmarshal(data, &m); err != nil {
-		return "", fmt.Errorf("failed to unmarshal entity for hashing: %w", err)
+	if unmarshalErr := json.Unmarshal(data, &m); unmarshalErr != nil {
+		return "", fmt.Errorf("failed to unmarshal entity for hashing: %w", unmarshalErr)
 	}
 
 	// Remove metadata fields.
