@@ -186,12 +186,12 @@ func (s *EntityStateStore) save(f *EntityStateFile) error {
 // and reason, and persists it. legacy is the entity's own JSON lifecycle_state
 // and only matters when the file has no record for the entity. It returns the
 // state the entity was in.
-func (s *EntityStateStore) Transition(sm *StateMachine, key, legacy string, to State, reason string, at time.Time) (State, error) {
+func (s *EntityStateStore) Transition(sm *StateMachine, key, legacy string, to State, reason string, at time.Time) (_ State, resultErr error) {
 	lock, err := filelock.Acquire(s.lockPath(), filelock.DefaultTimeout)
 	if err != nil {
 		return "", err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 
 	f, err := s.Load()
 	if err != nil {

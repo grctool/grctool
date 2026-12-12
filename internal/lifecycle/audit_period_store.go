@@ -87,12 +87,12 @@ func (s *PeriodStore) Load() (*AuditPeriodState, error) {
 // Update runs fn on the current state and saves the result, holding a
 // cross-process lock for the whole load, change and save so concurrent grctool
 // processes cannot lose each other's changes. Nothing is saved if fn fails.
-func (s *PeriodStore) Update(fn func(*AuditPeriodState) error) error {
+func (s *PeriodStore) Update(fn func(*AuditPeriodState) error) (resultErr error) {
 	lock, err := filelock.Acquire(s.statePath()+".lock", filelock.DefaultTimeout)
 	if err != nil {
 		return err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 	state, err := s.Load()
 	if err != nil {
 		return err
