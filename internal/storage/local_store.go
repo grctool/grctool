@@ -177,7 +177,7 @@ func (lds *LocalDataStore) ImportData(sourcePath string) error {
 		}
 
 		for _, entry := range entries {
-			if entry.IsDir() {
+			if entry.IsDir() || naming.IsFilesystemMetadata(entry.Name()) {
 				continue
 			}
 
@@ -245,7 +245,7 @@ func (lds *LocalDataStore) GetLastDataUpdate() (time.Time, error) {
 		}
 
 		for _, entry := range entries {
-			if entry.IsDir() {
+			if entry.IsDir() || naming.IsFilesystemMetadata(entry.Name()) {
 				continue
 			}
 

@@ -197,16 +197,16 @@ grctool tool evidence-writer \
 **Run Terraform tools once**:
 ```bash
 # Security indexer (fast, comprehensive)
-grctool tool terraform-security-indexer \
-  --query-type all > /tmp/tf-security-index.csv
+grctool tool terraform-scanner \
+  > /tmp/tf-security-index.csv
 
 # Deep security analysis (for Claude's analysis)
-grctool tool terraform-security-analyzer \
-  --security-domain all > /tmp/tf-security-analysis.json
+grctool tool terraform-hcl-parser \
+  security > /tmp/tf-security-analysis.json
 
 # If using Atmos (for Claude's analysis)
-grctool tool terraform-atmos-analyzer \
-  --stack all > /tmp/tf-atmos-stacks.json
+grctool tool atmos-stack-analyzer \
+  > /tmp/tf-atmos-stacks.json
 
 # Note: JSON outputs are analyzed by Claude to write markdown evidence
 ```
@@ -340,8 +340,8 @@ grctool tool github-workflow-analyzer --repository org/repo > /tmp/gh-workflows.
 grctool tool github-security-features --repository org/repo > /tmp/gh-security.json
 
 # Step 4: Execute Terraform tools (run once, for analysis)
-grctool tool terraform-security-indexer > /tmp/tf-index.json
-grctool tool terraform-security-analyzer --security-domain all > /tmp/tf-analysis.json
+grctool tool terraform-scanner > /tmp/tf-index.json
+grctool tool terraform-hcl-parser security > /tmp/tf-analysis.json
 
 # Step 5: Analyze JSON outputs and write markdown evidence
 # Claude reads JSON outputs and creates human-readable markdown summaries
@@ -382,7 +382,7 @@ grctool status
 >
 > **Next Steps**:
 > 1. Review evidence with: `grctool status task ET-XXXX`
-> 2. Validate all: `grctool evidence validate --all`
+> 2. Validate all: `grctool evidence evaluate --all`
 > 3. Submit when ready: `grctool evidence submit --all`"
 
 ---
@@ -439,7 +439,7 @@ done
 ```bash
 # Run these concurrently
 grctool tool github-permissions ... > /tmp/gh-perms.csv &
-grctool tool terraform-security-indexer > /tmp/tf-index.csv &
+grctool tool terraform-scanner > /tmp/tf-index.csv &
 wait  # Wait for both to finish
 ```
 

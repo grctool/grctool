@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -153,8 +154,12 @@ func TestTugboatDataProvider_DownloadAttachment(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/signed" {
+			_, _ = w.Write([]byte("a,b\n1,2\n"))
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"url":               "https://s3.amazonaws.com/signed-url",
+			"url":               "http://" + r.Host + "/signed",
 			"original_filename": "report.csv",
 		})
 	}))
@@ -163,11 +168,13 @@ func TestTugboatDataProvider_DownloadAttachment(t *testing.T) {
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "13888", testhelpers.NewStubLogger())
 
-	_, filename, err := provider.DownloadAttachment(context.Background(), "1001")
-	// Returns error because actual download via signed URL is not yet implemented
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "not yet implemented")
+	reader, filename, err := provider.DownloadAttachment(context.Background(), "1001")
+	assert.NoError(t, err)
 	assert.Equal(t, "report.csv", filename)
+	data, err := io.ReadAll(reader)
+	assert.NoError(t, err)
+	assert.Equal(t, "a,b\n1,2\n", string(data))
+	assert.NoError(t, reader.Close())
 }
 
 func TestTugboatDataProvider_DownloadAttachment_InvalidID(t *testing.T) {

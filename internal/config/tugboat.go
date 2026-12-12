@@ -94,7 +94,7 @@ func (c *Config) validateTugboatBlock() error {
 		return fmt.Errorf("tugboat.base_url is required when Tugboat is configured")
 	}
 	if c.Tugboat.AuthMode != "" && c.Tugboat.AuthMode != "form" && c.Tugboat.AuthMode != "browser" {
-		return fmt.Errorf("tugboat.auth_mode must be 'form' or 'browser', got: %s", c.Tugboat.AuthMode)
+		return ValueError("tugboat.auth_mode", "form or browser")
 	}
 	if c.Tugboat.Timeout <= 0 {
 		c.Tugboat.Timeout = 30 * time.Second

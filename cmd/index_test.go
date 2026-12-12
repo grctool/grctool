@@ -70,6 +70,7 @@ func newTestIndexListCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "list", RunE: runIndexList}
 	cmd.Flags().String("type", "", "")
 	cmd.Flags().String("provider", "", "")
+	cmd.Flags().Bool("native", false, "")
 	cmd.Flags().Bool("json", false, "")
 	return cmd
 }
@@ -336,4 +337,45 @@ func TestIndexList_RendersSyncStateColumns(t *testing.T) {
 
 	assert.True(t, conflictedEntry.Conflict)
 	assert.Empty(t, conflictedEntry.LastSynced)
+}
+
+func TestIndexList_NativeSelectsEntitiesWithNoExternalIDs(t *testing.T) {
+	tempDir := t.TempDir()
+	seedIndexFixtures(t, tempDir)
+
+	store, err := storage.NewStorage(config.StorageConfig{DataDir: tempDir})
+	require.NoError(t, err)
+
+	native := testhelpers.SamplePolicy()
+	native.ID = "native-1"
+	native.ReferenceID = "POL-NATIVE"
+	native.Name = "Native Only Policy"
+	native.ExternalIDs = nil
+	require.NoError(t, store.SavePolicy(native))
+
+	blank := testhelpers.SamplePolicy()
+	blank.ID = "blank-ext"
+	blank.ReferenceID = "POL-BLANK"
+	blank.Name = "Blank External ID"
+	blank.ExternalIDs = map[string]string{"tugboat": "  "}
+	require.NoError(t, store.SavePolicy(blank))
+
+	setupIndexTestConfig(t, tempDir)
+	cmd := newTestIndexListCmd()
+	out := new(bytes.Buffer)
+	cmd.SetOut(out)
+	cmd.SetArgs([]string{"--native", "--json"})
+	require.NoError(t, cmd.Execute())
+
+	text := out.String()
+	assert.Contains(t, text, "native-1")
+	assert.Contains(t, text, "blank-ext")
+	assert.NotContains(t, text, `"id": "12345"`)
+
+	cmd = newTestIndexListCmd()
+	cmd.SetErr(new(bytes.Buffer))
+	cmd.SetArgs([]string{"--native", "--provider", "tugboat"})
+	err = cmd.Execute()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot be combined with --provider")
 }

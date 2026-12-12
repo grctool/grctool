@@ -95,7 +95,7 @@ func (fs *FileStorage) List(collection string) ([]string, error) {
 
 	var ids []string
 	for _, file := range files {
-		if strings.HasSuffix(file.Name(), ".json") && !naming.IsFilesystemMetadata(file.Name()) {
+		if isStoredEntityName(file.Name()) {
 			id := strings.TrimSuffix(file.Name(), ".json")
 			ids = append(ids, id)
 		}
@@ -160,7 +160,7 @@ func (fs *FileStorage) Clear(collection string) error {
 	}
 
 	for _, file := range files {
-		if strings.HasSuffix(file.Name(), ".json") {
+		if isStoredEntityName(file.Name()) {
 			path := filepath.Join(collectionDir, file.Name())
 			if err := os.Remove(path); err != nil {
 				return fmt.Errorf("failed to remove file %s: %w", path, err)
@@ -207,7 +207,7 @@ func (fs *FileStorage) GetStats() map[string]interface{} {
 
 		count := 0
 		for _, file := range files {
-			if strings.HasSuffix(file.Name(), ".json") && !naming.IsFilesystemMetadata(file.Name()) {
+			if isStoredEntityName(file.Name()) {
 				count++
 			}
 		}
@@ -285,6 +285,12 @@ func (fs *FileStorage) GetSize() (int64, error) {
 
 // Private helper methods
 
+// isStoredEntityName reports a JSON entity file. Finder's .DS_Store and
+// AppleDouble twins are not records.
+func isStoredEntityName(name string) bool {
+	return strings.HasSuffix(name, ".json") && !naming.IsFilesystemMetadata(name)
+}
+
 func (fs *FileStorage) loadJSONFile(path string, target interface{}) error {
 	// Reading a pipe or device could wait forever.
 	if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
@@ -295,11 +301,18 @@ func (fs *FileStorage) loadJSONFile(path string, target interface{}) error {
 		return fmt.Errorf("failed to read file %s: %w", path, err)
 	}
 
-	if err := json.Unmarshal(data, target); err != nil {
+	if err := decodeEntityFile(data, target); err != nil {
 		return fmt.Errorf("failed to unmarshal JSON from %s: %w", path, err)
 	}
 
 	return nil
+}
+
+// decodeEntityFile is the one JSON decoder for entity files. Collection loads
+// and the integrity check both use it, so a file that fails to load cannot
+// still be reported as healthy.
+func decodeEntityFile(data []byte, target interface{}) error {
+	return json.Unmarshal(data, target)
 }
 
 func (fs *FileStorage) saveJSONFile(path string, data interface{}) error {

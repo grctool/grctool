@@ -46,34 +46,15 @@ func (s *ServiceImpl) InitializeConfig(outputPath string, force bool) error {
 		return fmt.Errorf("configuration file already exists at %s. Use force=true to overwrite", outputPath)
 	}
 
-	// Generate default configuration
-	defaultConfig := s.GenerateDefaultConfig()
-
-	// Save configuration file, then append a commented Tugboat example.
-	// yaml encoding cannot carry comments, so the example is written as text.
-	if err := s.SaveConfigFile(defaultConfig, outputPath); err != nil {
-		return err
+	// Write the commented template. yaml.Encoder drops comments, so the
+	// default file is text. 0600 is below the umask so a later credential
+	// write is not group-readable. The write is a temp file renamed into
+	// place, and it refuses a symbolic link.
+	if err := config.WriteNewFile(outputPath, []byte(defaultConfigTemplate), 0o600); err != nil {
+		return fmt.Errorf("failed to write config file: %w", err)
 	}
-	f, err := os.OpenFile(outputPath, os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("failed to append tugboat example: %w", err)
-	}
-	defer f.Close()
-	if _, err := f.WriteString(commentedTugboatExample); err != nil {
-		return fmt.Errorf("failed to append tugboat example: %w", err)
-	}
-	return os.Chmod(outputPath, 0o600)
+	return nil
 }
-
-// commentedTugboatExample is appended to init output. It is not live config.
-// YOUR_ORG_ID is intentionally absent; auth login can discover org_id.
-const commentedTugboatExample = `
-# Tugboat Logic is optional. Uncomment and set base_url to use sync and auth.
-# org_id can be omitted; 'grctool auth login' can discover it.
-# tugboat:
-#   base_url: https://app.tugboatlogic.com
-#   auth_mode: browser
-`
 
 // ValidateConfig performs comprehensive configuration validation
 func (s *ServiceImpl) ValidateConfig(ctx context.Context) (*ValidationResult, error) {
@@ -92,7 +73,7 @@ func (s *ServiceImpl) ValidateConfig(ctx context.Context) (*ValidationResult, er
 func (s *ServiceImpl) GenerateDefaultConfig() map[string]interface{} {
 	return map[string]interface{}{
 		"storage": map[string]interface{}{
-			"data_dir": "./",
+			"data_dir": "./data",
 		},
 		"logging": map[string]interface{}{
 			"level":  "info",
@@ -125,7 +106,7 @@ func (s *ServiceImpl) GenerateConfigTemplate(templateType string) (map[string]in
 	case "minimal":
 		return map[string]interface{}{
 			"storage": map[string]interface{}{
-				"data_dir": "./",
+				"data_dir": "./data",
 			},
 		}, nil
 	case "extended":

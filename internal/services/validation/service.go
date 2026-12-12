@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -92,7 +93,21 @@ func (s *ServiceImpl) GenerateReport(ctx context.Context, options ValidationOpti
 		report.Issues = filteredIssues
 	}
 
+	applyFailBelow(report, options.FailBelow)
+
 	return report, nil
+}
+
+// applyFailBelow turns a report into a failure when its completeness score
+// is below the configured threshold. A non-positive threshold does nothing,
+// so the default remains "fail only on critical issues".
+func applyFailBelow(report *ValidationReport, failBelow float64) {
+	if report == nil || failBelow <= 0 || math.IsNaN(failBelow) || math.IsInf(failBelow, 0) {
+		return
+	}
+	if report.Summary.OverallScore < failBelow {
+		report.Summary.Status = "fail"
+	}
 }
 
 // FormatReport formats a validation report in the specified format
@@ -155,6 +170,7 @@ func (s *ServiceImpl) formatTextReport(report *ValidationReport) string {
 	result.WriteString(fmt.Sprintf("  Content Completeness: %.1f%%\n", report.Policies.ContentCompleteness))
 	result.WriteString(fmt.Sprintf("  Policies with Content: %d\n", report.Policies.WithContent))
 	result.WriteString(fmt.Sprintf("  Policies with Substantial Content: %d\n", report.Policies.WithSubstantialContent))
+	result.WriteString(fmt.Sprintf("  Policies with Extensive Content: %d\n", report.Policies.WithExtensiveContent))
 	result.WriteString(fmt.Sprintf("  Missing Content: %d\n\n", report.Policies.MissingContent))
 
 	result.WriteString("CONTROL VALIDATION:\n")
@@ -200,6 +216,7 @@ func (s *ServiceImpl) formatMarkdownReport(report *ValidationReport) string {
 	result.WriteString(fmt.Sprintf("- Content Completeness: %.1f%%\n", report.Policies.ContentCompleteness))
 	result.WriteString(fmt.Sprintf("- Policies with Content: %d\n", report.Policies.WithContent))
 	result.WriteString(fmt.Sprintf("- Policies with Substantial Content: %d\n", report.Policies.WithSubstantialContent))
+	result.WriteString(fmt.Sprintf("- Policies with Extensive Content: %d\n", report.Policies.WithExtensiveContent))
 	result.WriteString(fmt.Sprintf("- Missing Content: %d\n\n", report.Policies.MissingContent))
 
 	result.WriteString("## Control Validation\n\n")
@@ -282,6 +299,32 @@ func (v *DataValidatorImpl) ValidateAll(ctx context.Context) (*ValidationReport,
 	return report, nil
 }
 
+// identityIssues checks the ID and name the validate-data help promises.
+// A missing ID is critical. A missing name is a warning.
+func identityIssues(category, id, name, noun string) []ValidationIssue {
+	var issues []ValidationIssue
+	if strings.TrimSpace(id) == "" {
+		issues = append(issues, ValidationIssue{
+			Type:        "critical",
+			Category:    category,
+			Description: fmt.Sprintf("%s is missing an ID", noun),
+		})
+	}
+	if strings.TrimSpace(name) == "" {
+		label := strings.TrimSpace(id)
+		if label == "" {
+			label = "(no id)"
+		}
+		issues = append(issues, ValidationIssue{
+			Type:        "warning",
+			Category:    category,
+			ID:          id,
+			Description: fmt.Sprintf("%s %s has no name", noun, label),
+		})
+	}
+	return issues
+}
+
 // ValidatePolicies validates policy data completeness and quality
 func (v *DataValidatorImpl) ValidatePolicies(ctx context.Context) (*PolicyValidation, []ValidationIssue, error) {
 	validation := &PolicyValidation{}
@@ -295,6 +338,8 @@ func (v *DataValidatorImpl) ValidatePolicies(ctx context.Context) (*PolicyValida
 
 	totalContentLength := 0
 	for _, policy := range policies {
+		issues = append(issues, identityIssues("policy", policy.ID, policy.Name, "Policy")...)
+
 		// Check for missing description
 		if policy.Description == "" {
 			validation.MissingDescription++
@@ -344,6 +389,8 @@ func (v *DataValidatorImpl) ValidateControls(ctx context.Context) (*ControlValid
 	}
 
 	for _, control := range controls {
+		issues = append(issues, identityIssues("control", control.ID, control.Name, "Control")...)
+
 		// Check for missing description
 		if control.Description == "" {
 			validation.MissingDescription++
@@ -396,6 +443,8 @@ func (v *DataValidatorImpl) ValidateEvidenceTasks(ctx context.Context) (*Evidenc
 	}
 
 	for _, task := range evidenceTasks {
+		issues = append(issues, identityIssues("evidence", task.ID, task.Name, "Evidence task")...)
+
 		// Check for missing description
 		if task.Description == "" {
 			validation.MissingDescription++

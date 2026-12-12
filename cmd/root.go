@@ -108,7 +108,7 @@ func initConfig() {
 	if err := viper.ReadInConfig(); err != nil {
 		var notFound viper.ConfigFileNotFoundError
 		if !errors.As(err, &notFound) {
-			configFileErr = fmt.Errorf("failed to read configuration: %w", err)
+			configFileErr = config.SafeReadError(viper.ConfigFileUsed())
 		}
 	} else if viper.GetBool("verbose") {
 		fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())

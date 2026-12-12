@@ -47,6 +47,9 @@ Examples:
   # Filter by provider
   grctool index list --provider tugboat
 
+  # Entities with no external IDs
+  grctool index list --native
+
   # Output as JSON
   grctool index list --json`,
 	RunE: runIndexList,
@@ -76,6 +79,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 
 	entityType, _ := cmd.Flags().GetString("type")
 	providerFilter, _ := cmd.Flags().GetString("provider")
+	nativeOnly, _ := cmd.Flags().GetBool("native")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 
 	if err := validateIndexListType(entityType); err != nil {
@@ -83,6 +87,9 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 	}
 	if err := validateMasterIndexProvider(providerFilter); err != nil {
 		return err
+	}
+	if nativeOnly && providerFilter != "" {
+		return fmt.Errorf("--native selects entities with no external IDs and cannot be combined with --provider")
 	}
 
 	var entries []indexEntry
@@ -94,7 +101,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get policies: %w", err)
 		}
 		for _, p := range policies {
-			if providerFilter != "" && !hasProvider(p.ExternalIDs, providerFilter) {
+			if !indexEntrySelected(providerFilter, nativeOnly, p.ExternalIDs) {
 				continue
 			}
 			lastSynced, conflict := syncSummary(p.SyncMetadata)
@@ -117,7 +124,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get controls: %w", err)
 		}
 		for _, c := range controls {
-			if providerFilter != "" && !hasProvider(c.ExternalIDs, providerFilter) {
+			if !indexEntrySelected(providerFilter, nativeOnly, c.ExternalIDs) {
 				continue
 			}
 			lastSynced, conflict := syncSummary(c.SyncMetadata)
@@ -140,7 +147,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get evidence tasks: %w", err)
 		}
 		for _, t := range tasks {
-			if providerFilter != "" && !hasProvider(t.ExternalIDs, providerFilter) {
+			if !indexEntrySelected(providerFilter, nativeOnly, t.ExternalIDs) {
 				continue
 			}
 			lastSynced, conflict := syncSummary(t.SyncMetadata)
@@ -384,6 +391,29 @@ func hasProvider(externalIDs map[string]string, provider string) bool {
 	return ok
 }
 
+// hasExternalID reports whether the entity is linked to any provider.
+// A key with an empty value does not count.
+func hasExternalID(externalIDs map[string]string) bool {
+	for _, id := range externalIDs {
+		if strings.TrimSpace(id) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// indexEntrySelected applies --provider and --native. --native is the inverse
+// of --provider: it keeps entities that have no external IDs at all.
+func indexEntrySelected(providerFilter string, nativeOnly bool, externalIDs map[string]string) bool {
+	if nativeOnly {
+		return !hasExternalID(externalIDs)
+	}
+	if providerFilter != "" && !hasProvider(externalIDs, providerFilter) {
+		return false
+	}
+	return true
+}
+
 func formatExternalIDs(ids map[string]string) string {
 	if len(ids) == 0 {
 		return "-"
@@ -407,6 +437,7 @@ func init() {
 
 	indexListCmd.Flags().String("type", "", "Filter by entity type (policies, controls, evidence-tasks)")
 	indexListCmd.Flags().String("provider", "", "Filter to entities with external ID from this provider")
+	indexListCmd.Flags().Bool("native", false, "Select entities that have no external IDs")
 	indexListCmd.Flags().Bool("json", false, "Output in JSON format")
 
 	indexLookupCmd.Flags().String("provider", "", "Provider that issued the external ID (required)")

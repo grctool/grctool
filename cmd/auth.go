@@ -339,14 +339,35 @@ func runAuthStatusFromProviders(cmd *cobra.Command, ctx context.Context, shared 
 	return nil
 }
 
+// authStateLabel is the word auth status prints for a provider.
+// It is a word, not a bracket mark: "[x]" reads as a checked box.
+func authStateLabel(status *auth.AuthStatus) string {
+	if status == nil {
+		return "not authenticated"
+	}
+	if status.Authenticated {
+		return "authenticated"
+	}
+	if status.ExpiresAt != nil && !status.ExpiresAt.After(time.Now()) {
+		return "expired"
+	}
+	if strings.Contains(strings.ToLower(status.Error), "expir") {
+		return "expired"
+	}
+	// A token that was never checked is not expired. Expired means a
+	// validation or an expiry time said so.
+	if status.TokenPresent && !status.TokenValid && status.LastValidated != nil {
+		return "expired"
+	}
+	if status.TokenPresent && !status.TokenValid {
+		return "not validated"
+	}
+	return "not authenticated"
+}
+
 // printProviderStatus formats a single provider's auth status.
 func printProviderStatus(cmd *cobra.Command, status *auth.AuthStatus) {
-	icon := "x"
-	if status.Authenticated {
-		icon = "ok"
-	}
-
-	cmd.Printf("\n[%s] %s\n", icon, status.Provider)
+	cmd.Printf("\n%s  %s\n", authStateLabel(status), status.Provider)
 
 	if status.TokenPresent {
 		cmd.Printf("  Token: present")

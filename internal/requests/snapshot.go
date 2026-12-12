@@ -65,13 +65,12 @@ func (s *snapshot) window(found []naming.WindowFile) []naming.FileSum {
 		if file.Err != nil {
 			continue
 		}
-		read, err := s.read(file.Path, file.State == naming.StateCurrent)
+		read, err := s.read(file.Path, file.State != naming.StateArchive)
 		if err != nil {
 			found[i].Err = err
 			continue
 		}
-		sums = append(sums, naming.FileSum{Name: file.Name, SHA256: read.sum})
+		sums = append(sums, naming.FileSum{Name: naming.OriginalName(file, read.sum), SHA256: read.sum})
 	}
-	naming.SortSums(sums)
-	return sums
+	return naming.SortSums(sums)
 }

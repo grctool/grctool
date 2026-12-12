@@ -22,9 +22,13 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/grctool/grctool/internal/interfaces"
 )
 
 // SubmitEvidenceRequest represents a request to submit evidence via Custom Evidence Integration API
@@ -108,31 +112,45 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 	}
 	defer resp.Body.Close()
 
-	// Read response body
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, fmt.Errorf("collector redirect (HTTP %d) refused", resp.StatusCode)
 	}
-
-	// Check response status
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("evidence submission failed with status %d: %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("evidence submission failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
-
-	// Parse response (Tugboat might return empty body on success or JSON)
-	result := &SubmitEvidenceResponse{
-		Success:    true,
-		ReceivedAt: time.Now(),
+	if err != nil || len(respBody) > 1<<20 {
+		return nil, fmt.Errorf("%w: incomplete collector response", interfaces.ErrUploadOutcomeUnknown)
 	}
-
-	// Try to parse JSON response if present
-	if len(respBody) > 0 {
-		if err := json.Unmarshal(respBody, result); err != nil {
-			// If JSON parsing fails, just use the default success response
-			result.Message = string(respBody)
+	result := &SubmitEvidenceResponse{Success: true, ReceivedAt: time.Now()}
+	bodyText := strings.TrimSpace(string(respBody))
+	if bodyText != "" {
+		contentType := resp.Header.Get("Content-Type")
+		if strings.HasPrefix(bodyText, "{") || strings.Contains(contentType, "json") {
+			if err := json.Unmarshal(respBody, result); err != nil {
+				return nil, fmt.Errorf("%w: invalid collector response", interfaces.ErrUploadOutcomeUnknown)
+			}
+		} else {
+			result.Message = bodyText
+		}
+		var details struct {
+			Error  json.RawMessage   `json:"error"`
+			Errors []json.RawMessage `json:"errors"`
+			Status string            `json:"status"`
+		}
+		_ = json.Unmarshal(respBody, &details)
+		status := strings.ToLower(details.Status)
+		responseError := string(details.Error)
+		if !result.Success || responseError != "" && responseError != "null" && responseError != "false" && responseError != `""` ||
+			len(details.Errors) > 0 || status == "failed" || status == "error" || status == "rejected" ||
+			strings.HasPrefix(strings.ToLower(bodyText), "error:") || strings.HasPrefix(strings.ToLower(bodyText), "failure:") {
+			message := result.Message
+			if message == "" {
+				message = http.StatusText(resp.StatusCode) + " response reported failure"
+			}
+			return nil, fmt.Errorf("collector rejected evidence: %s", message)
 		}
 	}
-
 	return result, nil
 }
 
@@ -140,7 +158,7 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 // Supported: txt, csv, odt, ods, xls, json, pdf, png, gif, jpg, jpeg
 // Not supported: html, htm, js, exe, php5, pht, phtml, shtml, asa, cer, asax, swf, xap
 func ValidateFileType(filename string) error {
-	ext := filepath.Ext(filename)
+	ext := strings.ToLower(filepath.Ext(filename))
 	if ext == "" {
 		return fmt.Errorf("file has no extension")
 	}

@@ -20,15 +20,19 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/transport"
 	"github.com/grctool/grctool/internal/vcr"
@@ -364,7 +368,7 @@ func (c *Client) delete(ctx context.Context, endpoint string) error {
 
 // makeEvidenceRequest makes an HTTP request to the Custom Evidence Integration API
 // Uses HTTP Basic Auth + X-API-KEY header instead of bearer token
-func (c *Client) makeEvidenceRequest(ctx context.Context, method, url string, body io.Reader, contentType string) (*http.Response, error) {
+func (c *Client) makeEvidenceRequest(ctx context.Context, method, endpoint string, body io.Reader, contentType string) (*http.Response, error) {
 	// Check credentials are configured
 	if c.username == "" || c.password == "" {
 		return nil, fmt.Errorf("custom evidence integration credentials not configured (username/password)")
@@ -383,26 +387,42 @@ func (c *Client) makeEvidenceRequest(ctx context.Context, method, url string, bo
 		}
 	}
 
-	// Create request
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+	var wroteRequest atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { wroteRequest.Store(true) },
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				wroteRequest.Store(true)
+			}
+		},
+	})
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
+	if err != nil || req.URL.Host == "" || (req.URL.Scheme != "https" && req.URL.Scheme != "http") || req.URL.User != nil {
+		return nil, fmt.Errorf("invalid collector URL")
 	}
 
-	// Set HTTP Basic Auth
 	req.SetBasicAuth(c.username, c.password)
-
-	// Set Custom Evidence Integration headers
 	req.Header.Set("X-API-KEY", c.apiKey)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
 	req.Header.Set("User-Agent", "grctool/1.0.0")
+	req.GetBody = nil
 
-	// Make request
-	resp, err := c.httpClient.Do(req)
+	client := *c.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+		if wroteRequest.Load() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("%w: %v", interfaces.ErrUploadOutcomeUnknown, err)
+		}
+		return nil, fmt.Errorf("collector request failed: %w", err)
 	}
 
 	return resp, nil

@@ -5,13 +5,16 @@ package cmd
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -84,9 +87,9 @@ func runEvidenceSetup(cmd *cobra.Command, args []string) error {
 
 	cmd.Printf("  Task ID: %s\n", taskID)
 
-	// Get collector URL (prompt if not provided)
+	// Reuse the reader if the URL prompt is followed by confirmation.
+	reader := bufio.NewReader(cmd.InOrStdin())
 	if collectorURL == "" {
-		reader := bufio.NewReader(os.Stdin)
 		collectorURL, err = promptForCollectorURL(reader)
 		if err != nil {
 			return fmt.Errorf("failed to read URL: %w", err)
@@ -107,7 +110,6 @@ func runEvidenceSetup(cmd *cobra.Command, args []string) error {
 	}
 
 	if existingURL != "" && !force {
-		reader := bufio.NewReader(os.Stdin)
 		confirmed, err := confirmOverwrite(reader, taskRef, existingURL, collectorURL)
 		if err != nil {
 			return err
@@ -254,58 +256,55 @@ func confirmOverwrite(reader *bufio.Reader, taskRef, oldURL, newURL string) (boo
 
 // updateConfigCollectorURL updates the collector URL in the config file
 func updateConfigCollectorURL(configPath, taskRef, collectorURL string) error {
-	// 1. Read existing config
-	data, err := os.ReadFile(configPath)
+	target, err := filepath.EvalSymlinks(configPath)
 	if err != nil {
-		return fmt.Errorf("failed to read config: %w", err)
+		return fmt.Errorf("failed to read configuration: %w", err)
 	}
+	configPath = target
+	return filelock.With(configPath+".lock", filelock.DefaultTimeout, func() error {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			return fmt.Errorf("read configuration: %w", err)
+		}
 
-	// 2. Parse YAML
-	var configMap map[string]interface{}
-	if err := yaml.Unmarshal(data, &configMap); err != nil {
-		return fmt.Errorf("failed to parse config: %w", err)
-	}
+		var cfg map[string]any
+		if err := yaml.Unmarshal(data, &cfg); err != nil {
+			return fmt.Errorf("parse configuration: %w", err)
+		}
+		if cfg == nil {
+			cfg = make(map[string]any)
+		}
+		tugboat, ok := cfg["tugboat"].(map[string]any)
+		if !ok {
+			tugboat = make(map[string]any)
+			cfg["tugboat"] = tugboat
+		}
+		collectorURLs, ok := tugboat["collector_urls"].(map[string]any)
+		if !ok {
+			collectorURLs = make(map[string]any)
+			tugboat["collector_urls"] = collectorURLs
+		}
+		for ref := range collectorURLs {
+			if strings.EqualFold(ref, taskRef) {
+				delete(collectorURLs, ref)
+			}
+		}
+		collectorURLs[taskRef] = collectorURL
 
-	// 3. Navigate to tugboat.collector_urls
-	tugboat, ok := configMap["tugboat"].(map[string]interface{})
-	if !ok {
-		tugboat = make(map[string]interface{})
-		configMap["tugboat"] = tugboat
-	}
-
-	collectorURLs, ok := tugboat["collector_urls"].(map[string]interface{})
-	if !ok {
-		collectorURLs = make(map[string]interface{})
-		tugboat["collector_urls"] = collectorURLs
-	}
-
-	// 4. Update or add mapping
-	collectorURLs[taskRef] = collectorURL
-
-	// 5. Create backup
-	backupPath := configPath + ".backup"
-	if err := os.WriteFile(backupPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to create backup: %w", err)
-	}
-
-	// 6. Write updated config
-	file, err := os.Create(configPath)
-	if err != nil {
-		return fmt.Errorf("failed to open config file: %w", err)
-	}
-	defer file.Close()
-
-	encoder := yaml.NewEncoder(file)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(configMap); err != nil {
-		// Restore from backup
-		backupData, _ := os.ReadFile(backupPath)
-		os.WriteFile(configPath, backupData, 0644)
-		return fmt.Errorf("failed to write config: %w", err)
-	}
-
-	// 7. Clean up backup on success
-	os.Remove(backupPath)
-
-	return nil
+		file, err := os.CreateTemp(filepath.Dir(configPath), ".grctool-config-*")
+		if err != nil {
+			return fmt.Errorf("stage configuration: %w", err)
+		}
+		defer os.Remove(file.Name())
+		encoder := yaml.NewEncoder(file)
+		encoder.SetIndent(2)
+		writeErr := encoder.Encode(cfg)
+		if err := errors.Join(writeErr, encoder.Close(), file.Close()); err != nil {
+			return fmt.Errorf("write configuration: %w", err)
+		}
+		if err := os.Rename(file.Name(), configPath); err != nil {
+			return fmt.Errorf("publish configuration: %w", err)
+		}
+		return nil
+	})
 }

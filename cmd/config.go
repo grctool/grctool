@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	internalConfig "github.com/grctool/grctool/internal/config"
@@ -52,15 +53,40 @@ var configValidateCmd = &cobra.Command{
 	RunE:  runConfigValidate,
 }
 
+// configInitCmd is `grctool config init`, the same operation as `grctool init`.
+var configInitCmd = &cobra.Command{
+	Use:   "init",
+	Short: "Initialize configuration file",
+	Long:  `Create a new configuration file with default values. This is the same command as 'grctool init'.`,
+	RunE:  runConfigInit,
+}
+
+// configShowCmd prints the loaded configuration with secrets removed.
+var configShowCmd = &cobra.Command{
+	Use:   "show",
+	Short: "Show the current configuration with secrets redacted",
+	Long: `Display the configuration file with secrets removed.
+
+A value is shown only when its full key is a known harmless setting and the value has the expected form. Everything else is [REDACTED]. This is the file as written. It is not a merge with the environment.`,
+	RunE: runConfigShow,
+}
+
 func init() {
 	rootCmd.AddCommand(configCmd)
 	rootCmd.AddCommand(initCmd)
+	configCmd.AddCommand(configInitCmd)
 	configCmd.AddCommand(configValidateCmd)
+	configCmd.AddCommand(configShowCmd)
 
-	initCmd.Flags().StringP("output", "o", ".grctool.yaml", "output file path")
-	initCmd.Flags().Bool("force", false, "overwrite existing configuration file")
-	initCmd.Flags().Bool("skip-claude-md", false, "skip CLAUDE.md generation")
-	initCmd.Flags().String("claude-md-output", "CLAUDE.md", "CLAUDE.md output path")
+	registerInitFlags(initCmd)
+	registerInitFlags(configInitCmd)
+}
+
+func registerInitFlags(cmd *cobra.Command) {
+	cmd.Flags().StringP("output", "o", ".grctool.yaml", "output file path")
+	cmd.Flags().Bool("force", false, "overwrite existing configuration file")
+	cmd.Flags().Bool("skip-claude-md", false, "skip CLAUDE.md generation")
+	cmd.Flags().String("claude-md-output", "CLAUDE.md", "CLAUDE.md output path")
 }
 
 func runConfigInit(cmd *cobra.Command, args []string) error {
@@ -77,9 +103,26 @@ func runConfigInit(cmd *cobra.Command, args []string) error {
 
 	// Check if config file exists
 	configExists := fileExists(outputPath)
+	writingConfig := !configExists || force
+
+	// Every check happens before the first write, so a read-only CLAUDE.md
+	// or a symbolic link cannot leave a recreated config behind.
+	if err := preflightWritable(outputPath, writingConfig); err != nil {
+		return err
+	}
+	var guidePlans []services.GuidePlan
+	if !skipClaudeMd {
+		if err := preflightClaude(claudeMdOutput); err != nil {
+			return err
+		}
+		guidePlans, err = services.PlanGuides(filepath.Join(".grctool", "docs"), services.AgentGuideNames, force)
+		if err != nil {
+			return err
+		}
+	}
 
 	// Only create/overwrite config if it doesn't exist or force is set
-	if !configExists || force {
+	if writingConfig {
 		if err := configService.InitializeConfig(outputPath, force); err != nil {
 			return err
 		}
@@ -93,13 +136,28 @@ func runConfigInit(cmd *cobra.Command, args []string) error {
 		cmd.Printf("Configuration file already exists at: %s (use --force to overwrite)\n", outputPath)
 	}
 
-	// Generate CLAUDE.md unless skipped
+	// Generate CLAUDE.md unless skipped. One start marker followed by one end
+	// marker is replaced. An older generated guide is backed up. Text with no
+	// markers is kept, and the marked block is appended. Damaged markers are
+	// refused before any write.
 	if !skipClaudeMd {
 		claudeMdExists := fileExists(claudeMdOutput)
-
-		// Always generate/update CLAUDE.md (it's always safe to regenerate)
-		if err := configService.GenerateClaudeMd(claudeMdOutput, true); err != nil {
+		if err := rereadConfigFile(outputPath); err != nil {
 			return fmt.Errorf("failed to generate CLAUDE.md: %w", err)
+		}
+		claudeCfg, err := internalConfig.LoadWithoutValidation()
+		if err != nil {
+			return fmt.Errorf("failed to generate CLAUDE.md: %w", err)
+		}
+		if strings.TrimSpace(claudeCfg.Storage.DataDir) == "" {
+			claudeCfg.Storage.DataDir = "./data"
+		}
+		note, err := writeMergedClaudeMd(claudeMdOutput, claudeCfg)
+		if err != nil {
+			return fmt.Errorf("failed to generate CLAUDE.md: %w", err)
+		}
+		if note != "" {
+			cmd.Println(note)
 		}
 
 		if claudeMdExists {
@@ -108,24 +166,24 @@ func runConfigInit(cmd *cobra.Command, args []string) error {
 			cmd.Printf("CLAUDE.md created at: %s\n", claudeMdOutput)
 		}
 
-		// Generate agent documentation
 		cfg, err := internalConfig.Load()
 		if err != nil {
-			// If config load fails, use a minimal default config for doc generation
-			cmd.Printf("Warning: failed to load config: %v\n", err)
-			cmd.Printf("Generating docs with default configuration...\n")
-			cfg = &internalConfig.Config{
-				Storage: internalConfig.StorageConfig{
-					DataDir: "./data",
-				},
+			cfg = claudeCfg
+		}
+		bodies, err := services.RenderAgentDocs(cfg, version)
+		if err != nil {
+			return fmt.Errorf("failed to generate agent documentation: %w", err)
+		}
+		bodies["commands.md"] = []byte(commandDocsBody())
+		if err := services.ApplyGuides(filepath.Join(".grctool", "docs"), guidePlans, bodies); err != nil {
+			return fmt.Errorf("failed to generate agent documentation: %w", err)
+		}
+		for _, plan := range guidePlans {
+			if plan.Message != "" {
+				cmd.Println(plan.Message)
 			}
 		}
-
-		if err := services.GenerateAgentDocs(cfg, version); err != nil {
-			cmd.Printf("Warning: failed to generate agent documentation: %v\n", err)
-		} else {
-			cmd.Printf("Agent documentation generated at: .grctool/docs/\n")
-		}
+		cmd.Printf("Agent documentation generated at: .grctool/docs/\n")
 	}
 
 	// Print next steps

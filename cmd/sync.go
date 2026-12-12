@@ -278,24 +278,22 @@ func runSyncValidate(cmd *cobra.Command, args []string) error {
 	framework, _ := cmd.Flags().GetString("framework")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 
-	// Load configuration
+	// Load configuration. Local checks run even when Tugboat is not
+	// configured; remote checks are then reported as not run.
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
-	if err := cfg.RequireTugboat("sync validate"); err != nil {
-		return err
+	var client *tugboat.Client
+	// A base URL without an org still runs the local checks. Remote checks
+	// need both, and stay skipped when the org is missing.
+	if cfg.TugboatConfigured() && !config.IsPlaceholderOrgID(cfg.Tugboat.OrgID) {
+		if err := cfg.RequireTugboat("sync validate"); err != nil {
+			return err
+		}
+		client = tugboat.NewClient(&cfg.Tugboat, vcr.FromEnvironment())
+		defer client.Close()
 	}
-	if err := cfg.RequireTugboatOrg("sync validate"); err != nil {
-		return err
-	}
-
-	// Check environment for VCR_MODE (test/dev only)
-	vcrConfig := vcr.FromEnvironment()
-
-	// Initialize Tugboat client
-	client := tugboat.NewClient(&cfg.Tugboat, vcrConfig)
-	defer client.Close()
 
 	// Initialize unified storage with full config to support custom paths
 	storage, err := storage.NewStorage(cfg.Storage)
@@ -500,6 +498,19 @@ func printSyncSummary(cmd *cobra.Command, summary map[string]interface{}) {
 	}
 }
 
+func printNamedFiles(cmd *cobra.Command, kind string, value interface{}) {
+	switch files := value.(type) {
+	case []string:
+		for _, path := range files {
+			cmd.Printf("     %s: %s\n", kind, path)
+		}
+	case []interface{}:
+		for _, item := range files {
+			cmd.Printf("     %s: %v\n", kind, item)
+		}
+	}
+}
+
 func printOrderedValidationChecks(cmd *cobra.Command, checks map[string]interface{}, include func(status string) bool) {
 	names := []string{"data_integrity", "policy_validation", "control_validation", "evidence_validation"}
 	for _, checkName := range names {
@@ -535,6 +546,10 @@ func printOrderedValidationChecks(cmd *cobra.Command, checks map[string]interfac
 		} else if errMsg, exists := checkMap["error"]; exists {
 			cmd.Printf("     %s\n", errMsg)
 		}
+		printNamedFiles(cmd, "missing", checkMap["missing_files"])
+		printNamedFiles(cmd, "extra", checkMap["extra_files"])
+		printNamedFiles(cmd, "corrupt", checkMap["corrupt_files"])
+		printNamedFiles(cmd, "markdown not verified", checkMap["markdown_unverified"])
 		if checkMap["local_count"] != nil && checkMap["remote_count"] != nil {
 			cmd.Printf("     Local: %v, Remote: %v\n", checkMap["local_count"], checkMap["remote_count"])
 		}

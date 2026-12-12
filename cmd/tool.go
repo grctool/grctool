@@ -31,13 +31,13 @@ var toolCmd = &cobra.Command{
 	Use: "tool",
 	Args: func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
-			return configError(fmt.Errorf("unknown tool %q", args[0]))
+			return unknownToolError(args[0])
 		}
 		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
-			return configError(fmt.Errorf("unknown tool %q", args[0]))
+			return unknownToolError(args[0])
 		}
 		return cmd.Help()
 	},
@@ -73,6 +73,7 @@ var toolStatsCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(toolCmd)
+	installToolHelp()
 
 	// Add subcommands
 	toolCmd.AddCommand(toolListCmd)

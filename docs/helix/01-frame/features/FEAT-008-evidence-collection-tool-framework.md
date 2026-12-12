@@ -107,7 +107,7 @@ Compliance evidence collection requires extracting data from diverse infrastruct
 
 **Acceptance Criteria:**
 
-- [x] `grctool tool --help` lists all 30 registered tools with descriptions
+- [x] `grctool tool --help` lists every registered tool, grouped by category, with its description
 - [x] Each tool has `--help` flag with usage, supported flags, and examples
 - [x] Tools are grouped by category in help output
 

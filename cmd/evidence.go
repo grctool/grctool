@@ -197,6 +197,7 @@ func init() {
 	evidenceSubmitCmd.Flags().String("notes", "", "submission notes for auditors")
 	evidenceSubmitCmd.Flags().Bool("skip-validation", false, "skip evidence validation checks")
 	evidenceSubmitCmd.Flags().Bool("dry-run", false, "preview submission without uploading to Tugboat")
+	evidenceSubmitCmd.Flags().Bool("force", false, "retry pending and unknown uploads, or resend accepted files when all files are accepted")
 	evidenceSubmitCmd.MarkFlagRequired("window")
 }
 
@@ -698,13 +699,14 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 }
 
 func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
-	ctx := context.Background()
+	ctx := cmd.Context()
 
 	// Get flags
 	window, _ := cmd.Flags().GetString("window")
 	notes, _ := cmd.Flags().GetString("notes")
 	skipValidation, _ := cmd.Flags().GetBool("skip-validation")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
+	force, _ := cmd.Flags().GetBool("force")
 
 	taskRef := args[0]
 
@@ -751,26 +753,42 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 		)
 	}
 
-	// Build submission request
-	req := &submission.SubmitRequest{
-		TaskRef:        taskRef,
-		Window:         window,
-		Notes:          notes,
-		SkipValidation: skipValidation,
-		SubmittedBy:    "grctool-cli",
-	}
-
-	// Check if files already exist in .submitted/ folder (prevents resubmission)
-	alreadySubmitted, err := storage.CheckAlreadySubmitted(taskRef, window)
-	if err != nil {
-		return fmt.Errorf("failed to check submission status: %w", err)
-	}
-	if alreadySubmitted {
-		cmd.Printf("⚠️  Evidence for %s/%s has already been submitted\n", taskRef, window)
-		cmd.Println("Files are in .submitted/ folder. To resubmit:")
-		cmd.Println("  1. Move files from .submitted/ back to root directory")
-		cmd.Println("  2. Run submit command again")
-		return nil
+	if !dryRun {
+		resp, err := submissionService.Submit(ctx, &submission.SubmitRequest{
+			TaskRef: taskRef, Window: window, Notes: notes, SkipValidation: skipValidation,
+			SubmittedBy: "grctool-cli", ArchiveAccepted: true, Force: force,
+		})
+		if resp != nil {
+			if resp.ValidationResult != nil {
+				for _, warning := range resp.ValidationResult.WarningsList {
+					cmd.Printf("Warning: %s %s\n", warning.Field, warning.Message)
+				}
+				for _, problem := range resp.ValidationResult.Errors {
+					cmd.Printf("Validation error: %s\n", problem.Message)
+					if problem.Suggestion != "" {
+						cmd.Println(problem.Suggestion)
+					}
+				}
+			}
+			if resp.Status != "" {
+				cmd.Printf("Status: %s\n", resp.Status)
+			}
+			if resp.Submission != nil {
+				for _, upload := range resp.Submission.Uploads {
+					cmd.Printf("%s: %s (%s)\n", upload.Filename, upload.Status, upload.Reason)
+				}
+				cmd.Printf("Files submitted: %d\n", resp.AcceptedCount)
+			}
+			for _, notice := range resp.Notices {
+				cmd.Println(notice)
+			}
+			if resp.Success {
+				cmd.Println(resp.Message)
+			} else if err == nil {
+				err = fmt.Errorf("%s", resp.Message)
+			}
+		}
+		return err
 	}
 
 	// Preview files (from root directory)
@@ -786,65 +804,13 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	}
 	cmd.Println()
 
-	if dryRun {
-		cmd.Println("🔍 Dry-run mode - no files will be uploaded")
-		if collectorURL, ok := cfg.Tugboat.CollectorURLs[taskRef]; ok {
-			cmd.Printf("Would submit to: %s\n", collectorURL)
-		} else {
-			cmd.Printf("⚠️  Warning: No collector URL configured for %s\n", taskRef)
-			cmd.Println("Add to .grctool.yaml under tugboat.collector_urls")
-		}
-		return nil
-	}
-
-	// Submit evidence
-	cmd.Printf("🚀 Submitting evidence to Tugboat Logic...\n\n")
-	resp, err := submissionService.Submit(ctx, req)
-	if err != nil {
-		return fmt.Errorf("submission failed: %w", err)
-	}
-
-	// Display results
-	if resp.Success {
-		cmd.Printf("✅ Success! Submission ID: %s\n", resp.SubmissionID)
-		cmd.Printf("Status: %s\n", resp.Status)
-		if resp.Submission != nil {
-			cmd.Printf("Files submitted: %d/%d\n", resp.Submission.TotalFileCount, len(files))
-
-			// Show failed files if any
-			if resp.Submission.TugboatResponse != nil && resp.Submission.TugboatResponse.Metadata != nil {
-				if failedCount, ok := resp.Submission.TugboatResponse.Metadata["files_failed"].(int); ok && failedCount > 0 {
-					cmd.Printf("\n⚠️  Warning: %d file(s) failed to upload\n", failedCount)
-					if failedFiles, ok := resp.Submission.TugboatResponse.Metadata["failed_files"].([]string); ok {
-						for _, failedFile := range failedFiles {
-							cmd.Printf("  ❌ %s\n", failedFile)
-						}
-					}
-				}
-			}
-		}
-		if resp.Message != "" {
-			cmd.Printf("\n%s\n", resp.Message)
-		}
-
-		// NEW HYBRID APPROACH: Move files to .submitted/ after successful upload
-		cmd.Println("\n📦 Moving files to .submitted/ folder...")
-		if err := storage.MoveEvidenceFilesToSubmitted(taskRef, window, files); err != nil {
-			cmd.Printf("⚠️  Warning: Failed to move files to .submitted/: %v\n", err)
-			cmd.Println("Files were uploaded successfully but remain in root directory")
-		} else {
-			cmd.Printf("✅ Files moved to .submitted/ (prevents resubmission)\n")
-		}
+	cmd.Println("🔍 Dry-run mode - no files will be uploaded")
+	if collectorURL, ok := cfg.Tugboat.CollectorURLs[taskRef]; ok {
+		cmd.Printf("Would submit to: %s\n", collectorURL)
 	} else {
-		cmd.Printf("❌ Submission failed: %s\n", resp.Message)
-		if resp.ValidationResult != nil && !resp.ValidationResult.ReadyForSubmission {
-			cmd.Printf("\nValidation errors: %d\n", resp.ValidationResult.FailedChecks)
-			for _, err := range resp.ValidationResult.Errors {
-				cmd.Printf("  - %s\n", err)
-			}
-		}
+		cmd.Printf("⚠️  Warning: No collector URL configured for %s\n", taskRef)
+		cmd.Println("Add to .grctool.yaml under tugboat.collector_urls")
 	}
-
 	return nil
 }
 

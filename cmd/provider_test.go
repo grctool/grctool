@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/spf13/cobra"
@@ -66,4 +67,24 @@ func TestProviderStatus_RendersUnhealthyCause(t *testing.T) {
 		assert.Equal(t, longCause, decoded[1].Error, "json carries the untruncated cause")
 		assert.Contains(t, string(data), longCause)
 	})
+}
+
+func TestProviderStatus_ShowsLastChecked(t *testing.T) {
+	t.Parallel()
+
+	checked := time.Date(2026, 3, 1, 15, 4, 5, 0, time.UTC)
+	cmd, buf := newProviderStatusTestCmd()
+	printProviderStatusTable(cmd, []interfaces.ProviderInfo{
+		{Name: "tugboat", Healthy: true, LastChecked: &checked},
+		{Name: "gdrive", Healthy: true},
+	})
+
+	out := buf.String()
+	assert.Contains(t, out, "LAST CHECKED")
+	assert.Contains(t, out, "2026-03-01T15:04:05Z")
+	for _, line := range bytes.Split(buf.Bytes(), []byte("\n")) {
+		if bytes.Contains(line, []byte("gdrive")) {
+			assert.Contains(t, string(line), "-")
+		}
+	}
 }

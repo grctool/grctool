@@ -4,9 +4,9 @@
 package services
 
 import (
+	"bytes"
 	_ "embed"
 	"fmt"
-	"os"
 	"path/filepath"
 	"text/template"
 	"time"
@@ -42,28 +42,18 @@ type TemplateData struct {
 	Config    *config.Config
 }
 
-// GenerateAgentDocs generates all agent documentation files using templates
-func GenerateAgentDocs(cfg *config.Config, version string) error {
-	// Create docs directory
-	docsDir := filepath.Join(".grctool", "docs")
-	if err := os.MkdirAll(docsDir, 0700); err != nil {
-		return fmt.Errorf("failed to create docs directory: %w", err)
-	}
-
-	// Prepare template data
+// RenderAgentDocs renders the guide templates. It does not write them.
+func RenderAgentDocs(cfg *config.Config, version string) (map[string][]byte, error) {
 	dataDir := cfg.Storage.DataDir
 	if dataDir == "" {
 		dataDir = "./data"
 	}
-
 	data := TemplateData{
 		Timestamp: time.Now().Format("2006-01-02 15:04:05 MST"),
 		Version:   version,
 		DataDir:   dataDir,
 		Config:    cfg,
 	}
-
-	// Generate each documentation file from templates
 	generators := []struct {
 		filename     string
 		templateText string
@@ -75,31 +65,38 @@ func GenerateAgentDocs(cfg *config.Config, version string) error {
 		{"submission-process.md", submissionProcessTemplate},
 		{"bulk-operations.md", bulkOperationsTemplate},
 	}
-
+	out := make(map[string][]byte, len(generators))
 	for _, gen := range generators {
-		// Parse template
 		tmpl, err := template.New(gen.filename).Parse(gen.templateText)
 		if err != nil {
-			return fmt.Errorf("failed to parse template %s: %w", gen.filename, err)
+			return nil, fmt.Errorf("failed to parse template %s: %w", gen.filename, err)
 		}
-
-		// Create output file
-		docPath := filepath.Join(docsDir, gen.filename)
-		f, err := os.Create(docPath)
-		if err != nil {
-			return fmt.Errorf("failed to create file %s: %w", gen.filename, err)
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, data); err != nil {
+			return nil, fmt.Errorf("failed to execute template %s: %w", gen.filename, err)
 		}
+		out[gen.filename] = buf.Bytes()
+	}
+	return out, nil
+}
 
-		// Execute template
-		if err := tmpl.Execute(f, data); err != nil {
-			f.Close()
-			return fmt.Errorf("failed to execute template %s: %w", gen.filename, err)
-		}
-
-		if err := f.Close(); err != nil {
-			return fmt.Errorf("failed to close file %s: %w", gen.filename, err)
+// GenerateAgentDocs writes the guide templates. An edited file whose digest
+// no longer matches is left in place. A symbolic link is not written.
+func GenerateAgentDocs(cfg *config.Config, version string) error {
+	bodies, err := RenderAgentDocs(cfg, version)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(".grctool", "docs")
+	names := make([]string, 0, len(bodies))
+	for _, name := range AgentGuideNames {
+		if _, ok := bodies[name]; ok {
+			names = append(names, name)
 		}
 	}
-
-	return nil
+	plans, err := PlanGuides(dir, names, false)
+	if err != nil {
+		return err
+	}
+	return ApplyGuides(dir, plans, bodies)
 }

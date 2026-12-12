@@ -32,7 +32,8 @@ type Storage struct {
 	fileStorage       *FileStorage
 	localDataStore    *LocalDataStore
 	filenameGenerator *utils.FilenameGenerator
-	docsDir           string              // Directory for synced documents
+	docsDir           string // Directory for synced documents
+	dataDir           string
 	paths             config.StoragePaths // Configured paths
 }
 
@@ -66,6 +67,7 @@ func NewStorage(cfg config.StorageConfig) (*Storage, error) {
 		fileStorage:       fileStorage,
 		localDataStore:    localDataStore,
 		filenameGenerator: utils.NewFilenameGenerator(),
+		dataDir:           cfg.DataDir,
 		docsDir:           docsDir,
 		paths:             paths,
 	}, nil

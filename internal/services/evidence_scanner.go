@@ -290,22 +290,21 @@ func (s *evidenceScannerImpl) scanWindow(ctx context.Context, folders naming.Fol
 		updateTimestamps(&state.OldestFile, &state.NewestFile, &modTime, &modTime)
 	}
 	state.FileCount = len(state.Files)
-	for _, dir := range windowDirs {
-		s.readWindowMetadata(dir, state)
-	}
+	s.readWindowMetadata(windowDirs, state)
 	return state, nil
 }
 
-// readWindowMetadata adds what one window directory records about generation,
+// readWindowMetadata adds what a window's directories record about generation,
 // validation and submission.
-func (s *evidenceScannerImpl) readWindowMetadata(windowDir string, state *models.WindowState) {
-	submittedDir := filepath.Join(windowDir, naming.SubfolderSubmitted)
-	archiveDir := filepath.Join(windowDir, naming.SubfolderArchive)
-
-	if s.readValidationMetadata(windowDir) != nil && state.SubmissionStatus == "" {
-		state.SubmissionStatus = "validated"
-	}
-	if meta, err := s.readGenerationMetadata(windowDir); err == nil && meta != nil {
+func (s *evidenceScannerImpl) readWindowMetadata(windowDirs []string, state *models.WindowState) {
+	for _, dir := range windowDirs {
+		if s.readValidationMetadata(dir) != nil && state.SubmissionStatus == "" {
+			state.SubmissionStatus = "validated"
+		}
+		meta, err := s.readGenerationMetadata(dir)
+		if err != nil || meta == nil {
+			continue
+		}
 		state.HasGenerationMeta = true
 		state.GenerationMethod = meta.GenerationMethod
 		state.GeneratedAt = &meta.GeneratedAt
@@ -321,18 +320,26 @@ func (s *evidenceScannerImpl) readWindowMetadata(windowDir string, state *models
 			}
 		}
 	}
-	// Submission records: .submitted/ first, then the window itself, then what
-	// was synced into archive/.
-	for _, dir := range []string{submittedDir, windowDir, archiveDir} {
-		if state.HasSubmissionMeta {
-			break
+	// Submission records: the latest upload attempt, stored at a window root;
+	// then .submitted/; then what was retrieved into archive/.
+	for _, subfolder := range []string{"", naming.SubfolderSubmitted, naming.SubfolderArchive} {
+		var latest *models.EvidenceSubmission
+		for _, dir := range windowDirs {
+			meta, err := s.readSubmissionMetadata(filepath.Join(dir, subfolder))
+			if err == nil && meta != nil && (latest == nil || meta.CreatedAt.After(latest.CreatedAt)) {
+				latest = meta
+			}
 		}
-		if meta, err := s.readSubmissionMetadata(dir); err == nil && meta != nil {
-			state.HasSubmissionMeta = true
-			state.SubmissionStatus = meta.Status
-			state.SubmittedAt = meta.SubmittedAt
-			state.SubmissionID = meta.SubmissionID
+		if latest == nil {
+			continue
 		}
+		state.HasSubmissionMeta = true
+		state.SubmissionStatus = latest.Status
+		if latest.Status != "retrieved" {
+			state.SubmittedAt = latest.SubmittedAt
+		}
+		state.SubmissionID = latest.SubmissionID
+		return
 	}
 }
 

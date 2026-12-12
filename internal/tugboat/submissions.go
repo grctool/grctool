@@ -17,9 +17,11 @@ package tugboat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +29,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
@@ -156,14 +159,17 @@ func (c *Client) GetAllEvidenceAttachments(ctx context.Context, taskID int, obse
 // GetEvidenceAttachmentsByTask retrieves all evidence attachments for a specific evidence task
 // This is a convenience method that wraps GetAllEvidenceAttachments with a default observation period
 func (c *Client) GetEvidenceAttachmentsByTask(ctx context.Context, taskID int) ([]models.EvidenceAttachment, error) {
-	// Use a wide date range to get all historical attachments
-	// This matches the pattern seen in the Tugboat UI
-	observationPeriod := "2013-01-01,2025-12-31"
-	return c.GetAllEvidenceAttachments(ctx, taskID, observationPeriod)
+	return c.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, "", "")
 }
 
 // GetEvidenceAttachmentsByTaskAndWindow retrieves evidence attachments for a specific task and time window
 func (c *Client) GetEvidenceAttachmentsByTaskAndWindow(ctx context.Context, taskID int, startDate, endDate string) ([]models.EvidenceAttachment, error) {
+	if startDate == "" {
+		startDate = "2013-01-01"
+	}
+	if endDate == "" {
+		endDate = max(startDate, time.Now().UTC().Format(time.DateOnly))
+	}
 	observationPeriod := fmt.Sprintf("%s,%s", startDate, endDate)
 	return c.GetAllEvidenceAttachments(ctx, taskID, observationPeriod)
 }
@@ -249,9 +255,7 @@ type URLDownloadResult struct {
 // It returns the actual filename used and metadata about the download
 // For Tugboat SPA URLs (policies, controls, evidence), it fetches content via API
 func (c *Client) DownloadFromURL(ctx context.Context, sourceURL string, destDir string, fallbackName string) (*URLDownloadResult, error) {
-	c.logger.Debug("Downloading from URL",
-		logger.String("url", sourceURL),
-		logger.String("dest_dir", destDir))
+	c.logger.Debug("Downloading URL document", logger.String("dest_dir", destDir))
 
 	// Check if this is a Tugboat SPA URL that we should handle via API
 	if result, err := c.handleTugboatSPAURL(ctx, sourceURL, destDir, fallbackName); result != nil || err != nil {
@@ -274,7 +278,7 @@ func (c *Client) handleTugboatSPAURL(ctx context.Context, sourceURL string, dest
 	}
 
 	// Only handle tugboatlogic.com URLs
-	if !strings.Contains(u.Host, "tugboatlogic.com") {
+	if !isTugboatDownloadHost(u.Hostname()) {
 		return nil, nil
 	}
 
@@ -405,22 +409,31 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 	// Create HTTP request
 	req, err := http.NewRequestWithContext(ctx, "GET", sourceURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
+		return nil, fmt.Errorf("invalid document URL")
 	}
 
 	// Use authenticated client for Tugboat URLs, standard client for external URLs
 	var resp *http.Response
-	if strings.Contains(sourceURL, "tugboatlogic.com") {
+	if isTugboatDownloadHost(req.URL.Hostname()) {
 		// Add authentication for Tugboat URLs
 		if c.cookieHeader != "" {
 			req.Header.Set("Cookie", c.cookieHeader)
 		}
 		resp, err = c.httpClient.Do(req)
 	} else {
-		resp, err = http.DefaultClient.Do(req)
+		resp, err = (&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to download: %w", err)
+		var opErr *net.OpError
+		switch {
+		case errors.As(err, &opErr):
+			return nil, fmt.Errorf("failed to download: %w", opErr)
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return nil, fmt.Errorf("download canceled or timed out")
+		default:
+			// Redirect and parsing errors can contain a complete signed URL.
+			return nil, fmt.Errorf("document request or redirect failed")
+		}
 	}
 	defer resp.Body.Close()
 
@@ -436,12 +449,15 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 	if err != nil {
 		return nil, fmt.Errorf("failed to create file: %w", err)
 	}
-	defer outFile.Close()
-
-	// Copy content
+	// Copy content and check the response length when known.
 	written, err := io.Copy(outFile, resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to write content: %w", err)
+	closeErr := outFile.Close()
+	if err != nil || closeErr != nil || (resp.ContentLength >= 0 && written != resp.ContentLength) {
+		_ = os.Remove(safePath)
+		if err := errors.Join(err, closeErr); err != nil {
+			return nil, fmt.Errorf("failed to write content: %w", err)
+		}
+		return nil, fmt.Errorf("incomplete URL download: got %d bytes, expected %d", written, resp.ContentLength)
 	}
 
 	// Use the sanitized filename from the safe path
@@ -458,6 +474,11 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 		logger.Int("bytes_written", int(written)))
 
 	return result, nil
+}
+
+func isTugboatDownloadHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "tugboatlogic.com" || strings.HasSuffix(host, ".tugboatlogic.com")
 }
 
 // buildPolicyMarkdownFromDetails creates markdown content from a PolicyDetails struct
@@ -712,7 +733,12 @@ func safeCreateFile(basePath, filename string) (*os.File, string, error) {
 	}
 
 	// Create the file (G304 is a false positive here since we validated the path)
-	file, err := os.Create(fullPath) // #nosec G304 -- path is validated above
+	if info, err := os.Lstat(fullPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", fmt.Errorf("refusing to follow destination symlink %q", fullPath)
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, "", fmt.Errorf("inspect destination path: %w", err)
+	}
+	file, err := os.Create(fullPath) // #nosec G304 -- path is validated above and symlink destinations are rejected
 	if err != nil {
 		return nil, "", err
 	}

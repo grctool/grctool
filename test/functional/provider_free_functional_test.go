@@ -7,6 +7,7 @@ package functional
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,13 +73,53 @@ func TestProviderFree_GatedCommands(t *testing.T) {
 	assert.Contains(t, stdout+stderr, "not configured")
 
 	stdout, stderr, code = runGrctool(t, dir, "evidence", "download", "ET-0001", "--list-only")
-	assert.NotEqual(t, 0, code, "evidence download should fail without tugboat: %s %s", stdout, stderr)
-	assert.Contains(t, stdout+stderr, "not configured")
+	assert.NotEqual(t, 0, code, "evidence download should fail without a retrieval provider: %s %s", stdout, stderr)
+	assert.Contains(t, stdout+stderr, "configure one")
 
 	stdout, stderr, code = runGrctool(t, dir, "tool-management", "tugboat-sync")
 	assert.NotEqual(t, 0, code, "tugboat-sync should fail without tugboat: %s %s", stdout, stderr)
 	assert.Contains(t, stdout+stderr, "not configured")
 	assert.NotContains(t, stdout+stderr, "bearer token is required")
+}
+
+func TestEvidenceDownload_InvalidWindowShowsAcceptedForms(t *testing.T) {
+	dir := providerFreeWorkspace(t)
+	stdout, stderr, code := runGrctool(t, dir, "evidence", "download", "ET-0001", "--window", "2025-typo")
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, stdout+stderr, "YYYY-Qn")
+	assert.Contains(t, stdout+stderr, "YYYY-MM")
+}
+
+func TestEvidenceDownload_NativeTaskWithoutProviderIDIsNothingToDownload(t *testing.T) {
+	dir := providerFreeWorkspace(t)
+	taskDir := filepath.Join(dir, "data", "docs", "evidence_tasks", "json")
+	require.NoError(t, os.MkdirAll(taskDir, 0o700))
+	task := `{"id":"local-123","reference_id":"ET-0123","name":"Local task"}`
+	require.NoError(t, os.WriteFile(filepath.Join(taskDir, "ET-0123_local-123_task.json"), []byte(task), 0o600))
+	stdout, stderr, code := runGrctool(t, dir, "evidence", "download", "ET-0123")
+	assert.Equal(t, 0, code, "%s %s", stdout, stderr)
+	assert.Contains(t, stdout+stderr, "nothing to download")
+}
+
+func TestEvidenceVerifyDownloads_NamesMissingAndChangedFiles(t *testing.T) {
+	dir := providerFreeWorkspace(t)
+	dataDir := filepath.Join(dir, "data")
+	archive := filepath.Join(dataDir, "evidence", "ET-0001", "2025-Q4", "archive")
+	require.NoError(t, os.MkdirAll(filepath.Join(archive, ".submission"), 0o700))
+	changedPath := filepath.Join(archive, "changed.txt")
+	require.NoError(t, os.WriteFile(changedPath, []byte("original"), 0o600))
+	changedHash := "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5"
+	metadata := fmt.Sprintf("task_ref: ET-0001\nwindow: 2025-Q4\nretrieved_artifacts:\n  - attachment_id: changed\n    filename: changed.txt\n    relative_path: evidence/ET-0001/2025-Q4/archive/changed.txt\n    sha256: %s\n", changedHash)
+	require.NoError(t, os.WriteFile(filepath.Join(archive, ".submission", "submission.yaml"), []byte(metadata), 0o600))
+	_, _, code := runGrctool(t, dir, "evidence", "verify-downloads")
+	assert.Equal(t, 0, code, "unchanged checksums should pass")
+	require.NoError(t, os.WriteFile(changedPath, []byte("changed"), 0o600))
+	metadata = fmt.Sprintf("task_ref: ET-0001\nwindow: 2025-Q4\nretrieved_artifacts:\n  - attachment_id: changed\n    filename: changed.txt\n    relative_path: evidence/ET-0001/2025-Q4/archive/changed.txt\n    sha256: %s\n  - attachment_id: missing\n    filename: missing.txt\n    relative_path: evidence/ET-0001/2025-Q4/archive/missing.txt\n    sha256: %s\n", changedHash, changedHash)
+	require.NoError(t, os.WriteFile(filepath.Join(archive, ".submission", "submission.yaml"), []byte(metadata), 0o600))
+	stdout, stderr, code := runGrctool(t, dir, "evidence", "verify-downloads", "ET-0001")
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, stdout+stderr, "changed: changed.txt")
+	assert.Contains(t, stdout+stderr, "missing: missing.txt")
 }
 
 // runGrctoolBare does not pass --config, so a missing file stays a search miss

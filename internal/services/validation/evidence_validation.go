@@ -42,13 +42,14 @@ type EvidenceValidationService struct {
 }
 
 // NewEvidenceValidationService creates a new evidence validation service
-func NewEvidenceValidationService(stor *storage.Storage) *EvidenceValidationService {
+func NewEvidenceValidationService(stor *storage.Storage, additionalRules ...EvidenceValidationRule) *EvidenceValidationService {
 	svc := &EvidenceValidationService{
 		storage: stor,
 	}
 
 	// Register all validation rules
 	svc.registerRules()
+	svc.rules = append(svc.rules, additionalRules...)
 
 	return svc
 }
@@ -69,7 +70,11 @@ func (vs *EvidenceValidationService) ValidateEvidence(req *EvidenceValidationReq
 		return nil, fmt.Errorf("failed to get evidence files for %s in window %s: %w", req.TaskRef, req.Window, err)
 	}
 
-	// Initialize result
+	return vs.ValidateEvidenceFiles(req, files)
+}
+
+// ValidateEvidenceFiles validates a caller's stable snapshot of the evidence.
+func (vs *EvidenceValidationService) ValidateEvidenceFiles(req *EvidenceValidationRequest, files []models.EvidenceFileRef) (*models.ValidationResult, error) {
 	result := &models.ValidationResult{
 		TaskRef:             req.TaskRef,
 		Window:              req.Window,

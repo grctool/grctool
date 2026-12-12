@@ -116,6 +116,12 @@ Examples:
 			content = formatter.ToMarkdown(control)
 		}
 
+		tasks, err := storage.GetAllEvidenceTasks()
+		if err != nil {
+			return fmt.Errorf("failed to list evidence tasks: %w", err)
+		}
+		content += relatedEvidenceSection(control, tasks)
+
 		// Add additional details if requested
 		if showDetails && !summaryMode {
 			content += "\n\n" + createControlDetailsSection(control)
@@ -248,6 +254,55 @@ func init() {
 }
 
 // filterControls applies filters to the controls list
+// relatedEvidenceSection lists evidence tasks that point at this control
+// through Controls or RelatedControls. The section is always present so a
+// control with no linked tasks is explicit.
+func relatedEvidenceSection(control *domain.Control, tasks []domain.EvidenceTask) string {
+	ids := map[string]struct{}{}
+	if strings.TrimSpace(control.ID) != "" {
+		ids[control.ID] = struct{}{}
+	}
+	if strings.TrimSpace(control.ReferenceID) != "" {
+		ids[control.ReferenceID] = struct{}{}
+	}
+
+	var b strings.Builder
+	b.WriteString("\n\n## Related evidence tasks\n\n")
+	found := false
+	for _, task := range tasks {
+		if !taskLinksControl(task, ids) {
+			continue
+		}
+		found = true
+		ref := task.ReferenceID
+		if strings.TrimSpace(ref) == "" {
+			ref = task.ID
+		}
+		b.WriteString(fmt.Sprintf("- %s %s\n", ref, task.Name))
+	}
+	if !found {
+		b.WriteString("None\n")
+	}
+	return b.String()
+}
+
+func taskLinksControl(task domain.EvidenceTask, ids map[string]struct{}) bool {
+	for _, id := range task.Controls {
+		if _, ok := ids[id]; ok {
+			return true
+		}
+	}
+	for _, related := range task.RelatedControls {
+		if _, ok := ids[related.ID]; ok {
+			return true
+		}
+		if _, ok := ids[related.ReferenceID]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func filterControls(controls []*domain.Control, framework, status, category string) []*domain.Control {
 	var filtered []*domain.Control
 

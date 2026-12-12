@@ -17,6 +17,7 @@ package interfaces
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -27,11 +28,13 @@ import (
 // Fields map to what common compliance APIs support (page-based pagination,
 // framework filtering). Providers may ignore unsupported fields.
 type ListOptions struct {
-	Page      int    `json:"page,omitempty"`
-	PageSize  int    `json:"page_size,omitempty"`
-	Framework string `json:"framework,omitempty"`
-	Status    string `json:"status,omitempty"`
-	Category  string `json:"category,omitempty"`
+	Page             int    `json:"page,omitempty"`
+	PageSize         int    `json:"page_size,omitempty"`
+	Framework        string `json:"framework,omitempty"`
+	Status           string `json:"status,omitempty"`
+	Category         string `json:"category,omitempty"`
+	CollectedFrom    string `json:"collected_from,omitempty"`
+	CollectedThrough string `json:"collected_through,omitempty"`
 }
 
 // ChangeEntry represents a single change detected by a SyncProvider.
@@ -194,22 +197,35 @@ type SubmissionMetadata struct {
 	Window        string            `json:"window,omitempty"`       // e.g., "2026-Q1"
 	ContentType   string            `json:"content_type,omitempty"` // MIME type
 	Filename      string            `json:"filename,omitempty"`
+	CollectorURL  string            `json:"collector_url,omitempty"` // Optional provider-specific upload endpoint.
 	Metadata      map[string]string `json:"metadata,omitempty"`
 }
 
 // Attachment represents an evidence attachment in an upstream platform.
 type Attachment struct {
-	ID              string `json:"id"`
-	TaskID          string `json:"task_id"`
-	Filename        string `json:"filename"`
-	MimeType        string `json:"mime_type"`
-	Type            string `json:"type"` // "file" or "url"
-	URL             string `json:"url,omitempty"`
-	CollectedDate   string `json:"collected_date"` // YYYY-MM-DD
-	Notes           string `json:"notes,omitempty"`
-	Owner           string `json:"owner,omitempty"`
-	IntegrationType string `json:"integration_type,omitempty"`
-	Deleted         bool   `json:"deleted,omitempty"`
+	ID                 string `json:"id"`
+	TaskID             string `json:"task_id"`
+	Filename           string `json:"filename"`
+	HasFile            bool   `json:"has_file,omitempty"`
+	MimeType           string `json:"mime_type"`
+	Type               string `json:"type"` // "file" or "url"
+	URL                string `json:"url,omitempty"`
+	CollectedDate      string `json:"collected_date"` // YYYY-MM-DD
+	SubmittedAt        string `json:"submitted_at,omitempty"`
+	Notes              string `json:"notes,omitempty"`
+	Owner              string `json:"owner,omitempty"`
+	HasOwner           bool   `json:"has_owner,omitempty"`
+	IntegrationType    string `json:"integration_type,omitempty"`
+	IntegrationSubtype string `json:"integration_subtype,omitempty"`
+	Deleted            bool   `json:"deleted,omitempty"`
+}
+
+// ErrUploadOutcomeUnknown indicates the provider may have accepted the file.
+var ErrUploadOutcomeUnknown = errors.New("upload outcome unknown; the file may have arrived")
+
+// EvidenceUploadValidator can reject unsupported files before the first upload.
+type EvidenceUploadValidator interface {
+	ValidateUploadFilename(filename string) error
 }
 
 // EvidenceSubmitter is an optional interface for providers that support
@@ -228,6 +244,12 @@ type EvidenceSubmitter interface {
 
 	// DownloadAttachment returns a reader for an attachment's content.
 	DownloadAttachment(ctx context.Context, attachmentID string) (io.ReadCloser, string, error) // reader, filename, error
+}
+
+// EvidenceURLDownloader is an optional provider capability for safely fetching
+// URL submissions, including provider-specific application links.
+type EvidenceURLDownloader interface {
+	DownloadEvidenceURL(ctx context.Context, sourceURL, destDir, fallbackName string) (filename string, bytes int64, err error)
 }
 
 // RelationshipQuerier is an optional interface for providers that support

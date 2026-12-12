@@ -47,6 +47,10 @@ Examples:
   # Show only entities that haven't synced in the last 24 hours
   grctool sync status --stale --stale-after 24h
 
+  # Narrow by entity type or provider
+  grctool sync status --type policy
+  grctool sync status --provider tugboat
+
   # Output as JSON
   grctool sync status --json`,
 	RunE: runSyncStatus,
@@ -78,8 +82,12 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	staleAfterFlag, _ := cmd.Flags().GetString("stale-after")
 	entityType, _ := cmd.Flags().GetString("type")
+	providerFilter, _ := cmd.Flags().GetString("provider")
 
 	if err := validateSyncStatusType(entityType); err != nil {
+		return err
+	}
+	if err := validateMasterIndexProvider(providerFilter); err != nil {
 		return err
 	}
 
@@ -109,6 +117,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get policies: %w", err)
 		}
 		for _, p := range policies {
+			if !syncEntryMatchesProvider(providerFilter, p.ExternalIDs, p.SyncMetadata) {
+				continue
+			}
 			e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
 			if p.SyncMetadata != nil {
 				e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
@@ -130,6 +141,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get controls: %w", err)
 		}
 		for _, c := range controls {
+			if !syncEntryMatchesProvider(providerFilter, c.ExternalIDs, c.SyncMetadata) {
+				continue
+			}
 			e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
 			if c.SyncMetadata != nil {
 				e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
@@ -151,6 +165,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("failed to get evidence tasks: %w", err)
 		}
 		for _, t := range tasks {
+			if !syncEntryMatchesProvider(providerFilter, t.ExternalIDs, t.SyncMetadata) {
+				continue
+			}
 			e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
 			if t.SyncMetadata != nil {
 				e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
@@ -259,6 +276,31 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 // synced (nil metadata or no per-provider timestamps), or when its newest
 // per-provider LastSyncTime is older than the threshold. It is a pure
 // function so callers can inject the clock in tests.
+// syncEntryMatchesProvider reports whether an entity is associated with
+// provider, either by a non-empty external ID or by sync metadata recorded
+// for that provider. An empty provider matches every entity.
+func syncEntryMatchesProvider(provider string, externalIDs map[string]string, meta *domain.SyncMetadata) bool {
+	if provider == "" {
+		return true
+	}
+	if id, ok := externalIDs[provider]; ok && strings.TrimSpace(id) != "" {
+		return true
+	}
+	if meta == nil {
+		return false
+	}
+	if _, ok := meta.LastSyncTime[provider]; ok {
+		return true
+	}
+	if _, ok := meta.ContentHash[provider]; ok {
+		return true
+	}
+	if _, ok := meta.ConflictStates[provider]; ok {
+		return true
+	}
+	return false
+}
+
 func isStale(meta *domain.SyncMetadata, now time.Time, threshold time.Duration) bool {
 	if meta == nil || len(meta.LastSyncTime) == 0 {
 		return true
@@ -340,4 +382,5 @@ func init() {
 	syncStatusCmd.Flags().Bool("stale", false, "Show only stale entities")
 	syncStatusCmd.Flags().String("stale-after", "7d", "Staleness threshold (Go duration, or a number with a 'd' day suffix)")
 	syncStatusCmd.Flags().String("type", "", "Filter by entity type (policy, control, evidence_task)")
+	syncStatusCmd.Flags().String("provider", "", "Filter to entities for this provider (tugboat, accountablehq, gdrive)")
 }

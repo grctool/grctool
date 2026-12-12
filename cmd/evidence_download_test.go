@@ -5,7 +5,10 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,11 +21,358 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/naming"
+	providerregistry "github.com/grctool/grctool/internal/providers"
+	tugboatprovider "github.com/grctool/grctool/internal/providers/tugboat"
+	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/testhelpers"
 	"github.com/grctool/grctool/internal/tugboat"
 	"github.com/grctool/grctool/internal/tugboat/models"
 	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
+
+func TestValidateEvidenceWindow(t *testing.T) {
+	tests := map[string]struct {
+		input   string
+		wantErr bool
+	}{
+		"empty means all time": {input: ""},
+		"valid quarter":        {input: "2025-Q3"},
+		"valid half":           {input: "2025-H2"},
+		"valid month":          {input: "2025-11"},
+		"valid year":           {input: "2025"},
+		"bad quarter":          {input: "2025-Q5", wantErr: true},
+		"typo":                 {input: "2025-q3", wantErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := validateEvidenceWindow(tt.input)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateEvidenceWindow(%q) error = %v", tt.input, err)
+			}
+			if err != nil && !strings.Contains(err.Error(), "YYYY-Hn") {
+				t.Fatalf("error lacks valid forms: %v", err)
+			}
+		})
+	}
+}
+
+type urlDownloadStub struct {
+	*testhelpers.StubFullProvider
+	calls int
+	err   error
+}
+
+func (s *urlDownloadStub) DownloadEvidenceURL(_ context.Context, sourceURL, dir, fallback string) (string, int64, error) {
+	s.calls++
+	if s.err != nil {
+		return "", 0, s.err
+	}
+	name := fallback + ".txt"
+	content := []byte("retrieved: " + sourceURL)
+	if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+		return "", 0, err
+	}
+	return name, int64(len(content)), nil
+}
+
+func TestDownloadAttachmentsWithSubmitter_SavesChecksumsAndRetrievalMetadata(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := testhelpers.NewStubFullProvider("example")
+	provider.Files["att-1"] = "provider content"
+	task := &domain.EvidenceTask{ID: "local-123", Name: "Evidence Task", ReferenceID: "ET-123"}
+	attachment := interfaces.Attachment{ID: "att-1", Type: "file", Filename: "../../outside.txt", CollectedDate: "2025-01-02", SubmittedAt: "2025-01-03T12:00:00Z"}
+	cmd := &cobra.Command{}
+	var output strings.Builder
+	cmd.SetOut(&output)
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{attachment}, false, "quiet")
+	require.Zero(t, stats.Errors)
+	require.Equal(t, 1, stats.Downloaded)
+	taskDir := task.ReferenceID
+	archive := filepath.Join(dataDir, "evidence", taskDir, "2025-Q1", "archive")
+	files, err := os.ReadDir(archive)
+	require.NoError(t, err)
+	require.Contains(t, namesOf(files), "att-1.dat")
+	assert.NoFileExists(t, filepath.Join(dataDir, "outside.txt"))
+	provenanceBytes, err := os.ReadFile(filepath.Join(archive, "att-1.dat"+provenanceSidecarSuffix))
+	require.NoError(t, err)
+	var provenance attachmentProvenance
+	require.NoError(t, json.Unmarshal(provenanceBytes, &provenance))
+	assert.Equal(t, "2025-01-03T12:00:00Z", provenance.SubmittedOn)
+	metadata, err := store.LoadSubmissionFromSubfolder(task.ReferenceID, "2025-Q1", naming.SubfolderArchive)
+	require.NoError(t, err)
+	require.Len(t, metadata.RetrievedArtifacts, 1)
+	gotHash := metadata.RetrievedArtifacts[0].SHA256
+	want := sha256.Sum256([]byte("provider content"))
+	assert.Equal(t, hex.EncodeToString(want[:]), gotHash)
+	assert.Empty(t, verifyRetrievedSubmission(dataDir, metadata))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, metadata.RetrievedArtifacts[0].RelativePath), []byte("tampered"), 0o600))
+	assert.Equal(t, []string{"changed: att-1.dat"}, verifyRetrievedSubmission(dataDir, metadata))
+}
+
+func TestDownloadAttachmentsWithSubmitter_URLSkipsOnlyMatchingVerifiedArtifact(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := &urlDownloadStub{StubFullProvider: testhelpers.NewStubFullProvider("example")}
+	task := &domain.EvidenceTask{ID: "local-123", Name: "Evidence Task", ReferenceID: "ET-123"}
+	cmd := &cobra.Command{}
+	att := interfaces.Attachment{ID: "url-1", Type: "url", URL: "https://example.invalid/a", CollectedDate: "2025-01-02"}
+	for i := 0; i < 2; i++ {
+		stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+		require.Zero(t, stats.Errors)
+	}
+	assert.Equal(t, 1, provider.calls, "unchanged URL and checksum should be skipped")
+	att.URL = "https://example.invalid/b"
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+	assert.Equal(t, 2, provider.calls, "changed URL must be fetched")
+	metadata, err := store.LoadSubmissionFromSubfolder(task.ReferenceID, "2025-Q1", naming.SubfolderArchive)
+	require.NoError(t, err)
+	require.Len(t, metadata.RetrievedArtifacts, 2)
+	assert.Equal(t, "https://example.invalid/a", metadata.RetrievedArtifacts[0].URL)
+	assert.Equal(t, att.URL, metadata.RetrievedArtifacts[1].URL)
+	require.NoError(t, os.Remove(filepath.Join(dataDir, metadata.RetrievedArtifacts[1].RelativePath)))
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+	assert.Equal(t, 3, provider.calls, "missing local URL file must be fetched again")
+	provider.err = errors.New("temporary fetch error")
+	failed := interfaces.Attachment{ID: "url-failed", Type: "url", URL: "https://example.invalid/temporary", CollectedDate: "2025-01-02"}
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, false, "quiet")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, false, "quiet")
+	assert.Equal(t, 5, provider.calls, "failed URL must be retried; a reference file is not a successful retrieval record")
+	taskDir := task.ReferenceID
+	refPath := filepath.Join(dataDir, "evidence", taskDir, "2025-Q1", "archive", "url_reference_url-failed.txt")
+	refContents, err := os.ReadFile(refPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(refContents), "temporary fetch error")
+	updated, err := store.LoadSubmissionFromSubfolder(task.ReferenceID, "2025-Q1", naming.SubfolderArchive)
+	require.NoError(t, err)
+	for _, artifact := range updated.RetrievedArtifacts {
+		assert.NotEqual(t, "url-failed", artifact.AttachmentID)
+	}
+}
+
+func namesOf(entries []os.DirEntry) []string {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestResolveEvidenceDownloadSubmitter(t *testing.T) {
+	t.Run("single capable provider is default", func(t *testing.T) {
+		reg := providerregistry.NewProviderRegistry()
+		require.NoError(t, reg.Register(testhelpers.NewStubFullProvider("mock")))
+		_, name, err := resolveEvidenceDownloadSubmitter(reg, "")
+		require.NoError(t, err)
+		assert.Equal(t, "mock", name)
+	})
+	t.Run("no capable provider gives configuration guidance", func(t *testing.T) {
+		reg := providerregistry.NewProviderRegistry()
+		_, _, err := resolveEvidenceDownloadSubmitter(reg, "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "configure one")
+	})
+	t.Run("selected unsupported provider is explicit", func(t *testing.T) {
+		reg := providerregistry.NewProviderRegistry()
+		require.NoError(t, reg.Register(testhelpers.NewStubDataProvider("basic")))
+		_, _, err := resolveEvidenceDownloadSubmitter(reg, "basic")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "cannot retrieve evidence")
+	})
+	t.Run("multiple capable providers require selection", func(t *testing.T) {
+		reg := providerregistry.NewProviderRegistry()
+		require.NoError(t, reg.Register(testhelpers.NewStubFullProvider("one")))
+		require.NoError(t, reg.Register(testhelpers.NewStubFullProvider("two")))
+		_, _, err := resolveEvidenceDownloadSubmitter(reg, "")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--provider")
+	})
+}
+
+func TestEvidenceDownloadFlagAndLocalTaskAddressing(t *testing.T) {
+	require.NotNil(t, evidenceDownloadCmd.Flags().Lookup("provider"))
+	local := domain.EvidenceTask{ID: "local-123", ReferenceID: "ET-123"}
+	assert.Empty(t, providerEvidenceTaskID(local, "example"))
+	assert.True(t, allTasksLackProviderID([]domain.EvidenceTask{local}))
+	linked := domain.EvidenceTask{ID: "local-123", ReferenceID: "ET-123", ExternalIDs: map[string]string{"example": "remote-789"}}
+	assert.Equal(t, "remote-789", providerEvidenceTaskID(linked, "example"))
+	assert.False(t, allTasksLackProviderID([]domain.EvidenceTask{linked}))
+	numeric := domain.EvidenceTask{ID: "327992"}
+	assert.Equal(t, "327992", providerEvidenceTaskID(numeric, "tugboat"))
+}
+
+func TestSafeEvidenceFilenameCannotEscapeTarget(t *testing.T) {
+	for _, input := range []string{"../../outside.txt", `..\\outside.txt`, "/tmp/absolute.txt"} {
+		name := safeEvidenceFilename(input)
+		assert.NotEqual(t, "..", name)
+		assert.NotContains(t, name, "/")
+		assert.NotContains(t, name, `\\`)
+	}
+}
+
+func TestEvidenceDownloadListingCountsAndQuietOutput(t *testing.T) {
+	attachments := []models.EvidenceAttachment{
+		{ID: 1, Attachment: &models.AttachmentFile{OriginalFilename: "evidence.pdf"}},
+		{ID: 2, Type: "url", URL: "https://example.invalid"},
+		{ID: 3, Notes: "attestation"},
+	}
+	rows, totals := buildSubmissionRows(attachments)
+	require.Len(t, rows, 3)
+	assert.Equal(t, submissionTotals{Submissions: 3, Files: 1, URLs: 1, Text: 1}, totals)
+	cmd := &cobra.Command{}
+	var output strings.Builder
+	cmd.SetOut(&output)
+	displaySubmissions(cmd, "ET-1", "task", attachments, "quiet")
+	assert.Empty(t, output.String(), "quiet output must suppress listings")
+}
+
+func TestEvidenceDownloadSummarySeparatesDownloadedAndSkipped(t *testing.T) {
+	cmd := &cobra.Command{}
+	var output strings.Builder
+	cmd.SetOut(&output)
+	displayDownloadSummary(cmd, &downloadStats{TasksProcessed: 1, Downloaded: 2, Skipped: 3, TotalBytes: 1024}, false, "table")
+	assert.Contains(t, output.String(), "Files downloaded: 2")
+	assert.Contains(t, output.String(), "Files skipped (existing): 3")
+	output.Reset()
+	displayDownloadSummary(cmd, &downloadStats{TasksProcessed: 1, Downloaded: 2, Skipped: 3}, false, "quiet")
+	assert.Empty(t, output.String())
+}
+
+func TestEvidenceDownloadDateFilters(t *testing.T) {
+	attachments := []interfaces.Attachment{
+		{ID: "1", CollectedDate: "2024-12-31"},
+		{ID: "2", CollectedDate: "2025-01-01"},
+		{ID: "3", CollectedDate: "2025-06-30"},
+		{ID: "4", CollectedDate: "2025-07-01"},
+	}
+	assert.Equal(t, []string{"3"}, attachmentIDs(filterAttachmentsByDateRange(attachments, "2025-Q2", "", "")))
+	assert.Equal(t, []string{"2", "3"}, attachmentIDs(filterAttachmentsByDateRange(attachments, "", "2025-01-01", "2025-06-30")))
+	assert.Equal(t, []string{"1", "2", "3"}, attachmentIDs(filterAttachmentsByDateRange(attachments, "", "", "2025-06-30")))
+	assert.Equal(t, []string{"3", "4"}, attachmentIDs(filterAttachmentsByDateRange(attachments, "", "2025-06-30", "")))
+}
+
+func attachmentIDs(attachments []interfaces.Attachment) []string {
+	ids := make([]string, 0, len(attachments))
+	for _, att := range attachments {
+		ids = append(ids, att.ID)
+	}
+	return ids
+}
+
+func TestEvidenceDownloadSelectorsAndErrors(t *testing.T) {
+	tasks := []domain.EvidenceTask{
+		{ID: "1", ReferenceID: "ET-0050", Name: "Quarterly Access Review"},
+		{ID: "2", ReferenceID: "ET-0020", Name: "Security Training"},
+		{ID: "3", ReferenceID: "ET-0030", Name: "Termination Review"},
+	}
+	assert.Equal(t, []string{"ET-0050"}, taskRefs(filterTasksUsingCategories(tasks, "access-review", "", false, evidenceCategories)))
+	assert.Equal(t, []string{"ET-0020"}, taskRefs(filterTasksUsingCategories(tasks, "", "training", false, evidenceCategories)))
+	assert.Len(t, filterTasksUsingCategories(tasks, "", "", true, evidenceCategories), 3)
+	assert.ErrorContains(t, validateEvidenceDownloadCategory("custom", evidenceCategories), "Valid categories")
+	assert.EqualError(t, taskSelectionError("custom", ""), "no tasks found matching category: custom")
+	assert.EqualError(t, taskSelectionError("", "absent"), "no tasks found matching search: absent")
+	assert.ErrorContains(t, validateEvidenceDownloadSelector(nil, "", "", false), "specify a task reference")
+}
+
+func taskRefs(tasks []domain.EvidenceTask) []string {
+	refs := make([]string, 0, len(tasks))
+	for _, task := range tasks {
+		refs = append(refs, task.ReferenceID)
+	}
+	return refs
+}
+
+func TestDownloadAttachmentsWithSubmitter_SkipsAndForceOverwritesFilesAndText(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := testhelpers.NewStubFullProvider("example")
+	provider.Files["file-1"] = "original"
+	task := &domain.EvidenceTask{ID: "local-1", Name: "Test Task", ReferenceID: "ET-1"}
+	attachments := []interfaces.Attachment{
+		{ID: "file-1", Type: "file", CollectedDate: "2025-02-01"},
+		{ID: "text-1", Type: "text", Notes: "attestation", CollectedDate: "2025-02-01"},
+	}
+	cmd := &cobra.Command{}
+	first := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	assert.Equal(t, 1, first.Downloaded)
+	assert.Equal(t, 1, first.TextSubmissions)
+	second := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	assert.Equal(t, 2, second.Skipped)
+	provider.Files["file-1"] = "replacement"
+	forced := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, true, "quiet")
+	assert.Equal(t, 1, forced.Downloaded)
+	assert.Equal(t, 1, forced.TextSubmissions)
+	path := filepath.Join(dataDir, "evidence", task.ReferenceID, "2025-Q1", "archive", "file-1.dat")
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "replacement", string(content))
+}
+
+func TestDownloadAttachmentsWithSubmitter_FilesEachAttachmentByItsOwnDate(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := testhelpers.NewStubFullProvider("example")
+	provider.Files["q4"] = "prior quarter"
+	provider.Files["q1"] = "new quarter"
+	task := &domain.EvidenceTask{ID: "local-1", Name: "Test Task", ReferenceID: "ET-1"}
+	attachments := []interfaces.Attachment{
+		{ID: "q4", Type: "file", CollectedDate: "2024-12-31"},
+		{ID: "q1", Type: "file", CollectedDate: "2025-01-01"},
+	}
+	cmd := &cobra.Command{}
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	require.Zero(t, stats.Errors)
+	taskDir := task.ReferenceID
+	for _, window := range []string{"2024-Q4", "2025-Q1"} {
+		path := filepath.Join(dataDir, "evidence", taskDir, window, "archive", ".submission", "submission.yaml")
+		assert.FileExists(t, path, "window %s should have retrieval metadata", window)
+	}
+}
+
+func TestWindowToDateRangeRejectsInvalidAndSupportsSharedForms(t *testing.T) {
+	for _, tt := range []struct{ window, start, end string }{
+		{"2025-Q3", "2025-07-01", "2025-09-30"},
+		{"2025-H2", "2025-07-01", "2025-12-31"},
+		{"2025-02", "2025-02-01", "2025-02-28"},
+		{"2024", "2024-01-01", "2024-12-31"},
+	} {
+		start, end, err := windowToDateRange(tt.window)
+		if err != nil || start != tt.start || end != tt.end {
+			t.Errorf("windowToDateRange(%q) = %q %q %v", tt.window, start, end, err)
+		}
+	}
+	if _, _, err := windowToDateRange("garbage"); err == nil {
+		t.Fatal("invalid window unexpectedly accepted")
+	}
+}
+
+func TestConfiguredEvidenceCategories(t *testing.T) {
+	categories := configuredEvidenceCategories(map[string][]string{"custom": {"special review"}})
+	if got := filterTasksUsingCategories([]domain.EvidenceTask{{Name: "Special Review Evidence"}}, "custom", "", false, categories); len(got) != 1 {
+		t.Fatalf("custom category matched %d tasks, want 1", len(got))
+	}
+	if _, ok := categories["risk"]; !ok {
+		t.Fatal("default categories were not preserved")
+	}
+	var evidenceConfig config.EvidenceConfig
+	require.NoError(t, yaml.Unmarshal([]byte(`download_categories:
+  custom: [custom keyword]
+`), &evidenceConfig))
+	assert.Equal(t, []string{"custom keyword"}, evidenceConfig.DownloadCategories["custom"])
+}
 
 func TestBuildSubmissionMarkdown(t *testing.T) {
 	tests := []struct {
@@ -483,23 +833,18 @@ func TestDownloadAttachmentsWritesProvenanceSidecar(t *testing.T) {
 
 	cfg, task, ref, evidenceDir := testDownloadContext(t)
 
-	att := models.EvidenceAttachment{
-		ID:        805,
-		Type:      "file",
-		Collected: "2025-01-01",
-		Created:   "2025-01-15T10:30:00Z",
-		Owner: &models.OrganizationMember{
-			DisplayName: "Jane Doe",
-		},
-		Attachment: &models.AttachmentFile{
-			OriginalFilename: "report.pdf",
-		},
+	att := interfaces.Attachment{
+		ID: "805", Type: "file", CollectedDate: "2025-01-01",
+		SubmittedAt: "2025-01-15T10:30:00Z", Owner: "Jane Doe", Filename: "report.pdf",
 	}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := tugboatprovider.NewTugboatDataProvider(client, nil, "", nil)
 
 	cmd := &cobra.Command{}
 	cmd.SetOut(new(strings.Builder))
 
-	stats := downloadAttachments(context.Background(), cmd, cfg, client, task, ref, []models.EvidenceAttachment{att}, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, false, "quiet")
 
 	if stats.Downloaded != 1 {
 		t.Fatalf("stats.Downloaded = %d, want 1", stats.Downloaded)
@@ -549,18 +894,13 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 
 	cfg, task, ref, evidenceDir := testDownloadContext(t)
 
-	att := models.EvidenceAttachment{
-		ID:        805,
-		Type:      "file",
-		Collected: "2025-01-01",
-		Created:   "2025-01-15T10:30:00Z",
-		Owner: &models.OrganizationMember{
-			DisplayName: "Jane Doe",
-		},
-		Attachment: &models.AttachmentFile{
-			OriginalFilename: "report.pdf",
-		},
+	att := interfaces.Attachment{
+		ID: "805", Type: "file", CollectedDate: "2025-01-01",
+		SubmittedAt: "2025-01-15T10:30:00Z", Owner: "Jane Doe", Filename: "report.pdf",
 	}
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	provider := tugboatprovider.NewTugboatDataProvider(client, nil, "", nil)
 
 	// Simulate a file downloaded by a prior version of the tool: the file exists,
 	// but no provenance sidecar was ever written for it.
@@ -568,7 +908,7 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 		t.Fatalf("failed to create evidence dir: %v", err)
 	}
 	destPath := filepath.Join(evidenceDir, "report.pdf")
-	preExisting := []byte("previously downloaded content")
+	preExisting := fileContent
 	if err := os.WriteFile(destPath, preExisting, 0644); err != nil {
 		t.Fatalf("failed to seed existing file: %v", err)
 	}
@@ -576,7 +916,7 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(new(strings.Builder))
 
-	stats := downloadAttachments(context.Background(), cmd, cfg, client, task, ref, []models.EvidenceAttachment{att}, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, false, "quiet")
 
 	if stats.Skipped != 1 {
 		t.Fatalf("stats.Skipped = %d, want 1", stats.Skipped)
@@ -584,8 +924,8 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 	if stats.Downloaded != 0 {
 		t.Fatalf("stats.Downloaded = %d, want 0", stats.Downloaded)
 	}
-	if atomic.LoadInt32(downloadCalls) != 0 {
-		t.Fatalf("expected no download calls when file already exists, got %d", atomic.LoadInt32(downloadCalls))
+	if atomic.LoadInt32(downloadCalls) != 1 {
+		t.Fatalf("expected one download to validate the unrecorded file, got %d", atomic.LoadInt32(downloadCalls))
 	}
 
 	got, err := os.ReadFile(destPath)

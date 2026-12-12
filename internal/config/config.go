@@ -39,6 +39,15 @@ type Config struct {
 	Providers     ProvidersConfig     `mapstructure:"providers" yaml:"providers,omitempty"`
 	Schedules     SchedulesConfig     `mapstructure:"schedules" yaml:"schedules,omitempty"`
 	Lifecycle     LifecycleConfig     `mapstructure:"lifecycle" yaml:"lifecycle,omitempty"`
+	Validation    ValidationConfig    `mapstructure:"validation" yaml:"validation,omitempty"`
+}
+
+// ValidationConfig holds operator thresholds for validate-data.
+type ValidationConfig struct {
+	// FailBelow is an overall completeness score from 0 to 100. A report
+	// whose score is below this value fails. Zero means only critical
+	// issues fail the command.
+	FailBelow float64 `mapstructure:"fail_below" yaml:"fail_below,omitempty"`
 }
 
 // ProviderConfig holds configuration for a single data/sync provider
@@ -166,11 +175,12 @@ type TugboatConfig struct {
 
 // EvidenceConfig holds evidence collection configuration
 type EvidenceConfig struct {
-	Generation       GenerationConfig       `mapstructure:"generation" yaml:"generation"`
-	Tools            ToolsConfig            `mapstructure:"tools" yaml:"tools"`
-	Quality          QualityConfig          `mapstructure:"quality" yaml:"quality"`
-	SecurityControls SecurityControlsConfig `mapstructure:"security_controls" yaml:"security_controls"`
-	Terraform        TerraformConfig        `mapstructure:"terraform" yaml:"terraform"` // Terraform tool configuration
+	DownloadCategories map[string][]string    `mapstructure:"download_categories" yaml:"download_categories,omitempty"`
+	Generation         GenerationConfig       `mapstructure:"generation" yaml:"generation"`
+	Tools              ToolsConfig            `mapstructure:"tools" yaml:"tools"`
+	Quality            QualityConfig          `mapstructure:"quality" yaml:"quality"`
+	SecurityControls   SecurityControlsConfig `mapstructure:"security_controls" yaml:"security_controls"`
+	Terraform          TerraformConfig        `mapstructure:"terraform" yaml:"terraform"` // Terraform tool configuration
 }
 
 // GenerationConfig holds evidence generation settings
@@ -374,6 +384,9 @@ func (sp StoragePaths) ResolveRelativeTo(baseDir string) StoragePaths {
 	if result.EvidenceTasksJSON != "" && !filepath.IsAbs(result.EvidenceTasksJSON) {
 		result.EvidenceTasksJSON = filepath.Join(baseDir, result.EvidenceTasksJSON)
 	}
+	if result.EvidenceTasksMarkdown != "" && !filepath.IsAbs(result.EvidenceTasksMarkdown) {
+		result.EvidenceTasksMarkdown = filepath.Join(baseDir, result.EvidenceTasksMarkdown)
+	}
 	if result.EvidencePrompts != "" && !filepath.IsAbs(result.EvidencePrompts) {
 		result.EvidencePrompts = filepath.Join(baseDir, result.EvidencePrompts)
 	}
@@ -506,6 +519,7 @@ func validateConfigStructure() {
 		"providers":     true,
 		"schedules":     true,
 		"lifecycle":     true,
+		"validation":    true,
 	}
 
 	// Check top-level keys
@@ -573,12 +587,12 @@ func Load() (*Config, error) {
 	validateConfigStructure()
 
 	if err := viper.Unmarshal(&config); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
+		return nil, fmt.Errorf("failed to read configuration: a value has an unexpected type")
 	}
 
 	// Process environment variable substitutions
 	if err := processEnvVars(&config); err != nil {
-		return nil, fmt.Errorf("failed to process environment variables: %w", err)
+		return nil, fmt.Errorf("failed to process environment variables")
 	}
 
 	// Resolve relative paths relative to config file location
@@ -602,7 +616,7 @@ func LoadWithoutValidation() (*Config, error) {
 	BindDocumentedEnv()
 
 	if err := viper.Unmarshal(&config); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
+		return nil, fmt.Errorf("failed to read configuration: a value has an unexpected type")
 	}
 
 	// Process environment variable substitutions (ignore errors)
@@ -616,6 +630,15 @@ func LoadWithoutValidation() (*Config, error) {
 
 // processEnvVars processes environment variable substitutions in config values
 func processEnvVars(config *Config) error {
+	// Viper lowercases map keys while task references use the ET-NNNN form.
+	for ref, url := range config.Tugboat.CollectorURLs {
+		canonical := strings.ToUpper(ref)
+		if canonical != ref {
+			delete(config.Tugboat.CollectorURLs, ref)
+			config.Tugboat.CollectorURLs[canonical] = url
+		}
+	}
+
 	// Removed API key processing - browser auth only
 
 	// Process cookie header (optional)
@@ -820,12 +843,12 @@ func (c *Config) validateCore() error {
 	// Terraform configuration validation
 	if c.Evidence.Terraform.AtmosPath != "" {
 		if _, err := os.Stat(c.Evidence.Terraform.AtmosPath); os.IsNotExist(err) {
-			return fmt.Errorf("evidence.terraform.atmos_path does not exist: %s", c.Evidence.Terraform.AtmosPath)
+			return ValueError("evidence.terraform.atmos_path", "an existing path")
 		}
 	}
 	if c.Evidence.Terraform.RepoPath != "" {
 		if _, err := os.Stat(c.Evidence.Terraform.RepoPath); os.IsNotExist(err) {
-			return fmt.Errorf("evidence.terraform.repo_path does not exist: %s", c.Evidence.Terraform.RepoPath)
+			return ValueError("evidence.terraform.repo_path", "an existing path")
 		}
 	}
 
@@ -843,7 +866,7 @@ func (c *Config) validateCore() error {
 		c.Evidence.Generation.DefaultFormat = "csv" // default per spec
 	}
 	if c.Evidence.Generation.DefaultFormat != "csv" && c.Evidence.Generation.DefaultFormat != "markdown" {
-		return fmt.Errorf("evidence.generation.default_format must be 'csv' or 'markdown', got: %s", c.Evidence.Generation.DefaultFormat)
+		return ValueError("evidence.generation.default_format", "csv or markdown")
 	}
 
 	// Validate Tools configuration
@@ -883,7 +906,7 @@ func (c *Config) validateCore() error {
 			return fmt.Errorf("evidence.tools.google_docs.credentials_file is required when Google Docs tool is enabled")
 		}
 		if _, err := os.Stat(c.Evidence.Tools.GoogleDocs.CredentialsFile); os.IsNotExist(err) {
-			return fmt.Errorf("evidence.tools.google_docs.credentials_file does not exist: %s", c.Evidence.Tools.GoogleDocs.CredentialsFile)
+			return ValueError("evidence.tools.google_docs.credentials_file", "an existing path")
 		}
 	}
 

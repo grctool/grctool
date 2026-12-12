@@ -100,7 +100,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - [x] `grctool evidence setup ET-0001 --collector-url "https://..."` configures the URL
 - [x] Supports both GRCTool reference IDs (ET-0001) and Tugboat numeric IDs (327992)
 - [x] `--dry-run` previews changes without modifying configuration
-- [x] Interactive mode prompts for URL when `--collector-url` is omitted
+- [x] Interactive mode prompts for URL when `--collector-url` is omitted (`TestEvidenceSetup_InteractiveURLAndOverwriteConfirmation`)
 - [x] Collector URL is persisted in `.grctool.yaml` under `tugboat.collector_urls`
 - [x] Validation checks URL format before saving
 
@@ -116,7 +116,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - [x] Pre-submission validation checks evidence exists and collector URL is configured
 - [x] Submission uses Custom Evidence Integration API with HTTP Basic Auth
 - [x] Success/failure status is clearly reported
-- [x] Submission metadata (timestamp, status, response) recorded in `submission_history.json`
+- [x] Submission metadata (timestamp, status, response) recorded in the window’s `.submission/history.yaml`
 - [x] Failed submissions produce actionable error messages
 
 ### US-105: Track Submission History [FEAT-010]
@@ -128,7 +128,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 **Acceptance Criteria:**
 
 - [x] Each submission attempt is recorded with timestamp, status, and response
-- [x] History is stored per-task per-window in `submission_history.json`
+- [x] History is stored per task and window in `.submission/history.yaml`
 - [x] History is append-only — previous entries are never modified
 - [x] History includes both successful and failed submission attempts
 
@@ -142,7 +142,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 - [x] Pre-submission validation runs automatically before `evidence submit`
 - [x] Checks: evidence file exists, format is valid, collector URL is configured, authentication is valid
-- [x] Quality checks: no placeholder text, required fields populated, sources cited
+- [x] `evidence submit` reports Markdown narrative warnings for placeholders, empty evidence fields, and missing sources. Warnings allow upload by default (`TestEvidenceSubmit_PrintsNarrativeWarningsWithoutBlocking`).
 - [x] Validation failures block submission with specific error messages
 - [x] `--skip-validation` flag available for override when needed
 
@@ -203,3 +203,11 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 ---
 *Backfill spec: documents functionality that is already implemented in the codebase.*
+
+For a shared evidence folder, run `evidence submit` from one host at a time. If an upload is unfinished, another run may still be active. Confirm that it has stopped and check the collector before using `--force`. While any eligible files are pending or have an unknown result, `--force` sends only those files and names the accepted files it skips. When every eligible file has been accepted, `--force` resends them.
+
+Submit, download and `verify-downloads` use the same rule as every other command
+for which folders are a task's. `submit` sends the window's files from all of
+them and reads their submission records, so moving or migrating a folder does not
+cause an accepted file to be sent again. A folder that cannot be given a task
+stops submit and download for that task before anything is sent or written.

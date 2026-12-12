@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,8 +52,11 @@ type FileSum struct {
 // review, status and package all read a window through it.
 //
 // Nested folders count. Hidden files and folders, other than .submitted/, do
-// not, nor do the collection plan files grctool writes. A file that cannot be
-// read is returned with its Err set; the caller decides what that stops.
+// not (submission records, the upload cache and retrieval staging are all
+// hidden). Nor do the collection plan files grctool writes, a copy into
+// .submitted/ that was interrupted, or what retrieval writes into archive/ about
+// its files. A file that cannot be read is returned with its Err set; the caller
+// decides what that stops. This is the one rule for what is evidence.
 func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error) {
 	if err := checkComponents(taskRef, window); err != nil {
 		return nil, err
@@ -117,6 +123,10 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 		if (strings.HasPrefix(name, ".") && !submitted) || (top && !entry.IsDir() && IsPlanFile(name)) {
 			continue
 		}
+		if !entry.IsDir() && (state == StateSubmitted && isIncompleteUpload(dir, name) ||
+			state == StateArchive && prefix == SubfolderArchive+"/" && isArchiveBookkeeping(path, name)) {
+			continue
+		}
 		unreadable := func(state string, err error) {
 			*files = append(*files, WindowFile{
 				Name: prefix + name, Path: path, State: state,
@@ -144,6 +154,10 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 			}
 			continue
 		}
+		// A file where the .submitted folder should be is hidden, not evidence.
+		if submitted {
+			continue
+		}
 		if !info.Mode().IsRegular() {
 			unreadable(state, errors.New("it is not a regular file"))
 			continue
@@ -162,6 +176,64 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 	return nil
 }
 
+// UploadReceipt is the file that marks name, in a .submitted/ folder, as a copy
+// still being made.
+func UploadReceipt(dir, name string) string {
+	key := sha256.Sum256([]byte(name))
+	return filepath.Join(dir, fmt.Sprintf(".upload-copy-%x", key))
+}
+
+func isIncompleteUpload(dir, name string) bool {
+	_, err := os.Stat(UploadReceipt(dir, name))
+	return err == nil
+}
+
+// MissingDocumentHeader starts the placeholder retrieval writes for a URL it
+// could not fetch.
+const MissingDocumentHeader = "Document missing\n"
+
+// ProvenanceSuffix ends the sidecar retrieval writes beside a downloaded file.
+const ProvenanceSuffix = ".provenance.json"
+
+// isArchiveBookkeeping reports a file directly in archive/ that retrieval wrote
+// about evidence, not as evidence.
+func isArchiveBookkeeping(path, name string) bool {
+	if strings.HasSuffix(name, ProvenanceSuffix) {
+		return true
+	}
+	if !strings.HasPrefix(name, "url_reference_") || !strings.HasSuffix(name, ".txt") {
+		return false
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, len(MissingDocumentHeader))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == MissingDocumentHeader
+}
+
+var renamedUpload = regexp.MustCompile(`^(.*)_([0-9a-f]{12})(?:_\d+)?(\.[^.]*)?$`)
+
+// OriginalName is the name a file is known by. Submit archives a file whose name
+// is taken in .submitted/ as <name>_<start of its checksum>, which is not a new
+// file: moving evidence there leaves a saved score current.
+func OriginalName(file WindowFile, sha256Sum string) string {
+	if file.State != StateSubmitted {
+		return file.Name
+	}
+	dir, base := path.Split(file.Name)
+	if m := renamedUpload.FindStringSubmatch(base); m != nil && strings.HasPrefix(sha256Sum, m[2]) {
+		return dir + m[1] + m[3]
+	}
+	return file.Name
+}
+
 // HasEvidence reports whether the window has any evidence file, readable or not.
 func HasEvidence(files []WindowFile) bool { return len(files) > 0 }
 
@@ -175,7 +247,8 @@ func Unreadable(files []WindowFile) error {
 	return nil
 }
 
-// SumFiles returns the name and SHA-256 of each file, in a stable order.
+// SumFiles returns the name and SHA-256 of each distinct file, in a stable
+// order. The same bytes under the same name count once, wherever they are.
 func SumFiles(files []WindowFile) ([]FileSum, error) {
 	if err := Unreadable(files); err != nil {
 		return nil, err
@@ -192,20 +265,21 @@ func SumFiles(files []WindowFile) ([]FileSum, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot read evidence file %s: %w", file.Path, err)
 		}
-		sums = append(sums, FileSum{Name: file.Name, SHA256: hex.EncodeToString(hash.Sum(nil))})
+		sum := hex.EncodeToString(hash.Sum(nil))
+		sums = append(sums, FileSum{Name: OriginalName(file, sum), SHA256: sum})
 	}
-	SortSums(sums)
-	return sums, nil
+	return SortSums(sums), nil
 }
 
-// SortSums puts sums in the order SumFiles returns them.
-func SortSums(sums []FileSum) {
+// SortSums puts sums in the order SumFiles returns them, each once.
+func SortSums(sums []FileSum) []FileSum {
 	sort.Slice(sums, func(i, j int) bool {
 		if sums[i].Name != sums[j].Name {
 			return sums[i].Name < sums[j].Name
 		}
 		return sums[i].SHA256 < sums[j].SHA256
 	})
+	return slices.Compact(sums)
 }
 
 func checkComponents(parts ...string) error {

@@ -37,9 +37,11 @@ type EvidenceSubmission struct {
 	AcceptedAt  *time.Time `yaml:"accepted_at,omitempty" json:"accepted_at,omitempty"`
 
 	// Content
-	EvidenceFiles  []EvidenceFileRef `yaml:"evidence_files" json:"evidence_files"`
-	TotalFileCount int               `yaml:"total_file_count" json:"total_file_count"`
-	TotalSizeBytes int64             `yaml:"total_size_bytes" json:"total_size_bytes"`
+	EvidenceFiles      []EvidenceFileRef   `yaml:"evidence_files" json:"evidence_files"`
+	Uploads            []EvidenceUpload    `yaml:"uploads,omitempty" json:"uploads,omitempty"`
+	RetrievedArtifacts []RetrievedArtifact `yaml:"retrieved_artifacts,omitempty" json:"retrieved_artifacts,omitempty"`
+	TotalFileCount     int                 `yaml:"total_file_count" json:"total_file_count"`
+	TotalSizeBytes     int64               `yaml:"total_size_bytes" json:"total_size_bytes"`
 
 	// Metadata
 	SubmittedBy string   `yaml:"submitted_by" json:"submitted_by"` // User email
@@ -56,15 +58,36 @@ type EvidenceSubmission struct {
 	TugboatResponse *TugboatSubmissionResponse `yaml:"tugboat_response,omitempty" json:"tugboat_response,omitempty"`
 }
 
+// EvidenceUpload records the outcome of one local file in an upload attempt.
+type EvidenceUpload struct {
+	Filename string `yaml:"filename" json:"filename"`
+	SHA256   string `yaml:"sha256,omitempty" json:"sha256,omitempty"`
+	Status   string `yaml:"status" json:"status"`
+	Reason   string `yaml:"reason,omitempty" json:"reason,omitempty"`
+}
+
+// RetrievedArtifact records an archived item fetched from a provider.
+type RetrievedArtifact struct {
+	Provider     string    `yaml:"provider,omitempty" json:"provider,omitempty"`
+	AttachmentID string    `yaml:"attachment_id" json:"attachment_id"`
+	URL          string    `yaml:"url,omitempty" json:"url,omitempty"`
+	Filename     string    `yaml:"filename" json:"filename"`
+	RelativePath string    `yaml:"relative_path" json:"relative_path"`
+	SHA256       string    `yaml:"sha256" json:"sha256"`
+	RetrievedAt  time.Time `yaml:"retrieved_at" json:"retrieved_at"`
+}
+
 // EvidenceFileRef references a single evidence file
 type EvidenceFileRef struct {
-	Filename          string   `yaml:"filename" json:"filename"`           // 01_terraform_iam_roles.md
-	RelativePath      string   `yaml:"relative_path" json:"relative_path"` // evidence/ET-0001/2025-Q4/01_terraform_iam_roles.md
-	Title             string   `yaml:"title" json:"title"`
-	Source            string   `yaml:"source" json:"source"` // terraform-scanner, github-permissions
-	SizeBytes         int64    `yaml:"size_bytes" json:"size_bytes"`
-	ChecksumSHA256    string   `yaml:"checksum_sha256" json:"checksum_sha256"`
-	ControlsSatisfied []string `yaml:"controls_satisfied,omitempty" json:"controls_satisfied,omitempty"` // CC6.8, AC-01
+	Filename          string     `yaml:"filename" json:"filename"`           // 01_terraform_iam_roles.md
+	RelativePath      string     `yaml:"relative_path" json:"relative_path"` // evidence/ET-0001/2025-Q4/01_terraform_iam_roles.md
+	Title             string     `yaml:"title" json:"title"`
+	Source            string     `yaml:"source" json:"source"` // terraform-scanner, github-permissions
+	SizeBytes         int64      `yaml:"size_bytes" json:"size_bytes"`
+	ChecksumSHA256    string     `yaml:"checksum_sha256" json:"checksum_sha256"`
+	AcceptedAt        *time.Time `yaml:"accepted_at,omitempty" json:"accepted_at,omitempty"`
+	ArchivePending    bool       `yaml:"archive_pending,omitempty" json:"archive_pending,omitempty"`
+	ControlsSatisfied []string   `yaml:"controls_satisfied,omitempty" json:"controls_satisfied,omitempty"` // CC6.8, AC-01
 }
 
 // ValidationError represents a validation failure or warning
@@ -136,13 +159,15 @@ type SubmissionHistory struct {
 
 // SubmissionHistoryEntry is a single submission attempt
 type SubmissionHistoryEntry struct {
-	SubmissionID string    `yaml:"submission_id" json:"submission_id"`
-	SubmittedAt  time.Time `yaml:"submitted_at" json:"submitted_at"`
-	SubmittedBy  string    `yaml:"submitted_by" json:"submitted_by"`
-	Status       string    `yaml:"status" json:"status"` // submitted, accepted, rejected
-	FileCount    int       `yaml:"file_count" json:"file_count"`
-	Notes        string    `yaml:"notes,omitempty" json:"notes,omitempty"`
-	BatchID      string    `yaml:"batch_id,omitempty" json:"batch_id,omitempty"`
+	SubmissionID string                     `yaml:"submission_id" json:"submission_id"`
+	SubmittedAt  time.Time                  `yaml:"submitted_at" json:"submitted_at"`
+	SubmittedBy  string                     `yaml:"submitted_by" json:"submitted_by"`
+	Status       string                     `yaml:"status" json:"status"` // submitted, accepted, rejected
+	FileCount    int                        `yaml:"file_count" json:"file_count"`
+	Response     *TugboatSubmissionResponse `yaml:"response,omitempty" json:"response,omitempty"`
+	Uploads      []EvidenceUpload           `yaml:"uploads,omitempty" json:"uploads,omitempty"`
+	Notes        string                     `yaml:"notes,omitempty" json:"notes,omitempty"`
+	BatchID      string                     `yaml:"batch_id,omitempty" json:"batch_id,omitempty"`
 }
 
 // ValidationResult represents the complete validation result

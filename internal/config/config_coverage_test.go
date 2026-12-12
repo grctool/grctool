@@ -66,14 +66,15 @@ func TestStoragePaths_ResolveRelativeTo(t *testing.T) {
 	t.Run("resolves relative paths", func(t *testing.T) {
 		t.Parallel()
 		sp := StoragePaths{
-			Docs:         "docs",
-			Evidence:     "evidence",
-			Cache:        ".cache",
-			Prompts:      "prompts",
-			PoliciesJSON: "docs/policies/json",
-			PromptCache:  ".cache/prompts",
-			SummaryCache: ".cache/summaries",
-			ToolCache:    ".cache/tool_outputs",
+			Docs:                  "docs",
+			Evidence:              "evidence",
+			Cache:                 ".cache",
+			Prompts:               "prompts",
+			PoliciesJSON:          "docs/policies/json",
+			EvidenceTasksMarkdown: "docs/evidence_tasks/markdown",
+			PromptCache:           ".cache/prompts",
+			SummaryCache:          ".cache/summaries",
+			ToolCache:             ".cache/tool_outputs",
 		}
 		result := sp.ResolveRelativeTo(baseDir)
 
@@ -82,6 +83,7 @@ func TestStoragePaths_ResolveRelativeTo(t *testing.T) {
 		assert.Equal(t, filepath.Join(baseDir, ".cache"), result.Cache)
 		assert.Equal(t, filepath.Join(baseDir, "prompts"), result.Prompts)
 		assert.Equal(t, filepath.Join(baseDir, "docs/policies/json"), result.PoliciesJSON)
+		assert.Equal(t, filepath.Join(baseDir, "docs/evidence_tasks/markdown"), result.EvidenceTasksMarkdown)
 	})
 
 	t.Run("preserves absolute paths", func(t *testing.T) {
@@ -128,7 +130,9 @@ func TestConfig_Validate_InvalidAuthMode(t *testing.T) {
 	}
 	err := cfg.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "auth_mode must be 'form' or 'browser'")
+	assert.Contains(t, err.Error(), "tugboat.auth_mode")
+	assert.Contains(t, err.Error(), "form or browser")
+	assert.NotContains(t, err.Error(), "invalid")
 }
 
 func TestConfig_Validate_DefaultValues(t *testing.T) {
@@ -169,7 +173,9 @@ func TestConfig_Validate_InvalidDefaultFormat(t *testing.T) {
 	}
 	err := cfg.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "default_format must be 'csv' or 'markdown'")
+	assert.Contains(t, err.Error(), "evidence.generation.default_format")
+	assert.Contains(t, err.Error(), "csv or markdown")
+	assert.NotContains(t, err.Error(), "xml")
 }
 
 func TestConfig_Validate_GoogleDocsEnabled_MissingCredentials(t *testing.T) {
@@ -248,7 +254,9 @@ func TestConfig_Validate_InvalidTerraformPath(t *testing.T) {
 	}
 	err := cfg.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "atmos_path does not exist")
+	assert.Contains(t, err.Error(), "evidence.terraform.atmos_path")
+	assert.Contains(t, err.Error(), "existing path")
+	assert.NotContains(t, err.Error(), "/nonexistent/path")
 }
 
 func TestConfig_Validate_InvalidRepoPath(t *testing.T) {
@@ -265,7 +273,9 @@ func TestConfig_Validate_InvalidRepoPath(t *testing.T) {
 	}
 	err := cfg.Validate()
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "repo_path does not exist")
+	assert.Contains(t, err.Error(), "evidence.terraform.repo_path")
+	assert.Contains(t, err.Error(), "existing path")
+	assert.NotContains(t, err.Error(), "/nonexistent/repo")
 }
 
 func TestConfig_Validate_InterpolationDefaultsExtended(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestIndexList_RejectsUnknownTypeAndProvider(t *testing.T) {
@@ -80,6 +81,11 @@ interpolation:
 		Status:      "implemented",
 	}
 	require.NoError(t, store.SaveControl(control))
+	require.NoError(t, store.SaveEvidenceTask(&domain.EvidenceTask{
+		ID:       "et-1",
+		Name:     "Quarterly access review",
+		Controls: []string{"ctrl-1"},
+	}))
 
 	stdout := new(bytes.Buffer)
 	stderr := new(bytes.Buffer)
@@ -90,6 +96,8 @@ interpolation:
 
 	assert.NotEmpty(t, stdout.String())
 	assert.Contains(t, stdout.String(), "Test Control")
+	assert.Contains(t, stdout.String(), "## Related evidence tasks")
+	assert.Contains(t, stdout.String(), "Quarterly access review")
 	assert.Empty(t, stderr.String())
 }
 
@@ -108,4 +116,53 @@ func TestSyncStatus_RejectsUnknownType(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid --type")
 	assert.Contains(t, err.Error(), "policy")
+}
+
+func TestSyncStatus_FiltersByProvider(t *testing.T) {
+	tempDir := t.TempDir()
+	setupIndexTestConfig(t, tempDir)
+
+	store, err := storage.NewStorage(config.StorageConfig{DataDir: tempDir})
+	require.NoError(t, err)
+	require.NoError(t, store.SavePolicy(&domain.Policy{
+		ID:          "pol-tb",
+		Name:        "Tugboat policy",
+		ExternalIDs: map[string]string{"tugboat": "500001"},
+	}))
+	require.NoError(t, store.SaveControl(&domain.Control{
+		ID:   "ctrl-gd",
+		Name: "Drive control",
+		SyncMetadata: &domain.SyncMetadata{
+			LastSyncTime: map[string]time.Time{"gdrive": time.Now().UTC()},
+		},
+	}))
+
+	run := func(args ...string) (string, error) {
+		cmd := &cobra.Command{Use: "status", RunE: runSyncStatus}
+		cmd.Flags().String("type", "", "")
+		cmd.Flags().String("provider", "", "")
+		cmd.Flags().Bool("conflicts", false, "")
+		cmd.Flags().Bool("stale", false, "")
+		cmd.Flags().Bool("json", false, "")
+		cmd.Flags().String("stale-after", "7d", "")
+		out := new(bytes.Buffer)
+		cmd.SetOut(out)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+
+	out, err := run("--provider", "gdrive")
+	require.NoError(t, err)
+	assert.Contains(t, out, "ctrl-gd")
+	assert.NotContains(t, out, "pol-tb")
+
+	out, err = run("--provider", "tugboat")
+	require.NoError(t, err)
+	assert.Contains(t, out, "pol-tb")
+	assert.NotContains(t, out, "ctrl-gd")
+
+	_, err = run("--provider", "not-a-provider")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid --provider")
 }

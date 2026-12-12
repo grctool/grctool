@@ -19,7 +19,7 @@ backfill: true
 |-------|-------|
 | Status | Implemented (backfilled; gaps recorded below) |
 | Priority | P1 |
-| Provider scope | Tugboat-scoped as shipped — see *Provider Scope Decision* |
+| Provider scope | Registry-based retrieval with a Tugboat adapter |
 | Implementation | `cmd/evidence_download.go`, `internal/tugboat/submissions.go`, `internal/naming/evidence_paths.go`, `internal/registry/` |
 
 **Implementation status (2026-08-27):** `grctool evidence download` is live,
@@ -29,14 +29,6 @@ downloads file attachments through signed URLs, fetches URL submissions
 markdown with a provenance header, and files everything under the per-task,
 per-window `archive/` subfolder that the evidence scanner already understands.
 It was merged without a feature spec; this document is the backfill.
-
-Gaps between shipped behavior and what the feature ought to be are recorded
-honestly as unchecked acceptance criteria and collected under *Known Gaps*:
-retrieval does not route through the provider-neutral
-`interfaces.EvidenceSubmitter` port that `grctool sync` already uses. (The
-default-query date truncation, missing file-attachment provenance, and
-missing `--list-only --output json` gaps have since been closed — see G1,
-G2, and G3.)
 
 ---
 
@@ -79,54 +71,12 @@ trust.
 
 ## Provider Scope Decision
 
-**Decision: this spec describes retrieval as explicitly Tugboat-scoped for now,
-with provider-neutral retrieval recorded as an unimplemented criterion (US-117)
-rather than as shipped behavior.**
-
-The judgment is forced by the code, not by preference:
-
-1. `runEvidenceDownload` constructs a concrete `tugboat.NewClient(&cfg.Tugboat, nil)`
-   directly. There is no registry lookup, no capability check, and no provider
-   selection flag. Pointing it at AccountableHQ or Google Drive is not a
-   configuration change; it is a rewrite of the command.
-2. Every query goes through `tugboat.Client.GetEvidenceAttachmentsByTask` /
-   `GetEvidenceAttachmentsByTaskAndWindow`, which speak Tugboat's
-   `org_evidence_attachment` endpoint and its `observation_period` query
-   semantics.
-3. The command requires a **numeric** task ID: it calls `strconv.Atoi(task.ID)`
-   and skips any task whose ID does not parse, printing a warning. Entities
-   native to GRCTool, or sourced from a provider with non-numeric IDs, are
-   structurally unreachable. This is the sharpest evidence of coupling — the
-   command's addressing model is Tugboat's, not the master index's.
-4. URL handling contains Tugboat-specific behavior by design:
-   `handleTugboatSPAURL` recognizes `tugboatlogic.com` policy/control/evidence
-   URLs and resolves them through the Tugboat API into markdown rather than
-   scraping the SPA shell.
-
-Presenting this as provider-neutral would be an aspiration. This spec
-describes what ships.
-
-**However**, the provider-neutral abstraction this feature should eventually sit
-on already exists and is already in use elsewhere:
-`interfaces.EvidenceSubmitter` (`internal/interfaces/provider.go`) declares
-`ListAttachments(ctx, taskID, opts) ([]Attachment, int, error)` and
-`DownloadAttachment(ctx, attachmentID) (io.ReadCloser, string, error)` over a
-provider-neutral `interfaces.Attachment`, implemented by
-`internal/providers/tugboat/evidence_submitter.go`. `SyncService.syncSubmissions`
-resolves that port from the registry and archives attachments through it
-(`syncSubmissionsViaProvider` → `saveInterfaceAttachmentsForTask`), falling back
-to the legacy direct-client path only when no provider implements it.
-
-So the target state is not speculative: `evidence download` should resolve an
-`EvidenceSubmitter` from the provider registry exactly as sync does, take a
-`--provider` flag, and address tasks by their master-index reference ID. That is
-US-117, and it is unchecked. Note that even sync's provider path currently hard-codes
-`resolveEvidenceSubmitter("tugboat")`, so provider selection is a gap on both
-surfaces.
-
-Per the vision's "Provider-neutral core" principle, Tugboat is not privileged in
-the domain model — but it *is* privileged in this command today, and the spec
-says so.
+The command resolves a registered `interfaces.EvidenceSubmitter`. It selects the only
+capable provider automatically and accepts `--provider` when multiple providers
+can serve evidence. Local task references resolve to provider IDs through the
+master index. The Tugboat adapter handles its signed download URLs and resolves
+its application links through the API. Loopback tests exercise the Tugboat
+integration. Live tenant validation remains outstanding.
 
 ---
 
@@ -134,16 +84,16 @@ says so.
 
 ### Functional Requirements
 
-- FR-001: Retrieve evidence submissions for a single task via `grctool evidence download <task-ref>`, accepting an `ET-NNNN` reference (case-insensitive) or a numeric Tugboat task ID
-- FR-002: Bulk selection across many tasks via `--category` (`risk`, `access-review`, `training`, `termination`), `--search <keyword>`, or `--all`
-- FR-003: Window selection via `--window YYYY-Qn`, translated to a Tugboat observation period
+- FR-001: Retrieve evidence submissions for a single task via `grctool evidence download <task-ref>`, accepting an `ET-NNNN` reference (case-insensitive) or a provider-native task ID
+- FR-002: Bulk selection across many tasks via `--category` (configured categories with built-in defaults), `--search <keyword>`, or `--all`
+- FR-003: Window selection via `--window` with a year, half-year, quarter, or month
 - FR-004: Explicit date-range selection via `--start-date` / `--end-date` (`YYYY-MM-DD`), each defaulting to an open bound when only one is supplied
 - FR-005: Inventory mode via `--list-only`, showing available submissions without writing files
 - FR-006: Artifact-class filter via `--type file|url|text`
 - FR-007: Retrieval of three artifact classes: file attachments (fetched through the provider's signed download URL), URL submissions (content fetched and saved), and text-only submissions (rendered to markdown)
 - FR-008: Tugboat SPA URLs for policies, controls, and evidence tasks are resolved through the API and saved as markdown rather than stored as an unusable SPA page
 - FR-009: Archive layout `{data_dir}/evidence/{task-dir}/{YYYY-Qn}/archive/`, with the window derived from each submission's collected date
-- FR-010: Idempotent re-run — an artifact whose destination file already exists is skipped and counted, unless `--force` is given
+- FR-010: Idempotent re-run — a recorded artifact with a matching checksum is skipped unless `--force` is given
 - FR-011: Provenance header on rendered text submissions: submitter display name, submitted date, collected date, integration type/subtype, and submission ID
 - FR-012: Fallback URL reference file when a URL fetch fails, recording the URL, notes, collected date, and the download error
 - FR-013: Output control via `--output table|json|quiet` and a run summary reporting tasks processed, files downloaded, bytes, skips, URL and text artifacts, and errors
@@ -153,7 +103,7 @@ says so.
 
 ### Non-Functional Requirements
 
-- **Security**: File attachments are fetched from provider-issued signed URLs; destination paths are created through `safeCreateFile`, which validates the path against the destination directory to prevent traversal from provider-supplied filenames. Provider credentials never appear in archived artifacts.
+- **Security**: File attachments are fetched from provider-issued signed URLs; provider names are reduced to safe basenames, metadata names are reserved, and downloads are staged in the archive before publication. Provider credentials never appear in archived artifacts.
 - **Reliability**: A failure on one task, one attachment, or one URL never aborts the run; each is counted and reported in the summary.
 - **Idempotence**: Re-running the same retrieval performs no redundant downloads of file and text artifacts and does not duplicate archive contents.
 - **Performance**: Attachment listing is paginated automatically at 100 records per page with newest-first ordering; downloads stream to disk rather than buffering whole files in memory.
@@ -176,7 +126,7 @@ says so.
 - [x] File attachments, URL submissions, and text-only submissions are all handled
 - [x] Artifacts are written under `{data_dir}/evidence/{task-dir}/{window}/archive/`
 - [x] A task reference that does not resolve fails with actionable guidance (`grctool sync`, `grctool evidence list`)
-- [ ] Tasks whose master-index ID is not a numeric provider ID can be retrieved — currently such tasks are skipped with a warning and counted as errors
+- [x] Tasks whose master-index ID is not a numeric provider ID can be retrieved — provider-native IDs resolve from `ExternalIDs`; unlinked local tasks report nothing to download (`TestEvidenceDownload_NativeTaskWithoutProviderIDIsNothingToDownload`)
 
 ### US-112: Inventory Submissions Before Downloading [FEAT-011]
 
@@ -204,7 +154,7 @@ says so.
 - [x] `--start-date` / `--end-date` accept an explicit `YYYY-MM-DD` range
 - [x] Supplying only one bound leaves the other open
 - [x] Retrieved artifacts are filed into the window directory derived from each submission's own collected date, so a mixed result set lands in the correct windows
-- [ ] An unparseable `--window` value is rejected — it currently falls back silently to an all-time range, so a typo quietly changes the meaning of the run
+- [x] An unparseable `--window` value is rejected — with valid forms (`TestEvidenceDownload_InvalidWindowShowsAcceptedForms`, `TestWindowToDateRangeRejectsInvalidAndSupportsSharedForms`)
 
 ### US-114: Retrieve Evidence Across a Class of Tasks [FEAT-011]
 
@@ -220,7 +170,7 @@ says so.
 - [x] An unknown category is rejected before any network call, listing the valid categories
 - [x] A selector that matches no tasks fails with a message naming the selector that matched nothing
 - [x] Invoking the command with no task, category, search, or `--all` fails with guidance rather than doing something surprising
-- [ ] Categories are configurable — the four category keyword sets are hard-coded in `cmd/evidence_download.go` and cannot be extended per organization
+- [x] Categories are configurable (`TestConfiguredEvidenceCategories`)
 
 ### US-115: Preserve Provenance of Retrieved Evidence [FEAT-011]
 
@@ -234,8 +184,8 @@ says so.
 - [x] A URL submission that cannot be fetched leaves a reference file recording the URL, notes, collected date, and the error
 - [x] The window directory an artifact is filed under encodes its collection period
 - [x] File attachments carry a provenance record — a downloaded file's `<filename>.provenance.json` sidecar records submission ID, submitter, collected date, and submitted-on date (see G2 in *Known Gaps*)
-- [ ] Retrieval writes submission metadata into `archive/.submission/` the way `grctool sync` does via `SaveSubmissionToSubfolder` / `SaveSubmissionHistoryToSubfolder`, so the evidence scanner reports submission status for downloaded windows
-- [ ] Archived artifacts are checksummed so later tampering or truncation is detectable
+- [x] Retrieval writes submission metadata into `archive/.submission/` using the same storage methods as sync (`TestDownloadAttachmentsWithSubmitter_SavesChecksumsAndRetrievalMetadata`)
+- [x] Archived artifacts are checksummed so later tampering or truncation is detectable
 
 ### US-116: Re-Run Retrieval Safely [FEAT-011]
 
@@ -245,11 +195,11 @@ says so.
 
 **Acceptance Criteria:**
 
-- [x] File attachments whose destination already exists are skipped and counted as skipped
-- [x] Text submissions whose rendered file already exists are skipped and counted
+- [x] File attachments with matching recorded checksums are counted as skipped
+- [x] Text submissions with matching recorded checksums are counted as skipped
 - [x] `--force` re-downloads and overwrites existing artifacts
 - [x] The summary distinguishes downloaded from skipped artifacts
-- [ ] URL submissions are also skipped when already retrieved — the URL path performs no existence check, so every run re-fetches URL content regardless of `--force`
+- [x] URL submissions are also skipped when already retrieved — skip only when URL and local checksum still match; `--force` retrieves again (`TestDownloadAttachmentsWithSubmitter_URLSkipsOnlyMatchingVerifiedArtifact`)
 
 ### US-117: Retrieve Evidence Through the Provider Registry [FEAT-011]
 
@@ -259,30 +209,34 @@ says so.
 
 **Acceptance Criteria:**
 
-- [ ] `evidence download` resolves an `interfaces.EvidenceSubmitter` from the provider registry instead of constructing `tugboat.Client` directly
-- [ ] A `--provider` flag selects which registered provider to retrieve from; with no flag, providers whose capabilities include evidence tasks are used
-- [ ] A provider that does not implement `EvidenceSubmitter` is reported as unsupported rather than failing obscurely
-- [ ] Tasks are addressed by master-index reference ID, with the provider-native ID resolved from `ExternalIDs[provider]`, removing the numeric-ID requirement
-- [ ] Attachments are handled as provider-neutral `interfaces.Attachment` values, with Tugboat SPA-URL resolution living behind the Tugboat provider rather than in the command
-- [ ] `SyncService.resolveEvidenceSubmitter` no longer hard-codes `"tugboat"`, so both retrieval surfaces select providers the same way
+- [x] `evidence download` resolves an `interfaces.EvidenceSubmitter` from the provider registry instead of constructing `tugboat.Client` directly
+- [x] A `--provider` flag selects which registered provider to retrieve from; with no flag, providers whose capabilities include evidence tasks are used
+- [x] A provider that does not implement `EvidenceSubmitter` is reported as unsupported rather than failing obscurely
+- [x] Tasks are addressed by master-index reference ID, with the provider-native ID resolved from `ExternalIDs[provider]`, removing the numeric-ID requirement
+- [x] Attachments are handled as provider-neutral `interfaces.Attachment` values, with Tugboat SPA-URL resolution living behind the Tugboat provider rather than in the command
+- [x] `SyncService.resolveEvidenceSubmitter` no longer hard-codes `"tugboat"`, so both retrieval surfaces select providers the same way
 
-*This story documents the target state and is entirely unimplemented. See
-**Provider Scope Decision** for why the shipped command is Tugboat-scoped.*
+Providers without the evidence submission capability receive an actionable error.
+
 
 ---
 
 ## Edge Cases and Error Handling
 
 - **Task not found locally**: fails immediately with remediation steps (run `grctool sync`, verify the task exists upstream, list tasks)
-- **Non-numeric task ID**: the task is skipped with a warning and counted as an error; the run continues
+- **Local task without provider ID**: reports that there is nothing to download; the run continues
 - **Attachment query fails for one task**: warning printed, error counted, next task processed
 - **Signed download URL fetch returns non-200**: that attachment is counted as an error; other attachments continue
-- **URL fetch fails**: a URL reference file capturing the URL, notes, collected date, and error is written instead, and counted as a URL artifact rather than an error
-- **Attachment with an empty original filename**: falls back to `attachment_{id}` so the artifact is still archived
+- **URL fetch fails**: a replaceable reference records the missing document, URL, notes, collected date, and error. The command reports failure and retries on the next run
+- **Duplicate filenames**: the first artifact keeps its basename. Later artifacts receive the attachment ID before the extension, and reruns reuse recorded names.
+- **Interrupted transfer**: the final name is published only after the temporary file is complete. Transfers with a declared length are checked before publication.
+- **Unrecorded local file**: retrieval compares the provider content with the local file before recording a checksum.
+- **Different local file**: retrieval preserves it, reports its filename, and exits with an error. Use `--force` to replace it.
+- **Reserved or empty filename**: attachments fall back to `attachment_{id}`.
 - **Submission with an unparseable collected date**: the window falls back to the current quarter, so the artifact is archived rather than dropped
 - **Archive directory cannot be created**: that window is skipped with an error; other windows continue
 - **Submission with neither file, URL, nor notes**: silently produces no artifact — it is counted in the query total but nothing is written
-- **Invalid `--type` or `--category`**: rejected before any config load or network call
+- **Invalid `--type` or `--category`**: rejected before querying the provider
 
 ---
 
@@ -293,17 +247,12 @@ than papered over. Each maps to an unchecked criterion above.
 
 | # | Gap | Evidence | Impact |
 |---|-----|----------|--------|
-| G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `internal/tugboat/observation_period.go` computes an all-history window relative to now (grctool-3732432f) | Current-period evidence is no longer silently omitted when no `--window` is passed. |
-| G2 | ~~Downloaded file attachments carry no provenance~~ **Satisfied** | `downloadAttachments` writes a `<filename>.provenance.json` sidecar (via `buildAttachmentProvenance`) recording submitter, submission ID, collected date, and submitted-on date for every downloaded file attachment; missing sidecars are backfilled for previously downloaded files without re-downloading (grctool-4bf5e9ac) | File attachments now carry the same provenance as text submissions. |
+| G1 | ~~Default query truncated at 2025-12-31~~ **Satisfied** | `GetEvidenceAttachmentsByTaskAndWindow` sends the requested range and defaults the end to the current day | Current-period evidence is no longer silently omitted when no `--window` is passed. |
+| G2 | ~~Downloaded file attachments carry no provenance~~ **Satisfied** | `downloadAttachmentsWithSubmitter` writes a `<filename>.provenance.json` sidecar (via `buildAttachmentProvenance`) recording submitter, submission ID, collected date, and submitted-on date for every downloaded file attachment; missing sidecars are backfilled after comparing previously unrecorded files with the provider (grctool-4bf5e9ac) | File attachments now carry the same provenance as text submissions. |
 | G3 | ~~`--output json` produces no JSON~~ **Satisfied** | `displaySubmissions` builds one `submissionRow` per attachment (via `buildSubmissionRows`, shared with the table renderer) and, for `--list-only --output json`, marshals a `submissionsListDocument` (task ref, task name, submissions, totals) to `cmd.OutOrStdout()`; per-task headers and the run summary are suppressed outside `table` format (grctool-8637c572) | `--list-only --output json` is now parseable by downstream tooling. |
-| G4 | Retrieval bypasses the provider-neutral `EvidenceSubmitter` port | `runEvidenceDownload` constructs `tugboat.Client` directly, while `SyncService.syncSubmissions` resolves `interfaces.EvidenceSubmitter` from the registry | Two retrieval paths with different abstraction levels. The command cannot serve any provider but Tugboat, and cannot address tasks by master-index ID. |
+| G4 | ~~Retrieval bypasses the provider-neutral `EvidenceSubmitter` port~~ **Satisfied** | Both retrieval and sync resolve providers from the registry; coverage includes provider selection and task external IDs | Any configured provider implementing the port can serve retrieval. |
 
-Secondary observations: an unparseable `--window` silently degrades to an
-all-time range; URL artifacts are re-fetched on every run because the URL path
-has no existence check; the four `--category` keyword sets are hard-coded; and
-`isTextOnlySubmission` in `cmd/evidence_download.go` is unreferenced outside
-tests (the inline filter logic in `filterAttachmentsByType` is what actually runs,
-and it treats any attachment object as a file regardless of type).
+Retrieval now rejects malformed windows, supports configurable category keywords, and tracks URL retrieval checksums in submission metadata. A failed URL fetch is retried on a later run.
 
 ---
 
@@ -312,12 +261,12 @@ and it treats any attachment object as a file regardless of type).
 | Metric | Target | Status |
 |--------|--------|--------|
 | Retrieval completeness within an explicit window | 100% of provider submissions in the requested window archived | Met when `--window` or a date range is supplied |
-| Retrieval completeness with no date flags | 100% of submissions archived | **Not met** — truncated at 2025-12-31 (G1) |
-| Idempotence | Re-run downloads zero file or text artifacts already present | Met for files and text; not met for URLs |
+| Retrieval completeness with no date flags | 100% of submissions archived | Covered by all-history pagination tests (G1) |
+| Idempotence | Re-run downloads zero file or text artifacts already present | Covered for files, text and URLs with matching checksums |
 | Error isolation | One failing task or attachment never aborts a run | Met |
 | Provenance coverage | 100% of archived artifacts carry submitter, collected date, and submission ID | **Met** — text submissions via markdown header, file attachments via `.provenance.json` sidecar (G2) |
 | Machine-readable output | `--output json` parseable by downstream tooling | **Met** — `--list-only --output json` (G3) |
-| Provider neutrality | Retrieval works for any registered provider implementing `EvidenceSubmitter` | **Not met** (G4) |
+| Provider neutrality | Retrieval works for any registered provider implementing `EvidenceSubmitter` | Implemented; live provider validation remains outstanding |
 
 ---
 
@@ -335,7 +284,7 @@ and it treats any attachment object as a file regardless of type).
 ## Out of Scope
 
 - Pushing evidence to a provider (see FEAT-010)
-- Retrieval from AccountableHQ, Google Drive, or any non-Tugboat provider (US-117 records the intended path; nothing ships)
+- Live tenant validation for non-Tugboat providers
 - Bulk archive of submissions across all tasks as part of `grctool sync` — that path exists in `SyncService.syncSubmissions` and belongs to FEAT-007
 - Deduplicating an artifact that appears under several tasks or windows
 - Redaction or classification of retrieved artifacts

@@ -434,6 +434,12 @@ func (f Folders) Unclear(taskRef string) []UnclearTaskFolder {
 	return out
 }
 
+// UnclearFolder says why the folder name is unclear, if it is.
+func (f Folders) UnclearFolder(name string) (UnclearTaskFolder, bool) {
+	owner := f.owners[name]
+	return owner.unclear, owner.form == UnclearFolder
+}
+
 // TaskDirs returns the existing directories that hold a task's evidence: older
 // directories first, then the <ref> directory. A symbolic link to a directory
 // counts. Unclear folders that could be the task's are reported on stderr and

@@ -463,3 +463,79 @@ func TestPolicyCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyList_ShowsReference(t *testing.T) {
+	tempDir := t.TempDir()
+	store, err := storage.NewStorage(config.StorageConfig{DataDir: tempDir})
+	if err != nil {
+		t.Fatalf("Failed to create test storage: %v", err)
+	}
+	if err := store.SavePolicy(&domain.Policy{
+		ID:          "POL-001",
+		ReferenceID: "AC-1",
+		Name:        "Access Control",
+		Framework:   "SOC2",
+		Status:      "active",
+		UpdatedAt:   time.Date(2024, time.March, 15, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("Failed to save policy: %v", err)
+	}
+	if err := store.SavePolicy(&domain.Policy{
+		ID:        "POL-002",
+		Name:      "No Reference",
+		Framework: "SOC2",
+		Status:    "draft",
+		UpdatedAt: time.Date(2024, time.March, 16, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("Failed to save policy: %v", err)
+	}
+
+	configContent := fmt.Sprintf(`storage:
+  data_dir: %s
+logging:
+  level: "warn"
+interpolation:
+  enabled: false
+`, tempDir)
+	if err := os.WriteFile(filepath.Join(tempDir, ".grctool.yaml"), []byte(configContent), 0644); err != nil {
+		t.Fatalf("Failed to write config: %v", err)
+	}
+	oldWd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(oldWd) })
+	if err := os.Chdir(tempDir); err != nil {
+		t.Fatal(err)
+	}
+	viper.Reset()
+	viper.AddConfigPath(".")
+	viper.SetConfigType("yaml")
+	viper.SetConfigName(".grctool")
+	if err := viper.ReadInConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := &cobra.Command{Use: "list", RunE: runPolicyList}
+	cmd.Flags().String("framework", "", "")
+	cmd.Flags().String("status", "", "")
+	cmd.Flags().Bool("details", false, "")
+	var output strings.Builder
+	cmd.SetOut(&output)
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("policy list: %v", err)
+	}
+	text := output.String()
+	if !strings.Contains(text, "REFERENCE") {
+		t.Fatalf("policy list should show a reference column:\n%s", text)
+	}
+	if !strings.Contains(text, "AC-1") {
+		t.Fatalf("policy list should show reference AC-1:\n%s", text)
+	}
+	if !strings.Contains(text, "POL-001") {
+		t.Fatalf("policy list should still show the internal ID:\n%s", text)
+	}
+	if !strings.Contains(text, "POL-002") {
+		t.Fatalf("policy list should show POL-002:\n%s", text)
+	}
+}

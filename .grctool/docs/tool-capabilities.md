@@ -29,30 +29,30 @@ grctool tool <tool-name> --help
 
 ### Terraform Infrastructure Tools
 
-#### `terraform-security-indexer`
+#### `terraform-scanner`
 **Purpose**: Fast infrastructure security scanning with indexed queries
 **Use When**: You need quick lookups of security configurations
 **Evidence Tasks**: Infrastructure security, access controls, encryption policies
 
 ```bash
 # Query specific control mappings
-grctool tool terraform-security-indexer --query-type control_mapping
+grctool tool terraform-scanner
 
 # Search for specific security configurations
-grctool tool terraform-security-indexer --query-type search --search-term "encryption"
+grctool tool terraform-scanner --pattern encryption
 ```
 
-#### `terraform-security-analyzer`
+#### `terraform-hcl-parser`
 **Purpose**: Deep security analysis of Terraform configurations
 **Use When**: You need comprehensive security assessments
 **Evidence Tasks**: Security control analysis, risk assessment
 
 ```bash
 # Analyze all security domains
-grctool tool terraform-security-analyzer --security-domain all
+grctool tool terraform-hcl-parser security
 
 # Focus on specific domain
-grctool tool terraform-security-analyzer --security-domain access_control
+grctool tool terraform-hcl-parser security
 ```
 
 #### `terraform-hcl-parser`
@@ -65,14 +65,14 @@ grctool tool terraform-security-analyzer --security-domain access_control
 **Use When**: You need code examples for auditors
 **Evidence Tasks**: Configuration examples, security settings
 
-#### `terraform-atmos-analyzer`
+#### `atmos-stack-analyzer`
 **Purpose**: Multi-environment stack analysis (Atmos framework)
 **Use When**: You use Atmos for environment management
 **Evidence Tasks**: Multi-environment consistency, configuration management
 
 ```bash
 # Analyze all stacks
-grctool tool terraform-atmos-analyzer --stack all
+grctool tool atmos-stack-analyzer
 ```
 
 #### `terraform-query-interface`
@@ -265,14 +265,14 @@ grctool tool github-permissions --repository org/repo | \
 
 | Evidence Type | Recommended Tools |
 |---------------|-------------------|
-| **Infrastructure Security** | `terraform-security-indexer`, `terraform-security-analyzer` |
+| **Infrastructure Security** | `terraform-scanner`, `terraform-hcl-parser` |
 | **Access Controls** | `github-permissions`, `github-deployment-access` |
 | **CI/CD Security** | `github-workflow-analyzer`, `github-security-features` |
 | **Code Review** | `github-review-analyzer` |
 | **Policy Documentation** | `google-workspace` (docs), `policy-summary-generator` |
 | **Training Records** | `google-workspace` (forms, sheets) |
 | **Access Reviews** | `google-workspace` (sheets), `github-permissions` |
-| **Multi-Environment** | `terraform-atmos-analyzer` |
+| **Multi-Environment** | `atmos-stack-analyzer` |
 
 ### By Automation Level
 
@@ -323,10 +323,10 @@ grctool tool evidence-writer --task-ref ET-0047 --title "Security Features" --fi
 grctool evidence generate ET-0023 --window 2025-Q4
 
 # 2. Run security indexer (for analysis)
-grctool tool terraform-security-indexer --query-type all > /tmp/infra-security.json
+grctool tool terraform-scanner > /tmp/infra-security.json
 
 # 3. Deep security analysis (for analysis)
-grctool tool terraform-security-analyzer --security-domain all > /tmp/security-analysis.json
+grctool tool terraform-hcl-parser security > /tmp/security-analysis.json
 
 # 4. With Claude Code: analyze JSON and write markdown evidence
 # Claude reads the JSON outputs and creates comprehensive summaries
@@ -381,7 +381,7 @@ grctool tool <tool-name> --help
 
 # Examples:
 grctool tool github-permissions --help
-grctool tool terraform-security-indexer --help
+grctool tool terraform-scanner --help
 ```
 
 ### Test Tool Availability

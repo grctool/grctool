@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/providers"
@@ -80,9 +81,9 @@ const providerStatusCauseMaxLen = 40
 // printProviderStatusTable renders provider info as a human-readable table,
 // including the truncated cause for any unhealthy provider.
 func printProviderStatusTable(cmd *cobra.Command, infos []interfaces.ProviderInfo) {
-	cmd.Printf("%-20s %-12s %-10s %-10s %-10s %-8s %s\n",
-		"PROVIDER", "HEALTH", "POLICIES", "CONTROLS", "EVIDENCE", "WRITE", "CAUSE")
-	cmd.Println(strings.Repeat("-", 90))
+	cmd.Printf("%-20s %-12s %-10s %-10s %-10s %-8s %-22s %s\n",
+		"PROVIDER", "HEALTH", "POLICIES", "CONTROLS", "EVIDENCE", "WRITE", "LAST CHECKED", "CAUSE")
+	cmd.Println(strings.Repeat("-", 114))
 
 	for _, info := range infos {
 		health := "healthy"
@@ -93,13 +94,17 @@ func printProviderStatusTable(cmd *cobra.Command, infos []interfaces.ProviderInf
 		controls := boolToCheck(info.Capabilities.SupportsControls)
 		evidence := boolToCheck(info.Capabilities.SupportsEvidenceTasks)
 		write := boolToCheck(info.Capabilities.SupportsWrite)
+		checked := "-"
+		if info.LastChecked != nil && !info.LastChecked.IsZero() {
+			checked = info.LastChecked.UTC().Format(time.RFC3339)
+		}
 		cause := ""
 		if !info.Healthy {
 			cause = truncateString(info.Error, providerStatusCauseMaxLen)
 		}
 
-		cmd.Printf("%-20s %-12s %-10s %-10s %-10s %-8s %s\n",
-			info.Name, health, policies, controls, evidence, write, cause)
+		cmd.Printf("%-20s %-12s %-10s %-10s %-10s %-8s %-22s %s\n",
+			info.Name, health, policies, controls, evidence, write, checked, cause)
 	}
 
 	cmd.Printf("\n%d provider(s) registered.\n", len(infos))

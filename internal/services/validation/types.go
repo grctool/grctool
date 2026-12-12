@@ -111,6 +111,10 @@ type ValidationOptions struct {
 	Format      string `json:"format"` // "json", "text", "markdown"
 	IncludeInfo bool   `json:"include_info"`
 	FailOnWarn  bool   `json:"fail_on_warn"`
+	// FailBelow is an overall completeness score from 0 to 100. A report
+	// whose score is below this value fails. Zero leaves status decided
+	// only by critical issues and warnings.
+	FailBelow float64 `json:"fail_below,omitempty"`
 }
 
 // DataValidator implements the validation logic

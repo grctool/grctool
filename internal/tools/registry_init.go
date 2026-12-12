@@ -62,6 +62,17 @@ func InitializeToolRegistry(cfg *config.Config, log logger.Logger) error {
 		if err := RegisterTool(terraformTool); err != nil {
 			log.Error("Failed to register terraform tool", logger.Field{Key: "error", Value: err})
 		}
+		// The CLI command is terraform-scanner. Register that name so
+		// `tool --help` and the registry agree.
+		scanner := &aliasedTool{
+			inner:       terraformTool,
+			name:        "terraform-scanner",
+			description: "Enhanced Terraform configuration scanner with filtering and pattern matching",
+			category:    "terraform",
+		}
+		if err := RegisterTool(scanner); err != nil {
+			log.Error("Failed to register terraform-scanner", logger.Field{Key: "error", Value: err})
+		}
 	}
 
 	// TODO: Register refactored tools with pure functions and dependency injection

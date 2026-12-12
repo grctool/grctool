@@ -16,8 +16,10 @@
 package storage
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,6 +179,33 @@ func TestSubmissionStorage_AddSubmissionHistory(t *testing.T) {
 	assert.Len(t, history.Entries, 2)
 	assert.Equal(t, "sub-002", history.Entries[0].SubmissionID) // Most recent
 	assert.Equal(t, "sub-001", history.Entries[1].SubmissionID)
+}
+
+func TestAddSubmissionHistory_ConcurrentUpdatesKeepEveryEntry(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, err := NewStorage(config.StorageConfig{DataDir: tmpDir})
+	require.NoError(t, err)
+	const count = 12
+	var wg sync.WaitGroup
+	errCh := make(chan error, count)
+	for i := 0; i < count; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errCh <- store.AddSubmissionHistory("ET-0099", "2025-Q4", models.SubmissionHistoryEntry{SubmissionID: fmt.Sprintf("sub-%02d", i), SubmittedAt: time.Now().Add(time.Duration(i) * time.Second), Status: "submitted"})
+		}(i)
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+	history, err := store.LoadSubmissionHistory("ET-0099", "2025-Q4")
+	require.NoError(t, err)
+	assert.Len(t, history.Entries, count)
+	_, err = os.Stat(filepath.Join(tmpDir, ".locks"))
+	assert.NoError(t, err)
+	assert.NotContains(t, filepath.Join(tmpDir, "evidence", "ET-0099", "2025-Q4"), ".locks")
 }
 
 func TestSubmissionStorage_BatchOperations(t *testing.T) {

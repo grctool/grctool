@@ -99,7 +99,7 @@ type EvidenceAttachmentListResponse struct {
 // EvidenceAttachmentListOptions represents options for listing evidence attachments
 type EvidenceAttachmentListOptions struct {
 	OrgEvidence       int      `json:"org_evidence,omitempty"`       // Filter by evidence task ID
-	ObservationPeriod string   `json:"observation_period,omitempty"` // Date range filter (e.g., "2013-01-01,2025-12-31")
+	ObservationPeriod string   `json:"observation_period,omitempty"` // Collected date range as YYYY-MM-DD,YYYY-MM-DD
 	Ordering          string   `json:"ordering,omitempty"`           // Sort order (e.g., "-collected,-created")
 	Page              int      `json:"page,omitempty"`               // Page number
 	PageSize          int      `json:"page_size,omitempty"`          // Items per page (max 200)

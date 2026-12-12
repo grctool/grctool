@@ -6,6 +6,7 @@ package submission
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/providers"
+	"github.com/grctool/grctool/internal/services/validation"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/testhelpers"
 	"github.com/grctool/grctool/internal/tugboat"
@@ -676,6 +678,87 @@ func TestSubmit_ThenGetHistory(t *testing.T) {
 	assert.GreaterOrEqual(t, len(history.Entries), 1)
 }
 
+func TestSubmit_ProviderSuccessReportsStatusAndAppendsPerWindowHistory(t *testing.T) {
+	st, tmpDir := setupTestStorage(t)
+	for _, window := range []string{"2025-Q3", "2025-Q4"} {
+		dir := filepath.Join(tmpDir, "evidence", "ET-0047", window)
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "evidence.md"), []byte("Evidence with source citation."), 0644))
+	}
+	provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter")}
+	reg := providers.NewProviderRegistry()
+	require.NoError(t, reg.Register(provider))
+	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+	require.NoError(t, err)
+	for i := 0; i < 2; i++ {
+		response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, SubmittedBy: "operator"})
+		require.NoError(t, err)
+		assert.True(t, response.Success)
+		assert.Equal(t, "submitted", response.Status)
+		assert.Contains(t, response.Message, "successfully")
+	}
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q3", SkipValidation: true, SubmittedBy: "operator"})
+	require.NoError(t, err)
+	q4, err := st.LoadSubmissionHistory("ET-0047", "2025-Q4")
+	require.NoError(t, err)
+	require.Len(t, q4.Entries, 2)
+	for _, entry := range q4.Entries {
+		assert.False(t, entry.SubmittedAt.IsZero())
+		assert.Equal(t, "submitted", entry.Status)
+		require.NotNil(t, entry.Response)
+		assert.Contains(t, entry.Response.Message, "Successfully submitted")
+	}
+	q3, err := st.LoadSubmissionHistory("ET-0047", "2025-Q3")
+	require.NoError(t, err)
+	assert.Len(t, q3.Entries, 1)
+}
+
+func TestSubmit_ProviderFailureIsActionableAndRecorded(t *testing.T) {
+	st, tmpDir := setupTestStorage(t)
+	dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")
+	require.NoError(t, os.MkdirAll(dir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "evidence.md"), []byte("Evidence with source citation."), 0644))
+	provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter"), submitErr: errors.New("provider rejected upload")}
+	reg := providers.NewProviderRegistry()
+	require.NoError(t, reg.Register(provider))
+	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+	require.NoError(t, err)
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, SubmittedBy: "operator"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "evidence submission failed")
+	assert.Contains(t, err.Error(), "provider rejected upload")
+	submission, err := st.LoadSubmission("ET-0047", "2025-Q4")
+	require.NoError(t, err)
+	assert.Equal(t, "submission_failed", submission.Status)
+	history, err := st.LoadSubmissionHistory("ET-0047", "2025-Q4")
+	require.NoError(t, err)
+	require.Len(t, history.Entries, 1)
+	assert.Equal(t, "submission_failed", history.Entries[0].Status)
+	require.NotNil(t, history.Entries[0].Response)
+	assert.Equal(t, "failed", history.Entries[0].Response.Status)
+	assert.Contains(t, history.Entries[0].Response.Message, "provider rejected upload")
+}
+
+func TestSubmit_ValidationFailureBlocksProviderCall(t *testing.T) {
+	st, tmpDir := setupTestStorage(t)
+	dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")
+	require.NoError(t, os.MkdirAll(dir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty.md"), nil, 0644))
+	provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter")}
+	reg := providers.NewProviderRegistry()
+	require.NoError(t, reg.Register(provider))
+	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+	require.NoError(t, err)
+	response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SubmittedBy: "operator"})
+	require.NoError(t, err)
+	require.NotNil(t, response)
+	assert.False(t, response.Success)
+	assert.Equal(t, "validation_failed", response.Status)
+	assert.NotNil(t, response.ValidationResult)
+	assert.Contains(t, response.ValidationResult.Errors[0].Code, "NON_EMPTY_CONTENT")
+	assert.Empty(t, provider.submissions, "validation must run before provider submission")
+}
+
 // ---------------------------------------------------------------------------
 // Registry-based submission helpers
 // ---------------------------------------------------------------------------
@@ -719,4 +802,78 @@ func newStubRegistry(t *testing.T, name string, withSubmitter bool) interfaces.P
 		require.NoError(t, reg.Register(testhelpers.NewStubDataProvider(name)))
 	}
 	return reg
+}
+
+func TestSubmit_SecondUploadMetadataContainsOnlyCurrentFiles(t *testing.T) {
+	st, tmpDir := setupTestStorage(t)
+	dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "active.csv"), []byte("current"), 0600))
+	removed := filepath.Join(dir, "removed.csv")
+	require.NoError(t, os.WriteFile(removed, []byte("retired"), 0600))
+	provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter")}
+	reg := providers.NewProviderRegistry()
+	require.NoError(t, reg.Register(provider))
+	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+	require.NoError(t, err)
+	req := &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true}
+	first, err := svc.Submit(context.Background(), req)
+	require.NoError(t, err)
+	require.Equal(t, 2, first.Submission.TotalFileCount)
+	require.NoError(t, os.Remove(removed))
+
+	second, err := svc.Submit(context.Background(), req)
+	require.NoError(t, err)
+	require.True(t, second.Success)
+	require.Len(t, provider.submissions, 3)
+	assert.Equal(t, "active.csv", provider.submissions[2].Filename)
+	current, err := st.LoadSubmission(req.TaskRef, req.Window)
+	require.NoError(t, err)
+	require.Len(t, current.EvidenceFiles, 1)
+	assert.Equal(t, "active.csv", current.EvidenceFiles[0].Filename)
+	assert.Equal(t, 1, current.TotalFileCount)
+	assert.EqualValues(t, len("current"), current.TotalSizeBytes)
+	history, err := st.LoadSubmissionHistory(req.TaskRef, req.Window)
+	require.NoError(t, err)
+	require.Len(t, history.Entries, 2)
+	assert.Equal(t, 1, history.Entries[0].FileCount)
+	assert.Equal(t, 2, history.Entries[1].FileCount)
+}
+
+func TestSubmit_StrictValidationChecksNarrativeFieldsAndSources(t *testing.T) {
+	tests := map[string]struct {
+		content, warning string
+	}{
+		"placeholder":    {content: "# Access review\nTODO verify records\nSource: access.csv", warning: "NARRATIVE_PLACEHOLDER"},
+		"empty field":    {content: "# Access review\n**Collected:**\nSource: access.csv", warning: "NARRATIVE_EMPTY_FIELD"},
+		"missing source": {content: "# Access review\nCollected: 2025-10-01\nReviewed quarterly access.", warning: "NARRATIVE_MISSING_SOURCE"},
+		"cited":          {content: "# Access review\nCollected: 2025-10-01\nReviewed [access records](access.csv)."},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			st, tmpDir := setupTestStorage(t)
+			dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")
+			require.NoError(t, os.MkdirAll(dir, 0700))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "evidence.md"), []byte(tt.content), 0600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "access.csv"), []byte("role,reviewed\nmember,yes\n"), 0600))
+			provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter")}
+			reg := providers.NewProviderRegistry()
+			require.NoError(t, reg.Register(provider))
+			svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+			require.NoError(t, err)
+			response, err := svc.Submit(context.Background(), &SubmitRequest{
+				TaskRef: "ET-0047", Window: "2025-Q4", ValidationMode: validation.EvidenceValidationModeStrict,
+			})
+			require.NoError(t, err)
+			if tt.warning == "" {
+				assert.True(t, response.Success)
+				assert.Len(t, provider.submissions, 2)
+			} else {
+				assert.False(t, response.Success)
+				assert.Empty(t, provider.submissions)
+				require.Len(t, response.ValidationResult.WarningsList, 1)
+				assert.Equal(t, tt.warning, response.ValidationResult.WarningsList[0].Code)
+			}
+		})
+	}
 }

@@ -1251,7 +1251,7 @@ func TestGetEvidenceAttachmentsByTask(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Contains(t, r.URL.RawQuery, "observation_period=2013-01-01,2025-12-31")
+		assert.Contains(t, r.URL.RawQuery, "observation_period=2013-01-01,"+time.Now().UTC().Format(time.DateOnly))
 		json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}})
 	}))
 	defer server.Close()

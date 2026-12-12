@@ -637,10 +637,13 @@ func (s *SyncService) fetchAllEvidenceTasks(ctx context.Context, provider interf
 }
 
 func (s *SyncService) syncSubmissions(ctx context.Context, opts SyncOptions, stats *SyncStats) error {
-	// Try provider-based path: resolve EvidenceSubmitter from registry
-	submitter := s.resolveEvidenceSubmitter("tugboat")
+	// Try provider-based path: resolve a single evidence-capable provider.
+	submitter, providerName, resolveErr := s.resolveEvidenceSubmitter()
+	if resolveErr != nil {
+		return resolveErr
+	}
 	if submitter != nil {
-		return s.syncSubmissionsViaProvider(ctx, opts, stats, submitter)
+		return s.syncSubmissionsViaProvider(ctx, opts, stats, submitter, providerName)
 	}
 
 	// Fallback: direct Tugboat client (legacy path)
@@ -651,21 +654,38 @@ func (s *SyncService) syncSubmissions(ctx context.Context, opts SyncOptions, sta
 }
 
 // resolveEvidenceSubmitter checks the registry for a provider that implements EvidenceSubmitter.
-func (s *SyncService) resolveEvidenceSubmitter(providerName string) interfaces.EvidenceSubmitter {
-	provider, err := s.registry.Get(providerName)
+func (s *SyncService) resolveEvidenceSubmitter() (interfaces.EvidenceSubmitter, string, error) {
+	var candidates []string
+	for _, name := range s.registry.List() {
+		provider, err := s.registry.Get(name)
+		if err != nil || !provider.Capabilities().SupportsEvidenceTasks {
+			continue
+		}
+		if submitter, ok := provider.(interfaces.EvidenceSubmitter); ok && submitter != nil {
+			candidates = append(candidates, name)
+		}
+	}
+	if len(candidates) > 1 {
+		return nil, "", fmt.Errorf("multiple providers support evidence submission; provider selection is required: %s", strings.Join(candidates, ", "))
+	}
+	if len(candidates) == 0 {
+		return nil, "", nil
+	}
+	provider, err := s.registry.Get(candidates[0])
 	if err != nil {
-		return nil
+		return nil, "", err
 	}
-	if es, ok := provider.(interfaces.EvidenceSubmitter); ok {
-		return es
+	submitter, ok := provider.(interfaces.EvidenceSubmitter)
+	if !ok {
+		return nil, "", nil
 	}
-	return nil
+	return submitter, candidates[0], nil
 }
 
 // syncSubmissionsViaProvider syncs submissions using the EvidenceSubmitter interface.
-func (s *SyncService) syncSubmissionsViaProvider(ctx context.Context, opts SyncOptions, stats *SyncStats, submitter interfaces.EvidenceSubmitter) error {
+func (s *SyncService) syncSubmissionsViaProvider(ctx context.Context, opts SyncOptions, stats *SyncStats, submitter interfaces.EvidenceSubmitter, providerName string) error {
 	// Get all evidence tasks via the registry (already provider-based)
-	tasks, err := s.getAllEvidenceTasksFromProvider(ctx, opts.Framework)
+	tasks, err := s.getAllEvidenceTasksFromProvider(ctx, opts.Framework, providerName)
 	if err != nil {
 		return fmt.Errorf("failed to get evidence tasks for submission sync: %w", err)
 	}
@@ -674,7 +694,7 @@ func (s *SyncService) syncSubmissionsViaProvider(ctx context.Context, opts SyncO
 
 	for _, task := range tasks {
 		taskID := task.ID
-		if extID, ok := task.ExternalIDs["tugboat"]; ok {
+		if extID, ok := task.ExternalIDs[providerName]; ok {
 			taskID = extID
 		}
 
@@ -732,13 +752,12 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 	}
 
 	for window, windowAtts := range windowMap {
-		windowDir, err := naming.EvidenceWindowDir(filepath.Join(s.baseDir, "evidence"), taskRef, window)
+		evidenceDir, err := s.storage.PrepareEvidenceArchive(taskRef, window)
 		if err != nil {
-			stats.Errors++
-			continue
-		}
-		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
-		if err := os.MkdirAll(evidenceDir, 0755); err != nil {
+			s.logger.Warn("Failed to prepare evidence directory",
+				logger.String("task_ref", taskRef),
+				logger.String("window", window),
+				logger.Error(err))
 			stats.Errors++
 			continue
 		}
@@ -789,12 +808,8 @@ func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task 
 }
 
 // getAllEvidenceTasksFromProvider fetches all evidence tasks from the first registered provider.
-func (s *SyncService) getAllEvidenceTasksFromProvider(ctx context.Context, framework string) ([]domain.EvidenceTask, error) {
-	names := s.registry.List()
-	if len(names) == 0 {
-		return nil, fmt.Errorf("no providers registered")
-	}
-	provider, err := s.registry.Get(names[0])
+func (s *SyncService) getAllEvidenceTasksFromProvider(ctx context.Context, framework, providerName string) ([]domain.EvidenceTask, error) {
+	provider, err := s.registry.Get(providerName)
 	if err != nil {
 		return nil, err
 	}
@@ -879,25 +894,16 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 	// Save attachments for each window
 	for window, windowAttachments := range windowMap {
 		// Download actual files to archive/ subfolder for file-type attachments
-		windowDir, err := naming.EvidenceWindowDir(filepath.Join(s.baseDir, "evidence"), task.ReferenceID, window)
+		evidenceDir, err := s.storage.PrepareEvidenceArchive(task.ReferenceID, window)
 		if err != nil {
-			s.logger.Warn("Failed to locate evidence directory",
+			s.logger.Warn("Failed to prepare evidence directory",
 				logger.String("task_ref", task.ReferenceID),
 				logger.String("window", window),
 				logger.Error(err))
 			stats.Errors++
 			continue
 		}
-		taskDirName := filepath.Base(filepath.Dir(windowDir))
-		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
-		if err := os.MkdirAll(evidenceDir, 0755); err != nil {
-			s.logger.Warn("Failed to create evidence directory",
-				logger.String("task_ref", task.ReferenceID),
-				logger.String("window", window),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
+		taskDirName := filepath.Base(filepath.Dir(filepath.Dir(evidenceDir)))
 
 		s.logger.Debug("Processing attachments for window",
 			logger.String("task_ref", task.ReferenceID),
@@ -1169,18 +1175,25 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 		}
 	} else {
 		checks["data_integrity"] = integrityCheck
-		if integrityCheck["status"] == "warning" {
-			warnings = append(warnings, integrityCheck["message"].(string))
+		switch integrityCheck["status"] {
+		case "warning":
+			if msg, ok := integrityCheck["message"].(string); ok {
+				warnings = append(warnings, msg)
+			}
+		case "error":
+			if msg, ok := integrityCheck["message"].(string); ok {
+				errors = append(errors, msg)
+			}
 		}
 	}
 
-	// Determine overall status
+	// Determine overall status. A skipped remote check is listed on its own.
+	// It is not a fault, so a workspace with no provider and no local faults
+	// stays valid.
 	status := "valid"
 	if len(errors) > 0 {
 		status = "error"
 	} else if len(warnings) > 0 {
-		status = "warning"
-	} else if hasSkippedRemoteCheck(checks) {
 		status = "warning"
 	}
 
@@ -1312,19 +1325,6 @@ func remoteSkipReason(err error) string {
 	default:
 		return "remote comparison could not run"
 	}
-}
-
-func hasSkippedRemoteCheck(checks map[string]interface{}) bool {
-	for _, checkData := range checks {
-		checkMap, ok := checkData.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if checkMap["status"] == "skipped" {
-			return true
-		}
-	}
-	return false
 }
 
 // validatePolicyData validates policy data consistency
@@ -1541,10 +1541,39 @@ func (s *SyncService) validateDataIntegrity(ctx context.Context) (map[string]int
 		check["inconsistencies"] = inconsistencies
 	}
 
-	// Set final status
+	files, err := s.storage.ClassifyEntityFiles()
+	if err != nil {
+		return nil, fmt.Errorf("failed to inspect local entity files: %w", err)
+	}
+	if len(files.Missing) > 0 || len(files.Extra) > 0 || len(files.Corrupt) > 0 || len(files.MarkdownUnverified) > 0 {
+		check["missing_files"] = files.Missing
+		check["extra_files"] = files.Extra
+		check["corrupt_files"] = files.Corrupt
+		check["markdown_unverified"] = files.MarkdownUnverified
+		for _, path := range files.Missing {
+			issues = append(issues, "missing "+path)
+		}
+		for _, path := range files.Extra {
+			issues = append(issues, "extra "+path)
+		}
+		for _, path := range files.Corrupt {
+			issues = append(issues, "corrupt "+path)
+		}
+		for _, path := range files.MarkdownUnverified {
+			issues = append(issues, "markdown not verified "+path+" (other synced entities of this type have markdown)")
+		}
+	}
+
+	// A corrupt or missing file is a failure. Extra files and broken
+	// relationships stay warnings. Missing markdown is a warning only for a
+	// provider-linked entity when another synced entity of that type has markdown.
 	if len(issues) > 0 {
-		check["status"] = "warning"
-		check["message"] = fmt.Sprintf("Data integrity issues found: %s", strings.Join(issues, ", "))
+		if len(files.Missing) > 0 || len(files.Corrupt) > 0 {
+			check["status"] = "error"
+		} else {
+			check["status"] = "warning"
+		}
+		check["message"] = fmt.Sprintf("Data integrity issues found: %s", strings.Join(issues, "; "))
 		check["issues"] = issues
 	}
 

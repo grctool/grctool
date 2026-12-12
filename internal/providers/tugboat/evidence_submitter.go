@@ -5,8 +5,11 @@ package tugboat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,30 +22,42 @@ import (
 
 // Compile-time assertion.
 var _ interfaces.EvidenceSubmitter = (*TugboatDataProvider)(nil)
+var _ interfaces.EvidenceURLDownloader = (*TugboatDataProvider)(nil)
+
+func (p *TugboatDataProvider) DownloadEvidenceURL(ctx context.Context, sourceURL, destDir, fallbackName string) (string, int64, error) {
+	result, err := p.client.DownloadFromURL(ctx, sourceURL, destDir, fallbackName)
+	if err != nil {
+		return "", 0, err
+	}
+	return result.Filename, result.BytesWritten, nil
+}
 
 // SubmitEvidence uploads evidence to Tugboat via the Custom Evidence Integration API.
 // Requires a collector URL configured per task in .grctool.yaml.
 // The file is written to a temp file since Tugboat's client expects a file path.
 func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string, file io.Reader, meta interfaces.SubmissionMetadata) error {
-	// Write to temp file (Tugboat client expects a file path, not a reader)
-	tmpDir := os.TempDir()
-	filename := meta.Filename
-	if filename == "" {
-		filename = fmt.Sprintf("evidence-%s-%s.dat", taskID, time.Now().Format("20060102"))
+	if meta.CollectorURL == "" {
+		return fmt.Errorf("collector URL not configured for task %s; run grctool evidence setup", taskID)
 	}
-	tmpPath := filepath.Join(tmpDir, filename)
 
-	tmpFile, err := os.Create(tmpPath)
+	filename := filepath.Base(meta.Filename)
+	if err := tugboatclient.ValidateFileType(filename); err != nil {
+		return fmt.Errorf("invalid evidence filename %q: %w", filename, err)
+	}
+	tmpDir, err := os.MkdirTemp("", "grctool-upload-*")
 	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
+		return fmt.Errorf("create evidence staging directory: %w", err)
 	}
-	defer os.Remove(tmpPath)
-
-	if _, err := io.Copy(tmpFile, file); err != nil {
-		tmpFile.Close()
-		return fmt.Errorf("write temp file: %w", err)
+	defer os.RemoveAll(tmpDir)
+	tmpPath := filepath.Join(tmpDir, filename)
+	tmpFile, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("stage evidence file: %w", err)
 	}
-	tmpFile.Close()
+	_, copyErr := io.Copy(tmpFile, file)
+	if err := errors.Join(copyErr, tmpFile.Close()); err != nil {
+		return fmt.Errorf("write staged evidence file: %w", err)
+	}
 
 	// Parse collected date
 	collectedDate := time.Now()
@@ -55,7 +70,7 @@ func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string,
 	// Build request — collector URL must be configured externally
 	// (stored in .grctool.yaml tugboat.collector_urls)
 	req := &tugboatclient.SubmitEvidenceRequest{
-		CollectorURL:  "", // Must be set by caller via config
+		CollectorURL:  meta.CollectorURL,
 		FilePath:      tmpPath,
 		CollectedDate: collectedDate,
 		ContentType:   meta.ContentType,
@@ -67,6 +82,10 @@ func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string,
 
 	_, err = p.client.SubmitEvidence(ctx, req)
 	return err
+}
+
+func (p *TugboatDataProvider) ValidateUploadFilename(filename string) error {
+	return tugboatclient.ValidateFileType(filename)
 }
 
 // ListAttachments returns evidence attachments for a task from Tugboat.
@@ -81,7 +100,7 @@ func (p *TugboatDataProvider) ListAttachments(ctx context.Context, taskID string
 		return nil, 0, fmt.Errorf("invalid task ID for Tugboat attachment listing: %s", taskID)
 	}
 
-	apiAtts, err := p.client.GetEvidenceAttachmentsByTask(ctx, taskIDInt)
+	apiAtts, err := p.client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskIDInt, opts.CollectedFrom, opts.CollectedThrough)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list attachments for task %s: %w", taskID, err)
 	}
@@ -89,20 +108,24 @@ func (p *TugboatDataProvider) ListAttachments(ctx context.Context, taskID string
 	atts := make([]interfaces.Attachment, 0, len(apiAtts))
 	for _, a := range apiAtts {
 		att := interfaces.Attachment{
-			ID:              strconv.Itoa(a.ID),
-			TaskID:          taskID,
-			Type:            a.Type,
-			CollectedDate:   a.Collected,
-			Notes:           a.Notes,
-			URL:             a.URL,
-			IntegrationType: a.IntegrationType,
-			Deleted:         a.Deleted,
+			ID:                 strconv.Itoa(a.ID),
+			TaskID:             taskID,
+			Type:               a.Type,
+			CollectedDate:      a.Collected,
+			SubmittedAt:        a.Created,
+			Notes:              a.Notes,
+			URL:                a.URL,
+			IntegrationType:    a.IntegrationType,
+			IntegrationSubtype: a.IntegrationSubtype,
+			Deleted:            a.Deleted,
 		}
 		if a.Attachment != nil {
+			att.HasFile = true
 			att.Filename = a.Attachment.OriginalFilename
 			att.MimeType = a.Attachment.MimeType
 		}
 		if a.Owner != nil {
+			att.HasOwner = true
 			att.Owner = a.Owner.DisplayName
 		}
 		atts = append(atts, att)
@@ -123,5 +146,29 @@ func (p *TugboatDataProvider) DownloadAttachment(ctx context.Context, attachment
 		return nil, "", fmt.Errorf("get download URL for attachment %s: %w", attachmentID, err)
 	}
 
-	return nil, resp.OriginalFilename, fmt.Errorf("download via signed URL not yet implemented (URL: %s)", resp.URL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resp.URL, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("invalid signed download URL for attachment %s", attachmentID)
+	}
+	client := &http.Client{Timeout: 2 * time.Minute}
+	response, err := client.Do(req)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, "", fmt.Errorf("download attachment %s: %w", attachmentID, err)
+	}
+	if response.StatusCode != http.StatusOK {
+		response.Body.Close()
+		return nil, "", fmt.Errorf("download attachment %s: unexpected status %d", attachmentID, response.StatusCode)
+	}
+	return attachmentBody{response.Body, response.ContentLength}, resp.OriginalFilename, nil
 }
+
+type attachmentBody struct {
+	io.ReadCloser
+	size int64
+}
+
+func (b attachmentBody) ContentLength() int64 { return b.size }

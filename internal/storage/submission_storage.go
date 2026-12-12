@@ -18,14 +18,17 @@ package storage
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"gopkg.in/yaml.v3"
@@ -46,78 +49,121 @@ func (us *Storage) SaveSubmission(submission *models.EvidenceSubmission) error {
 		return fmt.Errorf("submission cannot be nil")
 	}
 
-	// Get evidence directory for this task/window
-	evidenceDir := us.getEvidenceWindowDir(submission.TaskRef, submission.Window)
-	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
-
-	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0700); err != nil {
-		return fmt.Errorf("failed to create submission directory: %w", err)
-	}
-
-	// Save submission metadata
-	submissionPath := filepath.Join(submissionDir, submissionFilename)
-	data, err := yaml.Marshal(submission)
-	if err != nil {
-		return fmt.Errorf("failed to marshal submission: %w", err)
-	}
-
-	if err := os.WriteFile(submissionPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write submission file: %w", err)
-	}
-
-	return nil
+	return us.SaveSubmissionToSubfolder(submission, "")
 }
 
-// SaveSubmissionToSubfolder saves submission metadata to a specific subfolder (ready/submitted)
+// SaveSubmissionToSubfolder saves the current submission snapshot.
 func (us *Storage) SaveSubmissionToSubfolder(submission *models.EvidenceSubmission, subfolder string) error {
 	if submission == nil {
 		return fmt.Errorf("submission cannot be nil")
 	}
-
-	// Get evidence subfolder directory for this task/window/subfolder
-	evidenceDir := us.getEvidenceSubfolderDir(submission.TaskRef, submission.Window, subfolder)
-	submissionDir := filepath.Join(evidenceDir, submissionMetadataDir)
-
-	// Create .submission directory if it doesn't exist
-	if err := os.MkdirAll(submissionDir, 0700); err != nil {
-		return fmt.Errorf("failed to create submission directory: %w", err)
+	lock, err := us.lockSubmissionMetadata(submission.TaskRef, submission.Window, subfolder)
+	if err != nil {
+		return err
 	}
+	defer lock.Release()
+	return saveSubmissionSnapshot(us.getEvidenceSubfolderDir(submission.TaskRef, submission.Window, subfolder), submission)
+}
 
-	// Save submission metadata
-	submissionPath := filepath.Join(submissionDir, submissionFilename)
+// UpdateArchivedSubmission coordinates changes to archive files and their metadata.
+// The callback runs under the metadata lock and must only perform local work.
+func (us *Storage) UpdateArchivedSubmission(taskRef, window string, update func(*models.EvidenceSubmission) error) error {
+	lock, err := us.lockSubmissionMetadata(taskRef, window, naming.SubfolderArchive)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+
+	dir := us.getEvidenceSubfolderDir(taskRef, window, naming.SubfolderArchive)
+	submission, err := loadSubmissionSnapshot(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		submission = &models.EvidenceSubmission{TaskRef: taskRef, Window: window}
+	} else if err != nil {
+		return err
+	}
+	if err := update(submission); err != nil {
+		return err
+	}
+	return saveSubmissionSnapshot(dir, submission)
+}
+
+func saveSubmissionSnapshot(dir string, submission *models.EvidenceSubmission) error {
+	metadataDir := filepath.Join(dir, submissionMetadataDir)
+	if err := os.MkdirAll(metadataDir, 0700); err != nil {
+		return fmt.Errorf("create submission directory: %w", err)
+	}
 	data, err := yaml.Marshal(submission)
 	if err != nil {
-		return fmt.Errorf("failed to marshal submission: %w", err)
+		return fmt.Errorf("marshal submission: %w", err)
 	}
+	return publishSubmissionMetadata(filepath.Join(metadataDir, submissionFilename), data)
+}
 
-	if err := os.WriteFile(submissionPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write submission file: %w", err)
+func publishSubmissionMetadata(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".submission-*")
+	if err != nil {
+		return fmt.Errorf("stage submission metadata: %w", err)
 	}
-
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(data)
+	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
+		return fmt.Errorf("write submission metadata: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("publish submission metadata: %w", err)
+	}
 	return nil
 }
 
 // LoadSubmission loads submission metadata for a task window
 func (us *Storage) LoadSubmission(taskRef, window string) (*models.EvidenceSubmission, error) {
-	evidenceDir := us.getEvidenceWindowDir(taskRef, window)
-	submissionPath := filepath.Join(evidenceDir, submissionMetadataDir, submissionFilename)
+	return us.LoadSubmissionFromSubfolder(taskRef, window, "")
+}
 
-	if _, err := os.Stat(submissionPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("submission not found for %s in window %s", taskRef, window)
-	}
-
-	data, err := os.ReadFile(submissionPath)
+// LoadSubmissionFromSubfolder loads submission metadata from a window subfolder.
+func (us *Storage) LoadSubmissionFromSubfolder(taskRef, window, subfolder string) (*models.EvidenceSubmission, error) {
+	lock, err := us.lockSubmissionMetadata(taskRef, window, subfolder)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read submission file: %w", err)
+		return nil, err
 	}
+	defer lock.Release()
+	if subfolder == "" {
+		return us.loadMergedSubmission(taskRef, window)
+	}
+	return loadSubmissionSnapshot(us.getEvidenceSubfolderDir(taskRef, window, subfolder))
+}
 
+func loadSubmissionSnapshot(dir string) (*models.EvidenceSubmission, error) {
+	return LoadSubmissionMetadataFile(filepath.Join(dir, submissionMetadataDir, submissionFilename))
+}
+
+// LoadSubmissionMetadataFile reads the exact metadata file selected by an archive walk.
+func LoadSubmissionMetadataFile(path string) (*models.EvidenceSubmission, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inspect submission metadata %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("refused non-regular submission metadata %s", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read submission metadata %s: %w", path, err)
+	}
 	var submission models.EvidenceSubmission
 	if err := yaml.Unmarshal(data, &submission); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal submission: %w", err)
+		return nil, fmt.Errorf("decode submission metadata %s: %w", path, err)
 	}
-
 	return &submission, nil
+}
+
+func (us *Storage) lockSubmissionMetadata(taskRef, window, subfolder string) (*filelock.Lock, error) {
+	key := sha256.Sum256([]byte(taskRef + "\x00" + window + "\x00" + subfolder))
+	lock, err := filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submission-metadata-"+hex.EncodeToString(key[:])+".lock"), filelock.DefaultTimeout)
+	if err != nil {
+		return nil, fmt.Errorf("lock submission metadata: %w", err)
+	}
+	return lock, nil
 }
 
 // SaveValidationResult saves validation results for a task window
@@ -177,40 +223,48 @@ func (us *Storage) SaveValidationResultToSubfolder(taskRef, window string, resul
 
 // LoadValidationResult loads validation results for a task window
 func (us *Storage) LoadValidationResult(taskRef, window string) (*models.ValidationResult, error) {
-	evidenceDir := us.getEvidenceWindowDir(taskRef, window)
-	validationPath := filepath.Join(evidenceDir, submissionMetadataDir, validationFilename)
-
-	if _, err := os.Stat(validationPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("validation result not found for %s in window %s", taskRef, window)
+	for _, dir := range us.windowDirs(taskRef, window) {
+		data, err := os.ReadFile(filepath.Join(dir, submissionMetadataDir, validationFilename))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to read validation file: %w", err)
+		}
+		var result models.ValidationResult
+		if err := yaml.Unmarshal(data, &result); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal validation result: %w", err)
+		}
+		return &result, nil
 	}
-
-	data, err := os.ReadFile(validationPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read validation file: %w", err)
-	}
-
-	var result models.ValidationResult
-	if err := yaml.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal validation result: %w", err)
-	}
-
-	return &result, nil
+	return nil, fmt.Errorf("validation result not found for %s in window %s", taskRef, window)
 }
 
 // AddSubmissionHistory adds an entry to the submission history
 func (us *Storage) AddSubmissionHistory(taskRef, window string, entry models.SubmissionHistoryEntry) error {
+	lockKey := sha256.Sum256([]byte(taskRef + "\x00" + window))
+	lock, err := filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submission-history-"+hex.EncodeToString(lockKey[:])+".lock"), filelock.DefaultTimeout)
+	if err != nil {
+		return fmt.Errorf("lock submission history: %w", err)
+	}
+	defer lock.Release()
+
 	// Load existing history or create new
 	history, err := us.LoadSubmissionHistory(taskRef, window)
-	if err != nil {
-		// Create new history if it doesn't exist
-		history = &models.SubmissionHistory{
-			TaskRef: taskRef,
-			Window:  window,
-			Entries: []models.SubmissionHistoryEntry{},
-		}
+	if errors.Is(err, os.ErrNotExist) {
+		history = &models.SubmissionHistory{TaskRef: taskRef, Window: window}
+	} else if err != nil {
+		return err
 	}
 
-	// Add new entry
+	// A snapshot recovered after interruption may already have an entry.
+	if entry.SubmissionID != "" {
+		for _, previous := range history.Entries {
+			if previous.SubmissionID == entry.SubmissionID {
+				return nil
+			}
+		}
+	}
 	history.Entries = append(history.Entries, entry)
 
 	// Sort by submitted time (most recent first)
@@ -224,21 +278,37 @@ func (us *Storage) AddSubmissionHistory(taskRef, window string, entry models.Sub
 
 // AddSubmissionHistoryToSubfolder adds an entry to the submission history in a specific subfolder
 func (us *Storage) AddSubmissionHistoryToSubfolder(taskRef, window string, entry models.SubmissionHistoryEntry, subfolder string) error {
-	// Load existing history or create new
-	// Note: LoadSubmissionHistory doesn't have a subfolder variant, so history starts fresh
-	history := &models.SubmissionHistory{
-		TaskRef: taskRef,
-		Window:  window,
-		Entries: []models.SubmissionHistoryEntry{entry},
+	key := sha256.Sum256([]byte(taskRef + "\x00" + window + "\x00" + subfolder))
+	lock, err := filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submission-history-subfolder-"+hex.EncodeToString(key[:])+".lock"), filelock.DefaultTimeout)
+	if err != nil {
+		return fmt.Errorf("lock submission history: %w", err)
 	}
-
-	// Sort by submitted time (most recent first)
-	sort.Slice(history.Entries, func(i, j int) bool {
-		return history.Entries[i].SubmittedAt.After(history.Entries[j].SubmittedAt)
-	})
-
-	// Save history to subfolder
-	return us.SaveSubmissionHistoryToSubfolder(history, subfolder)
+	defer lock.Release()
+	metadataDir := filepath.Join(us.getEvidenceSubfolderDir(taskRef, window, subfolder), submissionMetadataDir)
+	if err := os.MkdirAll(metadataDir, 0700); err != nil {
+		return fmt.Errorf("create submission metadata directory: %w", err)
+	}
+	path := filepath.Join(metadataDir, historyFilename)
+	history := &models.SubmissionHistory{TaskRef: taskRef, Window: window}
+	if data, err := os.ReadFile(path); err == nil {
+		if err := yaml.Unmarshal(data, history); err != nil {
+			return fmt.Errorf("decode submission history: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read submission history: %w", err)
+	}
+	for _, previous := range history.Entries {
+		if previous.SubmissionID == entry.SubmissionID && previous.SubmittedBy == entry.SubmittedBy {
+			return nil
+		}
+	}
+	history.Entries = append(history.Entries, entry)
+	sort.Slice(history.Entries, func(i, j int) bool { return history.Entries[i].SubmittedAt.After(history.Entries[j].SubmittedAt) })
+	data, err := yaml.Marshal(history)
+	if err != nil {
+		return fmt.Errorf("marshal submission history: %w", err)
+	}
+	return publishSubmissionMetadata(path, data)
 }
 
 // SaveSubmissionHistory saves the complete submission history
@@ -262,11 +332,7 @@ func (us *Storage) SaveSubmissionHistory(history *models.SubmissionHistory) erro
 		return fmt.Errorf("failed to marshal history: %w", err)
 	}
 
-	if err := os.WriteFile(historyPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write history file: %w", err)
-	}
-
-	return nil
+	return publishSubmissionMetadata(historyPath, data)
 }
 
 // SaveSubmissionHistoryToSubfolder saves submission history to a specific subfolder (ready/submitted)
@@ -289,33 +355,39 @@ func (us *Storage) SaveSubmissionHistoryToSubfolder(history *models.SubmissionHi
 		return fmt.Errorf("failed to marshal history: %w", err)
 	}
 
-	if err := os.WriteFile(historyPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write history file: %w", err)
-	}
-
-	return nil
+	return publishSubmissionMetadata(historyPath, data)
 }
 
-// LoadSubmissionHistory loads submission history for a task window
+// LoadSubmissionHistory loads submission history for a task window, from every
+// folder of it.
 func (us *Storage) LoadSubmissionHistory(taskRef, window string) (*models.SubmissionHistory, error) {
-	evidenceDir := us.getEvidenceWindowDir(taskRef, window)
-	historyPath := filepath.Join(evidenceDir, submissionMetadataDir, historyFilename)
-
-	if _, err := os.Stat(historyPath); os.IsNotExist(err) {
-		return nil, fmt.Errorf("history not found for %s in window %s", taskRef, window)
+	var merged *models.SubmissionHistory
+	seen := map[[2]string]bool{}
+	for _, dir := range us.windowDirs(taskRef, window) {
+		history, err := loadHistory(filepath.Join(dir, submissionMetadataDir, historyFilename))
+		if err != nil {
+			return nil, fmt.Errorf("failed to read history file: %w", err)
+		}
+		if history == nil {
+			continue
+		}
+		if merged == nil {
+			merged = &models.SubmissionHistory{TaskRef: history.TaskRef, Window: history.Window}
+		}
+		for _, entry := range history.Entries {
+			if key := [2]string{entry.SubmissionID, entry.SubmittedBy}; !seen[key] {
+				seen[key] = true
+				merged.Entries = append(merged.Entries, entry)
+			}
+		}
 	}
-
-	data, err := os.ReadFile(historyPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read history file: %w", err)
+	if merged == nil {
+		return nil, fmt.Errorf("history not found for %s in window %s: %w", taskRef, window, os.ErrNotExist)
 	}
-
-	var history models.SubmissionHistory
-	if err := yaml.Unmarshal(data, &history); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal history: %w", err)
-	}
-
-	return &history, nil
+	sort.SliceStable(merged.Entries, func(i, j int) bool {
+		return merged.Entries[i].SubmittedAt.After(merged.Entries[j].SubmittedAt)
+	})
+	return merged, nil
 }
 
 // SaveBatch saves a submission batch
@@ -421,198 +493,61 @@ func (us *Storage) CalculateFileChecksum(filePath string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// GetEvidenceFiles gets all evidence files for a task window with metadata
-// NEW HYBRID APPROACH: Reads from window root directory (working directory)
+// GetEvidenceFiles gets the evidence waiting to be submitted for a task window,
+// with metadata: every current file of every folder of the window.
 func (us *Storage) GetEvidenceFiles(taskRef, window string) ([]models.EvidenceFileRef, error) {
-	evidenceDir := us.getEvidenceWindowDir(taskRef, window)
+	return us.workingEvidenceFiles(taskRef, window, true)
+}
 
-	if _, err := os.Stat(evidenceDir); os.IsNotExist(err) {
+// ListWorkingEvidenceFiles lists working files without reading their contents.
+func (us *Storage) ListWorkingEvidenceFiles(taskRef, window string) ([]models.EvidenceFileRef, error) {
+	return us.workingEvidenceFiles(taskRef, window, false)
+}
+
+func (us *Storage) workingEvidenceFiles(taskRef, window string, hash bool) ([]models.EvidenceFileRef, error) {
+	if err := us.CheckTaskFolders(taskRef, window); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(us.getEvidenceWindowDir(taskRef, window)); os.IsNotExist(err) {
 		return nil, fmt.Errorf("evidence directory not found for %s in window %s", taskRef, window)
 	}
-
-	entries, err := os.ReadDir(evidenceDir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read evidence directory: %w", err)
-	}
-
-	var files []models.EvidenceFileRef
-	for _, entry := range entries {
-		// Skip directories and hidden files
-		if entry.IsDir() || entry.Name()[0] == '.' {
-			continue
-		}
-
-		// Skip non-evidence files (collection_plan, etc.)
-		if entry.Name() == "collection_plan.md" || entry.Name() == "collection_plan_metadata.yaml" {
-			continue
-		}
-
-		filePath := filepath.Join(evidenceDir, entry.Name())
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		// Calculate checksum
-		checksum, err := us.CalculateFileChecksum(filePath)
-		if err != nil {
-			checksum = ""
-		}
-
-		// Get relative path from data directory
-		relPath, err := filepath.Rel(us.localDataStore.GetBaseDir(), filePath)
-		if err != nil {
-			relPath = filePath
-		}
-
-		files = append(files, models.EvidenceFileRef{
-			Filename:       entry.Name(),
-			RelativePath:   relPath,
-			Title:          entry.Name(),
-			SizeBytes:      info.Size(),
-			ChecksumSHA256: checksum,
-		})
-	}
-
-	return files, nil
+	return us.evidenceFiles(taskRef, window, naming.StateCurrent, hash)
 }
 
-// GetEvidenceFilesFromSubfolder gets all evidence files from a specific subfolder
-// NEW HYBRID APPROACH: Only supports .submitted and archive subfolders
+// GetEvidenceFilesFromSubfolder gets the files of a task window's .submitted or
+// archive folders.
 func (us *Storage) GetEvidenceFilesFromSubfolder(taskRef, window, subfolder string) ([]models.EvidenceFileRef, error) {
-	evidenceDir := us.getEvidenceSubfolderDir(taskRef, window, subfolder)
-
-	if _, err := os.Stat(evidenceDir); os.IsNotExist(err) {
-		// Return empty list if subfolder doesn't exist (not an error - just no files yet)
-		return []models.EvidenceFileRef{}, nil
+	state := naming.StateSubmitted
+	switch subfolder {
+	case naming.SubfolderSubmitted:
+	case naming.SubfolderArchive:
+		state = naming.StateArchive
+	default:
+		return nil, fmt.Errorf("no evidence is kept in subfolder %q", subfolder)
 	}
-
-	entries, err := os.ReadDir(evidenceDir)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read evidence directory: %w", err)
-	}
-
-	var files []models.EvidenceFileRef
-	for _, entry := range entries {
-		// Skip directories and hidden files
-		if entry.IsDir() || entry.Name()[0] == '.' {
-			continue
-		}
-
-		filePath := filepath.Join(evidenceDir, entry.Name())
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		// Calculate checksum
-		checksum, err := us.CalculateFileChecksum(filePath)
-		if err != nil {
-			checksum = ""
-		}
-
-		// Get relative path from data directory
-		relPath, err := filepath.Rel(us.localDataStore.GetBaseDir(), filePath)
-		if err != nil {
-			relPath = filePath
-		}
-
-		files = append(files, models.EvidenceFileRef{
-			Filename:       entry.Name(),
-			RelativePath:   relPath,
-			Title:          entry.Name(),
-			SizeBytes:      info.Size(),
-			ChecksumSHA256: checksum,
-		})
-	}
-
-	return files, nil
+	return us.evidenceFiles(taskRef, window, state, true)
 }
 
-// MoveEvidenceFilesToSubmitted moves evidence files from root to .submitted/ subfolder after successful upload
-// NEW HYBRID APPROACH: Prevents resubmission by hiding files
-func (us *Storage) MoveEvidenceFilesToSubmitted(taskRef, window string, files []models.EvidenceFileRef) error {
-	windowDir := us.getEvidenceWindowDir(taskRef, window)
-	submittedDir := filepath.Join(windowDir, naming.SubfolderSubmitted)
-
-	// Create .submitted directory if it doesn't exist
-	if err := os.MkdirAll(submittedDir, 0700); err != nil {
-		return fmt.Errorf("failed to create .submitted directory: %w", err)
-	}
-
-	// Move each file
-	for _, file := range files {
-		sourcePath := filepath.Join(windowDir, file.Filename)
-		destPath := filepath.Join(submittedDir, file.Filename)
-
-		// Check if source exists
-		if _, err := os.Stat(sourcePath); os.IsNotExist(err) {
-			// File doesn't exist in root - may have already been moved
-			continue
-		}
-
-		// Move file
-		if err := os.Rename(sourcePath, destPath); err != nil {
-			return fmt.Errorf("failed to move file %s: %w", file.Filename, err)
-		}
-	}
-
-	// Move metadata directories too
-	metadataDirs := []string{".generation", ".validation"}
-	for _, metadataDir := range metadataDirs {
-		sourcePath := filepath.Join(windowDir, metadataDir)
-		if stat, err := os.Stat(sourcePath); err == nil && stat.IsDir() {
-			destPath := filepath.Join(submittedDir, metadataDir)
-			// Only move if destination doesn't exist
-			if _, err := os.Stat(destPath); os.IsNotExist(err) {
-				if err := os.Rename(sourcePath, destPath); err != nil {
-					// Log warning but don't fail - metadata move is best-effort
-					continue
-				}
-			}
-		}
-	}
-
-	return nil
+// LockSubmissionRun serializes submitters without locking submission data during a request.
+func (us *Storage) LockSubmissionRun(taskRef, window string) (*filelock.Lock, error) {
+	key := sha256.Sum256([]byte(strings.ToUpper(taskRef) + "\x00" + window))
+	return filelock.Acquire(filepath.Join(us.dataDir, ".locks", "submit-run-"+hex.EncodeToString(key[:])+".lock"), 0)
 }
 
 // CheckAlreadySubmitted checks if files exist in .submitted/ folder (prevents resubmission)
 // NEW HYBRID APPROACH: Hidden folder check
 func (us *Storage) CheckAlreadySubmitted(taskRef, window string) (bool, error) {
-	submittedDir := filepath.Join(us.getEvidenceWindowDir(taskRef, window), naming.SubfolderSubmitted)
-
-	// Check if .submitted directory exists
-	stat, err := os.Stat(submittedDir)
-	if os.IsNotExist(err) {
-		return false, nil // Directory doesn't exist - nothing submitted
-	}
+	files, err := us.GetEvidenceFilesFromSubfolder(taskRef, window, naming.SubfolderSubmitted)
 	if err != nil {
-		return false, fmt.Errorf("failed to check .submitted directory: %w", err)
+		return false, err
 	}
-	if !stat.IsDir() {
-		return false, nil
-	}
-
-	// Check if there are any files in .submitted/
-	entries, err := os.ReadDir(submittedDir)
-	if err != nil {
-		return false, fmt.Errorf("failed to read .submitted directory: %w", err)
-	}
-
-	// Count evidence files (not directories)
-	fileCount := 0
-	for _, entry := range entries {
-		if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
-			fileCount++
-		}
-	}
-
-	return fileCount > 0, nil
+	return len(files) > 0, nil
 }
 
-// getEvidenceWindowDir returns the evidence directory path for a task/window
+// getEvidenceWindowDir returns the directory new files and records of a task
+// window go to.
 func (us *Storage) getEvidenceWindowDir(taskRef, window string) string {
-	evidenceBase := filepath.Join(us.localDataStore.GetBaseDir(), "evidence")
+	evidenceBase := us.evidenceRoot()
 	dir, err := naming.EvidenceWindowDir(evidenceBase, taskRef, window)
 	if err != nil {
 		// The task's folder cannot be used: read nothing rather than a folder
@@ -622,9 +557,162 @@ func (us *Storage) getEvidenceWindowDir(taskRef, window string) string {
 	return dir
 }
 
+// PrepareEvidenceArchive creates the directory retrieval writes a task window's
+// files to: the one already holding them, else where new evidence goes.
+func (us *Storage) PrepareEvidenceArchive(taskRef, window string) (string, error) {
+	if err := us.CheckTaskFolders(taskRef, window); err != nil {
+		return "", err
+	}
+	dir := us.getEvidenceSubfolderDir(taskRef, window, naming.SubfolderArchive)
+	taskDir := filepath.Dir(filepath.Dir(dir))
+	root := filepath.Dir(taskDir)
+	if err := os.Mkdir(root, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	for _, path := range []string{taskDir, filepath.Dir(dir), dir, filepath.Join(dir, submissionMetadataDir)} {
+		if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		target, err := ResolveEvidencePath(resolvedRoot, path)
+		if err != nil {
+			return "", err
+		}
+		info, err := os.Stat(target)
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("evidence path %s must be a directory", path)
+		}
+	}
+	return dir, nil
+}
+
+// ResolveEvidencePath follows links only when their target stays under the resolved evidence root.
+func ResolveEvidencePath(resolvedRoot, path string) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", fmt.Errorf("resolve evidence path %s: %w", path, err)
+	}
+	if rel, err := filepath.Rel(resolvedRoot, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("refused evidence link %s outside %s", path, resolvedRoot)
+	}
+	return target, nil
+}
+
+const retrievalStageMarker = ".grctool-retrieval"
+const retrievalStageVersion = "grctool retrieval stage v1\n"
+
+// NewRetrievalStage creates a marked private directory under the current archive lease.
+func NewRetrievalStage(dir string) (string, error) {
+	stage, err := os.MkdirTemp(dir, fmt.Sprintf(".retrieval-%d-", os.Getpid()))
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(stage, retrievalStageMarker), []byte(retrievalStageVersion), 0600); err != nil {
+		_ = os.Remove(stage)
+		return "", err
+	}
+	return stage, nil
+}
+
+func retrievalStagePID(dir string, entry os.DirEntry) (int, bool) {
+	if !entry.IsDir() || !strings.HasPrefix(entry.Name(), ".retrieval-") {
+		return 0, false
+	}
+	pidText, nonce, found := strings.Cut(strings.TrimPrefix(entry.Name(), ".retrieval-"), "-")
+	pid, err := strconv.Atoi(pidText)
+	if _, nonceErr := strconv.ParseUint(nonce, 10, 64); !found || err != nil || pid <= 0 || nonceErr != nil {
+		return 0, false
+	}
+	marker := filepath.Join(dir, entry.Name(), retrievalStageMarker)
+	info, err := os.Lstat(marker)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(retrievalStageVersion)) {
+		return 0, false
+	}
+	data, err := os.ReadFile(marker)
+	return pid, err == nil && string(data) == retrievalStageVersion
+}
+
+// IsRetrievalStage recognizes private directories that retrieval can clean up.
+func IsRetrievalStage(dir string, entry os.DirEntry) bool {
+	_, owned := retrievalStagePID(dir, entry)
+	return owned
+}
+
+// BeginArchiveRetrieval protects live staging files while stale files are removed.
+// Its lease is independent of the archive data lock.
+func (us *Storage) BeginArchiveRetrieval(dir string) (*filelock.Lock, error) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	lockPath := func(pid int) string {
+		key := sha256.Sum256([]byte(resolved + "\x00" + strconv.Itoa(pid)))
+		return filepath.Join(us.dataDir, ".locks", "retrieval-"+hex.EncodeToString(key[:])+".lock")
+	}
+	lease, err := filelock.Acquire(lockPath(os.Getpid()), filelock.DefaultTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if err := cleanRetrievalTemps(dir, lockPath); err != nil {
+		_ = lease.Release()
+		return nil, err
+	}
+	return lease, nil
+}
+
+func cleanRetrievalTemps(dir string, lockPath func(int) string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		pid, owned := retrievalStagePID(dir, entry)
+		if !owned {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if pid == os.Getpid() {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+			continue
+		}
+		old, err := filelock.Acquire(lockPath(pid), 0)
+		if errors.Is(err, filelock.ErrTimeout) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(os.RemoveAll(path), old.Release()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// IsSubmissionMetadataName reports names reserved for submission metadata.
+func IsSubmissionMetadataName(name string) bool {
+	switch strings.ToLower(name) {
+	case submissionFilename, validationFilename, historyFilename, batchStorageDir,
+		"provenance.yaml", "collection_plan.yaml", "collection_plan.md", "collection_plan_metadata.yaml", "submission_history.json":
+		return true
+	}
+	return false
+}
+
 // getEvidenceSubfolderDir returns the evidence directory path for a task/window/subfolder
 // subfolder can be ".submitted" or "archive"
 func (us *Storage) getEvidenceSubfolderDir(taskRef, window, subfolder string) string {
+	if subfolder == naming.SubfolderArchive {
+		return filepath.Join(us.archiveWindowDir(taskRef, window), subfolder)
+	}
 	windowDir := us.getEvidenceWindowDir(taskRef, window)
 	return filepath.Join(windowDir, subfolder)
 }
@@ -660,8 +748,10 @@ func (us *Storage) InitializeSubmissionMetadata(taskRef, window string) error {
 
 // SubmissionExists checks if submission metadata exists for a task/window
 func (us *Storage) SubmissionExists(taskRef, window string) bool {
-	evidenceDir := us.getEvidenceWindowDir(taskRef, window)
-	submissionPath := filepath.Join(evidenceDir, submissionMetadataDir, submissionFilename)
-	_, err := os.Stat(submissionPath)
-	return err == nil
+	for _, dir := range us.windowDirs(taskRef, window) {
+		if _, err := os.Stat(filepath.Join(dir, submissionMetadataDir, submissionFilename)); err == nil {
+			return true
+		}
+	}
+	return false
 }

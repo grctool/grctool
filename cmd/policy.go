@@ -250,9 +250,10 @@ func runPolicyList(cmd *cobra.Command, args []string) error {
 	} else {
 		// Simple table format
 		fmt.Fprintf(cmd.OutOrStdout(), "Found %d policies:\n\n", len(filteredPolicies))
-		fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-40s %-12s %-12s %s\n", "ID", "Name", "Framework", "Status", "Last Updated")
-		fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-40s %-12s %-12s %s\n",
+		fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-16s %-40s %-12s %-12s %s\n", "ID", "REFERENCE", "Name", "Framework", "Status", "Last Updated")
+		fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-16s %-40s %-12s %-12s %s\n",
 			strings.Repeat("-", 15),
+			strings.Repeat("-", 16),
 			strings.Repeat("-", 40),
 			strings.Repeat("-", 12),
 			strings.Repeat("-", 12),
@@ -263,9 +264,14 @@ func runPolicyList(cmd *cobra.Command, args []string) error {
 			if len(name) > 40 {
 				name = name[:37] + "..."
 			}
+			reference := policy.ReferenceID
+			if strings.TrimSpace(reference) == "" {
+				reference = "-"
+			}
 
-			fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-40s %-12s %-12s %s\n",
+			fmt.Fprintf(cmd.OutOrStdout(), "%-15s %-16s %-40s %-12s %-12s %s\n",
 				policy.ID,
+				reference,
 				name,
 				policy.Framework,
 				policy.Status,

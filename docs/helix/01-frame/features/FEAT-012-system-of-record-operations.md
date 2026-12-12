@@ -178,9 +178,9 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--type policies`, `--type controls`, `--type evidence-tasks` each restrict the listing to that type
 - [x] `--provider tugboat` restricts the listing to entities carrying an external ID for that provider
 - [x] The two filters compose
-- [ ] An unrecognized `--type` value is rejected — an unknown value currently matches no branch and silently produces an empty listing indistinguishable from a genuinely empty index
-- [ ] An unrecognized `--provider` value is distinguished from a provider with zero mapped entities
-- [ ] Entities native to the master index (no external IDs at all) can be selected directly — the inverse of `--provider` has no flag
+- [x] An unrecognized `--type` value is rejected with an error that names the valid types, rather than printing an empty listing
+- [x] An unrecognized `--provider` value is rejected with an error that names the valid providers, rather than looking like a provider with zero mapped entities
+- [x] Entities native to the master index (no external IDs at all) can be selected with `--native`. An empty external-ID value does not count as linked. `--native` cannot be combined with `--provider`
 - [x] Reverse lookup is exposed: `grctool index lookup --provider <name> --external-id <id> [--type policy|control|evidence_task] [--json]` resolves a provider-native ID to its master-index entity via the existing `Get{Policy,Control,EvidenceTask}ByExternalID` getters, satisfying FEAT-004 US-005's bidirectional-lookup criterion at the operator level (grctool-592c47c7, closes G6)
 
 ### US-123: Know Which Providers Are Live and What They May Do [FEAT-012]
@@ -200,7 +200,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--json` emits the provider info records, including the last-checked timestamp
 - [x] Provider-level sync timestamps are deliberately absent, per CD-1 — sync freshness is per-entity-per-provider and belongs to `sync status`
 - [x] The reason a provider is unhealthy is reported — `ListProviderInfo` sets `ProviderInfo.Error` to `TestConnection(ctx)`'s error text whenever the connection test fails; `provider status` shows it (truncated in the table, full under `--json`) (grctool-4e4ac3c0)
-- [ ] The human-readable table shows the last-checked timestamp that the JSON output carries
+- [x] The human-readable table shows the last-checked timestamp that the JSON output carries, as UTC RFC3339, or `-` when a provider has not been checked
 
 ### US-124: See How Current the Record Is [FEAT-012]
 
@@ -217,7 +217,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--json` emits the full per-entity sync records
 - [x] Entities with no sync metadata are listed with `sync=-` rather than omitted, so gaps in coverage are visible
 - [x] Staleness is computed — `isStale` (`cmd/sync_status.go`) flags an entity stale when it has never synced or its newest per-provider `LastSyncTime` is older than `--stale-after` (default 7d, Go duration or day-suffix syntax); `sync status --stale` filters to stale entities, the summary line reports a stale count, table rows carry a `[STALE]` marker, and `--json` entries carry a `stale` field (grctool-d2064827)
-- [ ] Output can be narrowed by entity type or provider — neither filter exists, so a large index prints in full
+- [x] Output can be narrowed by entity type (`--type policy|control|evidence_task`) or provider (`--provider tugboat|accountablehq|gdrive`). An unknown value is rejected. A provider matches a non-empty external ID or sync metadata recorded for that provider
 
 ### US-125: Find and Understand Sync Conflicts [FEAT-012]
 
@@ -233,7 +233,6 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--conflicts` with no conflicts reports that explicitly rather than printing an empty table
 - [x] The summary counts entities in conflict
 - [x] The conflict listing names which provider the conflict is against — `SyncMetadata.ConflictStates` keys conflict state by provider, and `sync status` renders `provider: state` pairs per entity (grctool-70ae04e6, closes G7)
-- [ ] Interactive adjudication of a reported conflict — out of scope by the current product boundary; conflicts are reported, not resolved
 
 ### US-126: Validate the Master Index, Not a Provider Feed [FEAT-012]
 
@@ -250,10 +249,10 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] Evidence tasks are checked for description and guidance presence
 - [x] Findings carry the providers the affected entity is linked to, so an issue is traceable to a source
 - [x] The report includes provider coverage — entity totals per provider — and a count of entities linked to no provider
-- [x] Overall completeness score and a `pass`/`warning`/`fail` status are reported
-- [ ] Relationship and referential-integrity validation is performed — `ValidateRelationships` is a stub returning zeros with no checks, while the command's help advertises "Data integrity and relationship validation"
-- [ ] Entities are checked for the ID and name the help promises — only descriptions, guidance, and policy linkage are actually checked
-- [ ] The computed substantial/extensive content-volume counts are surfaced in the report output
+- [x] Overall completeness score and a `pass`/`warning`/`fail` status are reported, and the summary counts policies, controls, and evidence tasks
+- [x] Relationship and referential-integrity validation is performed — broken references are critical issues
+- [x] Entities are checked for the ID and name the help promises. A missing ID is critical. A missing name is a warning
+- [x] The computed substantial (10+ description lines) and extensive (100+ description lines) content-volume counts are surfaced in the report output
 
 ### US-127: Use Validation as a Gate [FEAT-012]
 
@@ -267,8 +266,8 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - [x] `--output <path>` writes a text report to a file
 - [x] `--detailed` lists individual issues, capped for display with an "and N more" indicator
 - [x] The command returns a non-zero exit when the report status is `fail`
-- [ ] The report can actually reach `fail` status — no validator emits an issue of type `critical`, and status is `fail` only when the critical count is non-zero, so in practice the command's worst outcome is `warning` and it always exits zero (see *Known Gaps*). The exit path exists; the condition is unreachable.
-- [ ] Thresholds are configurable, so an organization can decide what completeness level constitutes a failure
+- [x] The report reaches `fail` when a validator emits a critical issue, including a missing ID or a broken relationship, and the command then exits non-zero
+- [x] Thresholds are configurable. `validation.fail_below` in config, or `--fail-below`, fails the report when the completeness score is below that percent. `0` keeps the default: fail only on a critical issue. The flag wins when it is set
 
 ### US-128: Trust the Boundaries Between These Surfaces [FEAT-012]
 
@@ -296,7 +295,7 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - **Provider connection test fails**: that provider is reported unhealthy; other providers are still tested and reported
 - **Entity with no sync metadata**: appears in `sync status` with an empty sync map and `sync=-`
 - **Entity with no external IDs**: appears in `index list` with `-`, and is counted in validation's "not linked to any provider" total
-- **Unknown `--type` value on `index list`**: no entity type matches, producing an empty listing (see *Known Gaps*)
+- **Unknown `--type` or `--provider` on `index list` or `sync status`**: the command exits with an error that names the valid values
 - **Long entity names**: truncated with a `..` suffix in table output; full values are preserved under `--json`
 - **`--conflicts` with no conflicts**: explicit "No entities with conflicts found." message
 - **Validation output file cannot be written**: reported as an error after the summary has already been printed to the terminal, so the operator still sees the result

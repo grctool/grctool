@@ -251,7 +251,8 @@ func TestPrintProviderStatus_Authenticated(t *testing.T) {
 
 	printProviderStatus(cmd, status)
 	output := buf.String()
-	assert.Contains(t, output, "[ok] github")
+	assert.Contains(t, output, "authenticated  github")
+	assert.NotContains(t, output, "[x]")
 	assert.Contains(t, output, "present")
 	assert.Contains(t, output, "valid")
 	assert.Contains(t, output, "Source: config")
@@ -271,9 +272,53 @@ func TestPrintProviderStatus_NotAuthenticated(t *testing.T) {
 
 	printProviderStatus(cmd, status)
 	output := buf.String()
-	assert.Contains(t, output, "[x] tugboat")
+	assert.Contains(t, output, "not authenticated  tugboat")
+	assert.NotContains(t, output, "[x]")
+	assert.NotContains(t, output, "[ok]")
 	assert.Contains(t, output, "not configured")
 	assert.Contains(t, output, "Error: no token configured")
+}
+
+func TestPrintProviderStatus_ExpiredIsNotASuccessMark(t *testing.T) {
+	cmd := &cobra.Command{Use: "test"}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+
+	status := &auth.AuthStatus{
+		Provider:      "tugboat",
+		Authenticated: false,
+		TokenPresent:  true,
+		TokenValid:    false,
+		Error:         "token expired",
+	}
+
+	printProviderStatus(cmd, status)
+	output := buf.String()
+	assert.Contains(t, output, "expired  tugboat")
+	assert.NotContains(t, output, "[x]")
+	assert.NotContains(t, output, "[ok]")
+	assert.NotContains(t, output, "authenticated  tugboat")
+}
+
+func TestAuthStateLabel_UnvalidatedTokenIsNotExpired(t *testing.T) {
+	status := &auth.AuthStatus{
+		Provider:      "tugboat",
+		Authenticated: false,
+		TokenPresent:  true,
+		TokenValid:    false,
+		Source:        "api",
+	}
+	assert.Equal(t, "not validated", authStateLabel(status))
+
+	cmd := &cobra.Command{Use: "test"}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	printProviderStatus(cmd, status)
+	output := buf.String()
+	assert.Contains(t, output, "not validated  tugboat")
+	assert.NotContains(t, output, "expired")
+	assert.NotContains(t, output, "[x]")
+	assert.NotContains(t, output, "[ok]")
 }
 
 func TestLoadConfigForAuth(t *testing.T) {

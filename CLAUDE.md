@@ -80,7 +80,7 @@ grctool evidence submit ET-0001
 grctool tool --help
 
 # Examples of available tools:
-grctool tool terraform-security-indexer  # Indexes and queries Terraform infrastructure re...
+grctool tool terraform-scanner  # Indexes and queries Terraform infrastructure re...
 grctool tool github-permissions  # Extract comprehensive repository access control...
 grctool tool github-workflow-analyzer  # Analyze GitHub Actions workflows for CI/CD secu...
 ```
@@ -188,10 +188,10 @@ grctool tool github-permissions --repository owner/repo
 ### "What Terraform security evidence can be collected?"
 ```bash
 # Use the comprehensive indexer for fast queries
-grctool tool terraform-security-indexer --query-type control_mapping
+grctool tool terraform-scanner
 
 # Or use the security analyzer for deep analysis
-grctool tool terraform-security-analyzer --security-domain all
+grctool tool terraform-hcl-parser security
 ```
 
 ## 🔐 AUTHENTICATION

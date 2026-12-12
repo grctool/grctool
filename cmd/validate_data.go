@@ -18,6 +18,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
@@ -44,6 +45,7 @@ func init() {
 	validateDataCmd.Flags().Bool("detailed", false, "show detailed validation results")
 	validateDataCmd.Flags().Bool("json", false, "output results as JSON")
 	validateDataCmd.Flags().String("output", "", "output file path for detailed report")
+	validateDataCmd.Flags().Float64("fail-below", 0, "fail when the completeness score is below this percent (0 does not fail on score; omit the flag to use validation.fail_below from config)")
 }
 
 func runValidateData(cmd *cobra.Command, args []string) error {
@@ -53,6 +55,18 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 	detailed, _ := cmd.Flags().GetBool("detailed")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	outputFile, _ := cmd.Flags().GetString("output")
+	failBelow, _ := cmd.Flags().GetFloat64("fail-below")
+
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+	if !cmd.Flags().Changed("fail-below") {
+		failBelow = cfg.Validation.FailBelow
+	}
+	if math.IsNaN(failBelow) || math.IsInf(failBelow, 0) || failBelow < 0 || failBelow > 100 {
+		return fmt.Errorf("fail-below must be between 0 and 100")
+	}
 
 	// Initialize validation service
 	validationService, err := initializeValidationService()
@@ -66,6 +80,7 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 		JSONOutput: jsonOutput,
 		OutputFile: outputFile,
 		Format:     "text",
+		FailBelow:  failBelow,
 	}
 
 	if jsonOutput {
@@ -77,6 +92,37 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("validation failed: %w", err)
 	}
+	entityFiles, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return fmt.Errorf("failed to inspect entity files: %w", err)
+	}
+	files, err := entityFiles.ClassifyEntityFiles()
+	if err != nil {
+		return fmt.Errorf("failed to inspect entity files: %w", err)
+	}
+	for _, path := range files.Corrupt {
+		report.Issues = append(report.Issues, validation.ValidationIssue{
+			Type: "critical", Category: "file", Description: "corrupt entity file " + path,
+		})
+	}
+	for _, path := range files.Missing {
+		report.Issues = append(report.Issues, validation.ValidationIssue{
+			Type: "critical", Category: "file", Description: "missing entity file " + path,
+		})
+	}
+	for _, path := range files.MarkdownUnverified {
+		report.Issues = append(report.Issues, validation.ValidationIssue{
+			Type: "warning", Category: "file",
+			Description: "markdown not verified " + path + " (other synced entities of this type have markdown)",
+		})
+	}
+	if len(files.Corrupt) > 0 || len(files.Missing) > 0 {
+		report.Summary.Status = "fail"
+		report.Summary.CriticalIssues += len(files.Corrupt) + len(files.Missing)
+	} else if len(files.MarkdownUnverified) > 0 && report.Summary.Status == "pass" {
+		report.Summary.Status = "warning"
+		report.Summary.Warnings += len(files.MarkdownUnverified)
+	}
 
 	// Output results
 	if jsonOutput {
@@ -86,6 +132,15 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 		}
 		cmd.Print(content)
 	} else {
+		for _, path := range files.Corrupt {
+			cmd.Printf("corrupt: %s\n", path)
+		}
+		for _, path := range files.Missing {
+			cmd.Printf("missing: %s\n", path)
+		}
+		for _, path := range files.MarkdownUnverified {
+			cmd.Printf("markdown not verified: %s (other synced entities of this type have markdown)\n", path)
+		}
 		// Display text summary
 		displayValidationSummary(cmd, report, detailed)
 
@@ -100,6 +155,9 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 
 	// Return error code based on validation results
 	if report.Summary.Status == "fail" {
+		if report.Summary.CriticalIssues == 0 {
+			return fmt.Errorf("data validation failed: score %.1f%% is below the threshold %.1f%%", report.Summary.OverallScore, failBelow)
+		}
 		return fmt.Errorf("data validation failed: %d critical issues found", report.Summary.CriticalIssues)
 	}
 
@@ -152,6 +210,9 @@ func displayValidationSummary(cmd *cobra.Command, report *validation.ValidationR
 		report.Policies.ContentCompleteness,
 		report.Policies.WithContent,
 		report.Policies.WithContent+report.Policies.MissingContent)
+	cmd.Printf("  Content volume: %d substantial (10+ lines), %d extensive (100+ lines)\n",
+		report.Policies.WithSubstantialContent,
+		report.Policies.WithExtensiveContent)
 
 	cmd.Printf("Control Validation:\n")
 	cmd.Printf("  Linkage Completeness: %.1f%% (%d/%d with policy links)\n",

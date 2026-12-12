@@ -5,24 +5,35 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/events"
+	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/grctool/grctool/internal/providers"
 	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/storage"
-	"github.com/grctool/grctool/internal/tugboat"
 	tugboatModels "github.com/grctool/grctool/internal/tugboat/models"
 	"github.com/spf13/cobra"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Predefined categories for evidence filtering
@@ -33,14 +44,93 @@ var evidenceCategories = map[string][]string{
 	"termination":   {"terminated", "offboarding", "access removal"},
 }
 
+func resolveEvidenceDownloadSubmitter(reg interfaces.ProviderRegistry, requested string) (interfaces.EvidenceSubmitter, string, error) {
+	if requested != "" {
+		provider, err := reg.Get(requested)
+		if err != nil {
+			return nil, "", fmt.Errorf("provider %q is not configured; configure it under providers.providers in .grctool.yaml", requested)
+		}
+		if !provider.Capabilities().SupportsEvidenceTasks {
+			return nil, "", fmt.Errorf("provider %q cannot retrieve evidence: it does not support evidence tasks", requested)
+		}
+		submitter, ok := provider.(interfaces.EvidenceSubmitter)
+		if !ok {
+			return nil, "", fmt.Errorf("provider %q cannot retrieve evidence: it does not implement evidence retrieval", requested)
+		}
+		return submitter, requested, nil
+	}
+	var matches []string
+	var unsupported []string
+	for _, name := range reg.List() {
+		provider, err := reg.Get(name)
+		if err != nil {
+			continue
+		}
+		if !provider.Capabilities().SupportsEvidenceTasks {
+			continue
+		}
+		if submitter, ok := provider.(interfaces.EvidenceSubmitter); ok && submitter != nil {
+			matches = append(matches, name)
+		} else {
+			unsupported = append(unsupported, name)
+		}
+	}
+	sort.Strings(matches)
+	if len(matches) == 1 {
+		provider, _ := reg.Get(matches[0])
+		submitter := provider.(interfaces.EvidenceSubmitter)
+		return submitter, matches[0], nil
+	}
+	if len(matches) > 1 {
+		return nil, "", fmt.Errorf("multiple providers can retrieve evidence (%s); select one with --provider", strings.Join(matches, ", "))
+	}
+	if len(unsupported) > 0 {
+		return nil, "", fmt.Errorf("configured provider(s) %s cannot retrieve evidence; configure a provider that implements evidence retrieval", strings.Join(unsupported, ", "))
+	}
+	return nil, "", fmt.Errorf("no configured provider can retrieve evidence; configure one under providers.providers in .grctool.yaml")
+}
+
+func noConfiguredEvidenceProviders(reg interfaces.ProviderRegistry) bool {
+	return reg == nil || len(reg.List()) == 0
+}
+
+func filterAttachmentsByDateRange(attachments []interfaces.Attachment, window, startDate, endDate string) []interfaces.Attachment {
+	if window != "" {
+		startDate, endDate, _ = windowToDateRange(window)
+	}
+	var result []interfaces.Attachment
+	for _, attachment := range attachments {
+		date := attachment.CollectedDate
+		if startDate != "" && date < startDate {
+			continue
+		}
+		if endDate != "" && date > endDate {
+			continue
+		}
+		result = append(result, attachment)
+	}
+	return result
+}
+
+func attachmentForDisplay(att interfaces.Attachment) tugboatModels.EvidenceAttachment {
+	id, _ := strconv.Atoi(att.ID)
+	model := tugboatModels.EvidenceAttachment{ID: id, Type: att.Type, URL: att.URL, Created: att.SubmittedAt, Collected: att.CollectedDate, Notes: att.Notes, IntegrationType: att.IntegrationType, IntegrationSubtype: att.IntegrationSubtype, Deleted: att.Deleted}
+	if evidenceAttachmentKind(att) == "file" {
+		model.Attachment = &tugboatModels.AttachmentFile{OriginalFilename: att.Filename, MimeType: att.MimeType}
+	}
+	if att.HasOwner || att.Owner != "" {
+		model.Owner = &tugboatModels.OrganizationMember{DisplayName: att.Owner}
+	}
+	return model
+}
+
 var evidenceDownloadCmd = &cobra.Command{
 	Use:   "download [task-ref]",
-	Short: "Download evidence submissions from Tugboat Logic",
-	Long: `Downloads evidence submissions for a specific task or filtered set of tasks.
+	Short: "Download evidence submissions from a configured provider",
+	Long: `Downloads evidence submissions for a specific task or filtered set of tasks from a configured provider.
 
-The task identifier can be:
-  - ET reference: ET-0001, ET-0050 (case-insensitive)
-  - Tugboat task ID: 327992 (numeric)
+The task identifier can be a local ET reference or a provider-native task ID.
+Use --provider when more than one configured provider can retrieve evidence.
 
 Use --category or --search to download evidence for multiple tasks at once.
 
@@ -69,8 +159,14 @@ Examples:
 	RunE: runEvidenceDownload,
 }
 
+var evidenceVerifyDownloadsCmd = &cobra.Command{
+	Use: "verify-downloads [task-ref]", Short: "Verify checksums for retrieved evidence",
+	Args: cobra.MaximumNArgs(1), RunE: runEvidenceVerifyDownloads,
+}
+
 func init() {
 	evidenceCmd.AddCommand(evidenceDownloadCmd)
+	evidenceCmd.AddCommand(evidenceVerifyDownloadsCmd)
 
 	evidenceDownloadCmd.Flags().String("start-date", "", "start of date range (YYYY-MM-DD)")
 	evidenceDownloadCmd.Flags().String("end-date", "", "end of date range (YYYY-MM-DD)")
@@ -79,9 +175,10 @@ func init() {
 	evidenceDownloadCmd.Flags().String("type", "", "filter by attachment type: file, url, or text")
 	evidenceDownloadCmd.Flags().String("output", "table", "output format: table, json, quiet")
 	evidenceDownloadCmd.Flags().Bool("all", false, "download for all tasks")
-	evidenceDownloadCmd.Flags().Bool("force", false, "re-download existing files")
-	evidenceDownloadCmd.Flags().String("category", "", "filter by category: risk, access-review, training, termination")
+	evidenceDownloadCmd.Flags().Bool("force", false, "retrieve again and replace existing files, URL documents, and text")
+	evidenceDownloadCmd.Flags().String("category", "", "filter by evidence category from the configuration (or a built-in category)")
 	evidenceDownloadCmd.Flags().String("search", "", "search task names by keyword pattern")
+	evidenceDownloadCmd.Flags().String("provider", "", "provider to retrieve evidence from")
 
 	// Tab completion for task references
 	evidenceDownloadCmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -108,6 +205,16 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	startDate, _ := cmd.Flags().GetString("start-date")
 	endDate, _ := cmd.Flags().GetString("end-date")
 	window, _ := cmd.Flags().GetString("window")
+	if err := validateEvidenceWindow(window); err != nil {
+		return err
+	}
+	for label, value := range map[string]string{"--start-date": startDate, "--end-date": endDate} {
+		if value != "" {
+			if _, err := time.Parse("2006-01-02", value); err != nil {
+				return fmt.Errorf("invalid %s %q: expected YYYY-MM-DD", label, value)
+			}
+		}
+	}
 	listOnly, _ := cmd.Flags().GetBool("list-only")
 	typeFilter, _ := cmd.Flags().GetString("type")
 	outputFormat, _ := cmd.Flags().GetString("output")
@@ -115,16 +222,14 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	force, _ := cmd.Flags().GetBool("force")
 	category, _ := cmd.Flags().GetString("category")
 	search, _ := cmd.Flags().GetString("search")
+	providerFlag, _ := cmd.Flags().GetString("provider")
+	if err := validateEvidenceDownloadSelector(args, category, search, downloadAll); err != nil {
+		return err
+	}
 
 	// Validate flags
 	if typeFilter != "" && typeFilter != "file" && typeFilter != "url" && typeFilter != "text" {
 		return fmt.Errorf("invalid type filter: %s (must be 'file', 'url', or 'text')", typeFilter)
-	}
-
-	if category != "" {
-		if _, ok := evidenceCategories[category]; !ok {
-			return fmt.Errorf("invalid category: %s\nValid categories: risk, access-review, training, termination", category)
-		}
 	}
 
 	// Load config
@@ -132,10 +237,12 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
-	if err := cfg.RequireTugboat("evidence download"); err != nil {
-		return err
+	categories := configuredEvidenceCategories(cfg.Evidence.DownloadCategories)
+	if category != "" {
+		if err := validateEvidenceDownloadCategory(category, categories); err != nil {
+			return err
+		}
 	}
-
 	// Initialize storage
 	stor, err := storage.NewStorage(cfg.Storage)
 	if err != nil {
@@ -149,7 +256,10 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		// Single task specified
 		task, err := stor.GetEvidenceTask(args[0])
 		if err != nil {
-			return fmt.Errorf("task not found: %w\n\nPossible solutions:\n  • Run: grctool sync\n  • Verify task exists in Tugboat Logic\n  • List tasks: grctool evidence list", err)
+			if noConfiguredEvidenceProviders(providers.GlobalRegistry()) && providerFlag == "" {
+				return fmt.Errorf("no provider registry is initialized; configure one under providers.providers in .grctool.yaml")
+			}
+			return fmt.Errorf("task not found: %w\n\nPossible solutions:\n  • Run: grctool sync\n  • Verify task exists on the configured provider\n  • List tasks: grctool evidence list", err)
 		}
 		tasks = []domain.EvidenceTask{*task}
 	} else if category != "" || search != "" || downloadAll {
@@ -158,22 +268,28 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("failed to get evidence tasks: %w", err)
 		}
-		tasks = filterTasks(allTasks, category, search, downloadAll)
+		tasks = filterTasksUsingCategories(allTasks, category, search, downloadAll, categories)
 		if len(tasks) == 0 {
-			if category != "" {
-				return fmt.Errorf("no tasks found matching category: %s", category)
-			}
-			if search != "" {
-				return fmt.Errorf("no tasks found matching search: %s", search)
-			}
-			return fmt.Errorf("no tasks found")
+			return taskSelectionError(category, search)
 		}
 	} else {
 		return fmt.Errorf("specify a task reference, --category, --search, or --all")
 	}
+	if providerFlag == "" && allTasksLackProviderID(tasks) {
+		for _, task := range tasks {
+			cmd.Printf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
+		}
+		return nil
+	}
 
-	// Initialize Tugboat client
-	tugboatClient := tugboat.NewClient(&cfg.Tugboat, nil)
+	providerRegistry := providers.GlobalRegistry()
+	if providerRegistry == nil {
+		return fmt.Errorf("no provider registry is initialized; configure one under providers.providers in .grctool.yaml")
+	}
+	submitter, providerName, err := resolveEvidenceDownloadSubmitter(providerRegistry, providerFlag)
+	if err != nil {
+		return err
+	}
 
 	// Load registry for reference IDs
 	evidenceRegistry := registry.NewEvidenceTaskRegistry(cfg.Storage.DataDir)
@@ -181,23 +297,30 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to load registry: %w", err)
 	}
 
-	ctx := context.Background()
+	ctx := cmd.Context()
 	stats := &downloadStats{}
+
+	from, through := startDate, endDate
+	if window != "" {
+		from, through, _ = windowToDateRange(window)
+	}
+	listOptions := interfaces.ListOptions{CollectedFrom: from, CollectedThrough: through}
 
 	// Process each task
 	for _, task := range tasks {
-		ref, ok := evidenceRegistry.GetReference(task.ID)
-		if !ok {
+		ref := task.ReferenceID
+		if ref == "" {
+			ref, _ = evidenceRegistry.GetReference(task.ID)
+		}
+		if ref == "" {
 			ref = fmt.Sprintf("TASK-%s", task.ID)
 		}
 
-		// Tugboat attachment APIs key on the numeric Tugboat task ID. Domain
-		// task IDs are strings (FEAT-004 ID unification); for Tugboat-sourced
-		// tasks the string ID is the numeric Tugboat ID.
-		taskIDInt, convErr := strconv.Atoi(task.ID)
-		if convErr != nil {
-			cmd.Printf("  ⚠️  Skipping task with non-numeric ID %q: %v\n", task.ID, convErr)
-			stats.Errors++
+		providerTaskID := providerEvidenceTaskID(task, providerName)
+		if providerTaskID == "" {
+			if outputFormat != "quiet" {
+				cmd.Printf("  No %s task ID is linked for %s; nothing to download\n", providerName, ref)
+			}
 			continue
 		}
 
@@ -205,40 +328,34 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 			cmd.Printf("\n📋 %s (%s)\n", task.Name, ref)
 		}
 
-		// Query attachments
-		var attachments []tugboatModels.EvidenceAttachment
-		if window != "" {
-			// Convert window (e.g., 2025-Q3) to date range
-			start, end := windowToDateRange(window)
-			attachments, err = tugboatClient.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskIDInt, start, end)
-		} else if startDate != "" || endDate != "" {
-			// Use specified date range (default to wide range if one is missing)
-			if startDate == "" {
-				startDate = "2013-01-01"
+		// A task whose folder cannot be told gets nothing written.
+		if !listOnly {
+			if err := stor.CheckTaskFolders(ref, ""); err != nil {
+				cmd.PrintErrf("  %v\n", err)
+				stats.Errors++
+				continue
 			}
-			if endDate == "" {
-				endDate = "2099-12-31"
-			}
-			attachments, err = tugboatClient.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskIDInt, startDate, endDate)
-		} else {
-			// Get all attachments
-			attachments, err = tugboatClient.GetEvidenceAttachmentsByTask(ctx, taskIDInt)
 		}
+
+		// Query attachments
+		attachments, _, err := submitter.ListAttachments(ctx, providerTaskID, listOptions)
 
 		if err != nil {
 			cmd.Printf("  ⚠️  Failed to query: %v\n", err)
 			stats.Errors++
 			continue
 		}
-
-		// Filter by type if specified
-		if typeFilter != "" {
-			attachments = filterAttachmentsByType(attachments, typeFilter)
+		attachments = filterAttachmentsByDateRange(attachments, window, startDate, endDate)
+		selected := attachments[:0]
+		for _, attachment := range attachments {
+			if typeFilter == "" || evidenceAttachmentKind(attachment) == typeFilter {
+				selected = append(selected, attachment)
+			}
 		}
 
-		if len(attachments) == 0 {
+		if len(selected) == 0 {
 			if listOnly && outputFormat == "json" {
-				displaySubmissions(cmd, ref, task.Name, attachments, outputFormat)
+				displaySubmissions(cmd, ref, task.Name, nil, outputFormat)
 			} else if outputFormat == "table" {
 				cmd.Println("  No submissions found")
 			}
@@ -248,11 +365,14 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		stats.TasksProcessed++
 
 		if listOnly {
-			// List mode - display submissions without downloading
-			displaySubmissions(cmd, ref, task.Name, attachments, outputFormat)
+			rows := make([]tugboatModels.EvidenceAttachment, 0, len(selected))
+			for _, attachment := range selected {
+				rows = append(rows, attachmentForDisplay(attachment))
+			}
+			displaySubmissions(cmd, ref, task.Name, rows, outputFormat)
 		} else {
 			// Download mode
-			taskStats := downloadAttachments(ctx, cmd, cfg, tugboatClient, &task, ref, attachments, force, outputFormat)
+			taskStats := downloadAttachmentsWithSubmitter(ctx, cmd, cfg, stor, submitter, providerName, &task, ref, selected, force, outputFormat)
 			stats.Downloaded += taskStats.Downloaded
 			stats.Skipped += taskStats.Skipped
 			stats.URLReferences += taskStats.URLReferences
@@ -262,29 +382,7 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Summary
-	if outputFormat == "table" {
-		cmd.Println()
-		cmd.Println("═══════════════════════════════════════════════════════")
-		if listOnly {
-			cmd.Printf("Tasks scanned: %d\n", stats.TasksProcessed)
-		} else {
-			cmd.Printf("Tasks processed: %d\n", stats.TasksProcessed)
-			cmd.Printf("Files downloaded: %d (%s)\n", stats.Downloaded, formatDownloadBytes(stats.TotalBytes))
-			if stats.Skipped > 0 {
-				cmd.Printf("Files skipped (existing): %d\n", stats.Skipped)
-			}
-			if stats.URLReferences > 0 {
-				cmd.Printf("URL content downloaded: %d\n", stats.URLReferences)
-			}
-			if stats.TextSubmissions > 0 {
-				cmd.Printf("Text submissions saved: %d\n", stats.TextSubmissions)
-			}
-			if stats.Errors > 0 {
-				cmd.Printf("Errors: %d\n", stats.Errors)
-			}
-		}
-	}
+	displayDownloadSummary(cmd, stats, listOnly, outputFormat)
 
 	if stats.Errors > 0 {
 		return fmt.Errorf("evidence download encountered %d error(s)", stats.Errors)
@@ -292,8 +390,99 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func displayDownloadSummary(cmd *cobra.Command, stats *downloadStats, listOnly bool, format string) {
+	if format != "table" {
+		return
+	}
+	cmd.Println()
+	cmd.Println("═══════════════════════════════════════════════════════")
+	if listOnly {
+		cmd.Printf("Tasks scanned: %d\n", stats.TasksProcessed)
+		return
+	}
+	cmd.Printf("Tasks processed: %d\n", stats.TasksProcessed)
+	cmd.Printf("Files downloaded: %d (%s)\n", stats.Downloaded, formatDownloadBytes(stats.TotalBytes))
+	if stats.Skipped > 0 {
+		cmd.Printf("Files skipped (existing): %d\n", stats.Skipped)
+	}
+	if stats.URLReferences > 0 {
+		cmd.Printf("URL content downloaded: %d\n", stats.URLReferences)
+	}
+	if stats.TextSubmissions > 0 {
+		cmd.Printf("Text submissions saved: %d\n", stats.TextSubmissions)
+	}
+	if stats.Errors > 0 {
+		cmd.Printf("Errors: %d\n", stats.Errors)
+	}
+}
+
+func validateEvidenceDownloadSelector(args []string, category, search string, all bool) error {
+	if len(args) == 0 && category == "" && search == "" && !all {
+		return fmt.Errorf("specify a task reference, --category, --search, or --all")
+	}
+	if len(args) > 0 && (category != "" || search != "" || all) {
+		return fmt.Errorf("use either a task reference or a bulk selector (--category, --search, --all)")
+	}
+	return nil
+}
+
+func validateEvidenceDownloadCategory(category string, categories map[string][]string) error {
+	if category == "" {
+		return nil
+	}
+	if _, ok := categories[category]; !ok {
+		return fmt.Errorf("invalid category: %s\nValid categories: %s", category, strings.Join(sortedCategoryNames(categories), ", "))
+	}
+	return nil
+}
+
+func taskSelectionError(category, search string) error {
+	if category != "" {
+		return fmt.Errorf("no tasks found matching category: %s", category)
+	}
+	if search != "" {
+		return fmt.Errorf("no tasks found matching search: %s", search)
+	}
+	return fmt.Errorf("no tasks found")
+}
+
+func allTasksLackProviderID(tasks []domain.EvidenceTask) bool {
+	for _, task := range tasks {
+		if len(task.ExternalIDs) > 0 {
+			return false
+		}
+		if _, err := strconv.Atoi(task.ID); err == nil {
+			return false
+		}
+	}
+	return len(tasks) > 0
+}
+
+func providerEvidenceTaskID(task domain.EvidenceTask, providerName string) string {
+	if externalID := task.ExternalIDs[providerName]; externalID != "" {
+		return externalID
+	}
+	if providerName == "tugboat" {
+		if _, err := strconv.Atoi(task.ID); err == nil {
+			return task.ID
+		}
+	}
+	return ""
+}
+
+func validateEvidenceWindow(window string) error {
+	if window != "" && !requests.ValidWindow(window) {
+		return fmt.Errorf("invalid --window %q (valid forms: YYYY-Qn, YYYY-MM, YYYY-Hn, or YYYY)", window)
+	}
+	return nil
+}
+
 // filterTasks filters tasks by category, search term, or returns all
 func filterTasks(tasks []domain.EvidenceTask, category, search string, all bool) []domain.EvidenceTask {
+	return filterTasksUsingCategories(tasks, category, search, all, evidenceCategories)
+}
+
+func filterTasksUsingCategories(tasks []domain.EvidenceTask, category, search string, all bool, categories map[string][]string) []domain.EvidenceTask {
 	if all {
 		return tasks
 	}
@@ -305,7 +494,7 @@ func filterTasks(tasks []domain.EvidenceTask, category, search string, all bool)
 		taskRefLower := strings.ToLower(task.ReferenceID)
 
 		if category != "" {
-			keywords := evidenceCategories[category]
+			keywords := categories[category]
 			for _, kw := range keywords {
 				if strings.Contains(taskNameLower, strings.ToLower(kw)) ||
 					strings.Contains(taskRefLower, strings.ToLower(kw)) {
@@ -325,64 +514,44 @@ func filterTasks(tasks []domain.EvidenceTask, category, search string, all bool)
 	return filtered
 }
 
-// filterAttachmentsByType filters attachments by type (file, url, or text)
-func filterAttachmentsByType(attachments []tugboatModels.EvidenceAttachment, typeFilter string) []tugboatModels.EvidenceAttachment {
-	var filtered []tugboatModels.EvidenceAttachment
-	for _, att := range attachments {
-		switch typeFilter {
-		case "file":
-			// File attachments can have type="file" or type="automated"
-			if att.Attachment != nil {
-				filtered = append(filtered, att)
-			}
-		case "url":
-			if att.Type == "url" && att.URL != "" {
-				filtered = append(filtered, att)
-			}
-		case "text":
-			// Text-only submissions: no file attachment and no URL, but has notes
-			hasFile := att.Attachment != nil
-			hasURL := att.Type == "url" && att.URL != ""
-			if !hasFile && !hasURL && att.Notes != "" {
-				filtered = append(filtered, att)
-			}
-		}
+func configuredEvidenceCategories(configured map[string][]string) map[string][]string {
+	result := make(map[string][]string, len(evidenceCategories)+len(configured))
+	for name, keywords := range evidenceCategories {
+		result[name] = append([]string(nil), keywords...)
 	}
-	return filtered
+	for name, keywords := range configured {
+		result[name] = append([]string(nil), keywords...)
+	}
+	return result
+}
+
+func sortedCategoryNames(categories map[string][]string) []string {
+	names := make([]string, 0, len(categories))
+	for name := range categories {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // windowToDateRange converts a window like "2025-Q3" to start and end dates
-func windowToDateRange(window string) (string, string) {
-	// Parse window format: YYYY-Qn
-	re := regexp.MustCompile(`^(\d{4})-Q([1-4])$`)
-	matches := re.FindStringSubmatch(window)
-	if len(matches) != 3 {
-		// Default to wide range if parsing fails
-		return "2013-01-01", "2099-12-31"
+func windowToDateRange(window string) (string, string, error) {
+	start, ok := requests.WindowStart(window)
+	if !ok {
+		return "", "", fmt.Errorf("invalid evidence window %q", window)
 	}
-
-	year := matches[1]
-	quarter, _ := strconv.Atoi(matches[2])
-
-	var startMonth, endMonth int
-	switch quarter {
-	case 1:
-		startMonth, endMonth = 1, 3
-	case 2:
-		startMonth, endMonth = 4, 6
-	case 3:
-		startMonth, endMonth = 7, 9
-	case 4:
-		startMonth, endMonth = 10, 12
+	var end time.Time
+	switch {
+	case len(window) == 4:
+		end = start.AddDate(1, 0, 0).AddDate(0, 0, -1)
+	case strings.Contains(window, "-Q"):
+		end = start.AddDate(0, 3, 0).AddDate(0, 0, -1)
+	case strings.Contains(window, "-H"):
+		end = start.AddDate(0, 6, 0).AddDate(0, 0, -1)
+	default:
+		end = start.AddDate(0, 1, 0).AddDate(0, 0, -1)
 	}
-
-	startDate := fmt.Sprintf("%s-%02d-01", year, startMonth)
-	// Get last day of end month
-	endYear, _ := strconv.Atoi(year)
-	lastDay := time.Date(endYear, time.Month(endMonth+1), 0, 0, 0, 0, 0, time.UTC).Day()
-	endDate := fmt.Sprintf("%s-%02d-%02d", year, endMonth, lastDay)
-
-	return startDate, endDate
+	return start.Format("2006-01-02"), end.Format("2006-01-02"), nil
 }
 
 // submissionRow is the common per-submission row model shared by the table and JSON
@@ -481,158 +650,814 @@ func displaySubmissions(cmd *cobra.Command, taskRef, taskName string, attachment
 	cmd.Printf("\n  Total: %d submissions (%d files, %d URLs, %d text)\n", totals.Submissions, totals.Files, totals.URLs, totals.Text)
 }
 
-// downloadAttachments downloads all attachments for a task
-func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Config, client *tugboat.Client, task *domain.EvidenceTask, ref string, attachments []tugboatModels.EvidenceAttachment, force bool, format string) *downloadStats {
-	stats := &downloadStats{}
-
-	// Group attachments by window
-	windowMap := make(map[string][]tugboatModels.EvidenceAttachment)
-	for _, att := range attachments {
-		window := getWindowFromDate(att.Collected)
-		windowMap[window] = append(windowMap[window], att)
+func evidenceAttachmentKind(att interfaces.Attachment) string {
+	switch {
+	case att.HasFile, att.Filename != "", att.Type == "automated", att.Type == "file" && att.Notes == "":
+		return "file"
+	case att.Type == "url" && att.URL != "":
+		return "url"
+	case att.Notes != "":
+		return "text"
+	default:
+		return ""
 	}
+}
 
-	for window, windowAttachments := range windowMap {
-		// Create directory
-		windowDir, err := naming.EvidenceWindowDir(filepath.Join(cfg.Storage.DataDir, "evidence"), ref, window)
+func downloadAttachmentsWithSubmitter(ctx context.Context, cmd *cobra.Command, cfg *config.Config, stor *storage.Storage, submitter interfaces.EvidenceSubmitter, providerName string, task *domain.EvidenceTask, ref string, attachments []interfaces.Attachment, force bool, format string) *downloadStats {
+	stats := &downloadStats{}
+	windows := make(map[string][]interfaces.Attachment)
+	for _, att := range attachments {
+		window := getWindowFromDate(att.CollectedDate)
+		windows[window] = append(windows[window], att)
+	}
+	for window, items := range windows {
+		dir, err := stor.PrepareEvidenceArchive(ref, window)
 		if err != nil {
-			cmd.Printf("  ⚠️  Failed to locate directory: %v\n", err)
+			cmd.PrintErrf("Prepare archive for %s/%s: %v\n", ref, window, err)
 			stats.Errors++
 			continue
 		}
-		evidenceDir := filepath.Join(windowDir, naming.SubfolderArchive)
-		if err := os.MkdirAll(evidenceDir, 0700); err != nil {
-			cmd.Printf("  ⚠️  Failed to create directory: %v\n", err)
+		lease, err := stor.BeginArchiveRetrieval(dir)
+		if err != nil {
+			cmd.PrintErrf("Prepare retrieval for %s/%s: %v\n", ref, window, err)
 			stats.Errors++
 			continue
 		}
-
-		if format != "quiet" {
-			cmd.Printf("  📁 %s (%d items)\n", window, len(windowAttachments))
+		if format == "table" {
+			cmd.Printf("  📁 %s (%d items)\n", window, len(items))
 		}
-
-		for i, att := range windowAttachments {
-			if att.Attachment != nil {
-				// File attachment (type can be "file", "automated", or other)
-				filename := att.Attachment.OriginalFilename
-				if filename == "" {
-					filename = fmt.Sprintf("attachment_%d", att.ID)
-				}
-				destPath := filepath.Join(evidenceDir, filename)
-				provenancePath := destPath + provenanceSidecarSuffix
-
-				// Check if file exists
-				if !force {
-					if _, err := os.Stat(destPath); err == nil {
-						writeAttachmentProvenanceIfMissing(&att, provenancePath)
-						if format != "quiet" {
-							cmd.Printf("     [%d/%d] %s (skipped - exists)\n", i+1, len(windowAttachments), filename)
-						}
-						stats.Skipped++
-						continue
-					}
-				}
-
-				// Download
-				if format != "quiet" {
-					cmd.Printf("     [%d/%d] %s", i+1, len(windowAttachments), filename)
-				}
-
-				if err := client.DownloadAttachment(ctx, att.ID, destPath); err != nil {
-					if format != "quiet" {
-						cmd.Printf(" ❌ %v\n", err)
-					}
+		reserved := make(map[string]bool)
+		for _, att := range items {
+			kind := evidenceAttachmentKind(att)
+			if kind == "" {
+				continue
+			}
+			record, size, skipped, err := retrieveEvidenceAttachment(ctx, stor, submitter, providerName, task.ID, ref, window, cfg.Storage.DataDir, dir, att, kind, reserved, force)
+			if err != nil {
+				cmd.PrintErrf("Attachment %s: %v\n", att.ID, err)
+				stats.Errors++
+				continue
+			}
+			{
+				entry := models.SubmissionHistoryEntry{SubmissionID: att.ID, SubmittedAt: record.RetrievedAt, SubmittedBy: providerName, Status: "retrieved", FileCount: 1}
+				if err := stor.AddSubmissionHistoryToSubfolder(ref, window, entry, naming.SubfolderArchive); err != nil {
+					cmd.PrintErrf("Save retrieval history for %s/%s/%s: %v\n", ref, window, att.ID, err)
 					stats.Errors++
-					continue
 				}
-
-				// Get file size
-				if info, err := os.Stat(destPath); err == nil {
-					stats.TotalBytes += info.Size()
-					if format != "quiet" {
-						cmd.Printf(" ✓ %s\n", formatDownloadBytes(info.Size()))
-					}
-				} else if format != "quiet" {
-					cmd.Println(" ✓")
+			}
+			if skipped {
+				stats.Skipped++
+				if format == "table" {
+					cmd.Printf("     %s (skipped - verified)\n", record.Filename)
 				}
-
-				if data, err := buildAttachmentProvenance(&att); err == nil {
-					_ = os.WriteFile(provenancePath, data, 0600)
-				}
-
+				continue
+			}
+			switch kind {
+			case "file":
 				stats.Downloaded++
-
-			} else if att.Type == "url" && att.URL != "" {
-				// Download content from URL
-				fallbackName := fmt.Sprintf("url_%d", att.ID)
-
-				if format != "quiet" {
-					cmd.Printf("     [%d/%d] %s", i+1, len(windowAttachments), att.URL)
-				}
-
-				result, err := client.DownloadFromURL(ctx, att.URL, evidenceDir, fallbackName)
-				if err != nil {
-					if format != "quiet" {
-						cmd.Printf(" ❌ %v\n", err)
-					}
-					// Fall back to saving URL reference file
-					refFilename := fmt.Sprintf("url_reference_%d.txt", att.ID)
-					refPath := filepath.Join(evidenceDir, refFilename)
-					urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\nDownload Error: %v\n", att.URL, att.Notes, att.Collected, err)
-					if writeErr := os.WriteFile(refPath, []byte(urlContent), 0600); writeErr == nil {
-						stats.URLReferences++
-					} else {
-						stats.Errors++
-					}
-					continue
-				}
-
-				stats.TotalBytes += result.BytesWritten
-				if format != "quiet" {
-					cmd.Printf(" → %s ✓ %s\n", result.Filename, formatDownloadBytes(result.BytesWritten))
-				}
+			case "url":
 				stats.URLReferences++
-			} else if att.Notes != "" {
-				// Text-only submission - save notes as markdown
-				filename := fmt.Sprintf("submission_%d.md", att.ID)
-				destPath := filepath.Join(evidenceDir, filename)
-
-				// Check if file exists
-				if !force {
-					if _, err := os.Stat(destPath); err == nil {
-						if format != "quiet" {
-							cmd.Printf("     [%d/%d] %s (skipped - exists)\n", i+1, len(windowAttachments), filename)
-						}
-						stats.Skipped++
-						continue
-					}
-				}
-
-				if format != "quiet" {
-					cmd.Printf("     [%d/%d] %s", i+1, len(windowAttachments), filename)
-				}
-
-				content := buildSubmissionMarkdown(&att)
-				if err := os.WriteFile(destPath, []byte(content), 0600); err != nil {
-					if format != "quiet" {
-						cmd.Printf(" (error: %v)\n", err)
-					}
-					stats.Errors++
-					continue
-				}
-
-				if format != "quiet" {
-					cmd.Println(" (text)")
-				}
+			case "text":
 				stats.TextSubmissions++
 			}
+			stats.TotalBytes += size
+			if format == "table" {
+				cmd.Printf("     %s ✓ %s\n", record.Filename, formatDownloadBytes(size))
+			}
+		}
+		if err := lease.Release(); err != nil {
+			cmd.PrintErrf("Release retrieval lease: %v\n", err)
+			stats.Errors++
 		}
 	}
-
-	if stats.Downloaded+stats.URLReferences > 0 {
+	if stats.Downloaded+stats.URLReferences+stats.TextSubmissions > 0 {
 		events.Raise(events.PostGenerate)
 	}
 	return stats
+}
+
+func retrieveEvidenceAttachment(ctx context.Context, stor *storage.Storage, submitter interfaces.EvidenceSubmitter, provider, taskID, ref, window, dataDir, dir string, att interfaces.Attachment, kind string, reserved map[string]bool, force bool) (record models.RetrievedArtifact, size int64, skipped bool, err error) {
+	prior, err := stor.LoadSubmissionFromSubfolder(ref, window, naming.SubfolderArchive)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return record, 0, false, err
+	}
+	dirRel, err := filepath.Rel(dataDir, dir)
+	if err != nil {
+		return record, 0, false, err
+	}
+	rebaseArchive(prior, dataDir, dirRel)
+	existing, owners := archivedAttachment(prior, dirRel, provider, att.ID, att.URL, force)
+	if existing.Filename != "" && !force {
+		hash, err := archiveChecksum(filepath.Join(dir, existing.Filename))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			// A missing file can be retrieved again under its recorded name.
+		case err != nil:
+			return record, 0, false, err
+		case hash != existing.SHA256:
+			return record, 0, false, differingEvidenceFile(existing.Filename)
+		case existing.URL == att.URL:
+			if kind == "url" {
+				if err := removeURLReference(dir, att.ID, owners); err != nil {
+					return record, 0, false, err
+				}
+			}
+			return existing, 0, true, nil
+		}
+	}
+
+	reader, name, expected, fetchFailure, err := openEvidenceAttachment(ctx, submitter, dir, att, kind)
+	if err != nil {
+		return record, 0, false, err
+	}
+	tmp, size, hash, err := stageEvidenceFile(dir, reader, expected)
+	if err != nil {
+		if existing.Filename == "" {
+			reserved[archiveNameKey(availableEvidenceName(name, attachmentNameID(att.ID), owners, reserved))] = true
+		}
+		return record, 0, false, fmt.Errorf("%s: %w", name, err)
+	}
+	defer os.RemoveAll(filepath.Dir(tmp))
+
+	err = stor.UpdateArchivedSubmission(ref, window, func(current *models.EvidenceSubmission) error {
+		rebaseArchive(current, dataDir, dirRel)
+		existing, owners := archivedAttachment(current, dirRel, provider, att.ID, att.URL, force)
+		if fetchFailure != nil {
+			name = urlReferenceName(att.ID, owners)
+			return os.Rename(tmp, filepath.Join(dir, name))
+		}
+		if existing.Filename != "" {
+			name = existing.Filename
+		} else {
+			name = availableEvidenceName(name, attachmentNameID(att.ID), owners, reserved)
+			reserved[archiveNameKey(name)] = true
+		}
+		dest := filepath.Join(dir, name)
+		skipped, err = publishEvidenceFile(tmp, dest, hash, force)
+		if err != nil {
+			return err
+		}
+		record = models.RetrievedArtifact{
+			Provider: provider, AttachmentID: att.ID, URL: att.URL,
+			Filename: name, RelativePath: filepath.Join(dirRel, name),
+			SHA256: hash, RetrievedAt: time.Now().UTC(),
+		}
+		if kind == "file" {
+			display := attachmentForDisplay(att)
+			if display.Attachment.OriginalFilename == "" {
+				display.Attachment.OriginalFilename = name
+			}
+			if err := saveRetrievedProvenance(dir, name, &display, force); err != nil {
+				return err
+			}
+		}
+		if kind == "url" {
+			if err := removeURLReference(dir, att.ID, owners); err != nil {
+				return err
+			}
+		}
+		updateRetrievalMetadata(current, record, taskID, size)
+		return nil
+	})
+	if fetchFailure != nil {
+		return record, size, false, errors.Join(fmt.Errorf("URL document is missing (reference %s): %w", name, fetchFailure), err)
+	}
+	return record, size, skipped, err
+}
+
+// movedArchivePath reports whether a recorded path names this file of the
+// archive at dirRel from before its task folder was moved: the same window and
+// name, and nothing left where it was.
+func movedArchivePath(dataDir, dirRel, recorded, name string) bool {
+	was := strings.Split(filepath.ToSlash(recorded), "/")
+	now := strings.Split(filepath.ToSlash(filepath.Join(dirRel, name)), "/")
+	// evidence/<task folder>/<window>/archive/<name>
+	if name == "" || len(was) != 5 || len(now) != 5 || was[0] != now[0] || was[1] == ".." || !slices.Equal(was[2:], now[2:]) {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dataDir, recorded))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// rebaseArchive points records of moved files at where the files are now.
+func rebaseArchive(submission *models.EvidenceSubmission, dataDir, dirRel string) {
+	if submission == nil {
+		return
+	}
+	for i := range submission.RetrievedArtifacts {
+		item := &submission.RetrievedArtifacts[i]
+		if movedArchivePath(dataDir, dirRel, item.RelativePath, item.Filename) {
+			item.RelativePath = filepath.Join(dirRel, item.Filename)
+		}
+	}
+	for i := range submission.EvidenceFiles {
+		file := &submission.EvidenceFiles[i]
+		if movedArchivePath(dataDir, dirRel, file.RelativePath, file.Filename) {
+			file.RelativePath = filepath.Join(dirRel, file.Filename)
+		}
+	}
+}
+
+// archivedAttachment associates each basename with its first recorded artifact.
+// Some older archives recorded multiple attachments against the same path.
+func archivedAttachment(submission *models.EvidenceSubmission, dirRel, provider, id, source string, force bool) (models.RetrievedArtifact, map[string]bool) {
+	owners := make(map[string]bool)
+	var match models.RetrievedArtifact
+	if submission == nil {
+		return match, owners
+	}
+	for _, item := range submission.RetrievedArtifacts {
+		name := item.Filename
+		if safeEvidenceFilename(name) != name || name == "" || item.RelativePath != filepath.Join(dirRel, name) {
+			continue
+		}
+		key := archiveNameKey(name)
+		if owners[key] {
+			continue
+		}
+		owners[key] = true
+		if recordProvider(item, submission.SubmittedBy) == provider && item.AttachmentID == id &&
+			(item.URL == source || force && match.URL != source) {
+			match = item
+		}
+	}
+	return match, owners
+}
+
+func recordProvider(item models.RetrievedArtifact, previousProvider string) string {
+	if item.Provider != "" {
+		return item.Provider
+	}
+	return previousProvider
+}
+
+func updateRetrievalMetadata(submission *models.EvidenceSubmission, artifact models.RetrievedArtifact, taskID string, size int64) {
+	submission.TaskID = taskID
+	submission.Status = "retrieved"
+	if submission.CreatedAt.IsZero() {
+		submission.CreatedAt = artifact.RetrievedAt
+	}
+	submission.SubmittedAt = nil
+	updated := false
+	for i, previous := range submission.RetrievedArtifacts {
+		if recordProvider(previous, submission.SubmittedBy) == artifact.Provider && previous.AttachmentID == artifact.AttachmentID &&
+			(previous.URL == artifact.URL || previous.RelativePath == artifact.RelativePath) {
+			submission.RetrievedArtifacts[i] = artifact
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		submission.RetrievedArtifacts = append(submission.RetrievedArtifacts, artifact)
+	}
+	if submission.SubmittedBy == "" {
+		submission.SubmittedBy = artifact.Provider
+	}
+	ref := models.EvidenceFileRef{
+		Filename: artifact.Filename, RelativePath: artifact.RelativePath,
+		SizeBytes: size, ChecksumSHA256: artifact.SHA256, Source: artifact.Provider,
+	}
+	updated = false
+	for i, previous := range submission.EvidenceFiles {
+		if previous.RelativePath == ref.RelativePath {
+			submission.EvidenceFiles[i] = ref
+			updated = true
+			break
+		}
+	}
+	if !updated {
+		submission.EvidenceFiles = append(submission.EvidenceFiles, ref)
+	}
+	submission.TotalFileCount = len(submission.EvidenceFiles)
+	submission.TotalSizeBytes = 0
+	for _, file := range submission.EvidenceFiles {
+		submission.TotalSizeBytes += file.SizeBytes
+	}
+}
+
+func openEvidenceAttachment(ctx context.Context, submitter interfaces.EvidenceSubmitter, dir string, att interfaces.Attachment, kind string) (io.ReadCloser, string, int64, error, error) {
+	id := attachmentNameID(att.ID)
+	switch kind {
+	case "file":
+		reader, filename, err := submitter.DownloadAttachment(ctx, att.ID)
+		name := providerEvidenceFilename(filename)
+		if name == "" {
+			name = providerEvidenceFilename(att.Filename)
+		}
+		if name == "" {
+			name = "attachment_" + id
+		}
+		expected := int64(-1)
+		if sized, ok := reader.(interface{ ContentLength() int64 }); ok {
+			expected = sized.ContentLength()
+		}
+		return reader, name, expected, nil, err
+	case "text":
+		display := attachmentForDisplay(att)
+		content := buildSubmissionMarkdown(&display)
+		return io.NopCloser(strings.NewReader(content)), "submission_" + id + ".md", int64(len(content)), nil, nil
+	}
+
+	// The provider picks a filename from the URL or HTTP response. Give it a
+	// private directory so its choice cannot touch an existing archive file.
+	reason := errors.New("provider does not support URL retrieval")
+	if downloader, ok := submitter.(interfaces.EvidenceURLDownloader); ok {
+		stage, err := storage.NewRetrievalStage(dir)
+		if err != nil {
+			return nil, "", 0, nil, err
+		}
+		contentDir := filepath.Join(stage, "url")
+		if err := os.Mkdir(contentDir, 0700); err != nil {
+			_ = os.RemoveAll(stage)
+			return nil, "", 0, nil, err
+		}
+		filename, size, err := downloader.DownloadEvidenceURL(ctx, att.URL, contentDir, "url_"+id)
+		if err == nil {
+			base := filepath.Base(filename)
+			if filename != base || base == "." || base == ".." || base == "" {
+				err = fmt.Errorf("provider returned an invalid URL filename %q", filename)
+			} else {
+				path := filepath.Join(contentDir, base)
+				info, statErr := os.Lstat(path)
+				switch {
+				case statErr != nil:
+					err = statErr
+				case !info.Mode().IsRegular():
+					err = fmt.Errorf("provider URL download is not a regular file")
+				default:
+					var f *os.File
+					f, err = os.Open(path)
+					if err == nil {
+						name := providerEvidenceFilename(filename)
+						if name == "" {
+							name = "url_" + id
+						}
+						return stagedURLReader{f, stage}, name, size, nil, nil
+					}
+				}
+			}
+		}
+		_ = os.RemoveAll(stage)
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			err = requestErr.Err
+		}
+		reason = err
+	}
+	source, _ := url.Parse(att.URL)
+	displayURL := "<invalid URL>"
+	if source != nil {
+		source.RawQuery, source.Fragment, source.User = "", "", nil
+		displayURL = source.String()
+	}
+	content := fmt.Sprintf(naming.MissingDocumentHeader+"URL: %s\nNotes: %s\nCollected: %s\nDownload Error: %v\n", displayURL, att.Notes, att.CollectedDate, reason)
+	return io.NopCloser(strings.NewReader(content)), "url_reference_" + id + ".txt", int64(len(content)), reason, nil
+}
+
+type stagedURLReader struct {
+	*os.File
+	dir string
+}
+
+func (r stagedURLReader) Close() error {
+	return errors.Join(r.File.Close(), os.RemoveAll(r.dir))
+}
+
+func providerEvidenceFilename(name string) string {
+	name = safeEvidenceFilename(name)
+	if strings.HasPrefix(strings.ToLower(name), "url_reference_") {
+		return ""
+	}
+	return name
+}
+
+func urlReferenceName(id string, owners map[string]bool) string {
+	return availableEvidenceName("url_reference_"+attachmentNameID(id)+".txt", "missing", owners, nil)
+}
+
+func removeURLReference(dir, id string, owners map[string]bool) error {
+	err := os.Remove(filepath.Join(dir, urlReferenceName(id, owners)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func safeEvidenceFilename(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
+	name = strings.ReplaceAll(name, "\x00", "")
+	if name == "/" || strings.HasPrefix(name, ".") || storage.IsSubmissionMetadataName(name) || strings.HasSuffix(strings.ToLower(name), provenanceSidecarSuffix) {
+		return ""
+	}
+	return name
+}
+
+func attachmentNameID(id string) string {
+	if len(id) > 100 || strings.ContainsAny(id, "./\\\x00") || id == "" {
+		sum := sha256.Sum256([]byte(id))
+		return hex.EncodeToString(sum[:8])
+	}
+	return id
+}
+
+func archiveNameKey(name string) string {
+	return norm.NFC.String(strings.ToLower(name))
+}
+
+func availableEvidenceName(name, id string, owners, reserved map[string]bool) string {
+	occupied := func(name string) bool {
+		key := archiveNameKey(name)
+		return owners[key] || reserved[key]
+	}
+	if !occupied(name) {
+		return name
+	}
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	if len(ext) > 32 {
+		base, ext = name, ""
+	}
+	extension := "_" + id + ext
+	candidate := truncateArchiveName(base, 255-len(extension)) + extension
+	for suffix := 2; occupied(candidate); suffix++ {
+		extension = fmt.Sprintf("_%s_%d%s", id, suffix, ext)
+		candidate = truncateArchiveName(base, 255-len(extension)) + extension
+	}
+	return candidate
+}
+
+func truncateArchiveName(name string, limit int) string {
+	for len(name) > limit {
+		_, size := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-size]
+	}
+	return name
+}
+
+func stageEvidenceFile(dir string, reader io.ReadCloser, expected int64) (string, int64, string, error) {
+	if reader == nil {
+		return "", 0, "", fmt.Errorf("provider returned no content")
+	}
+	stage, err := storage.NewRetrievalStage(dir)
+	if err != nil {
+		_ = reader.Close()
+		return "", 0, "", err
+	}
+	tmp, err := os.OpenFile(filepath.Join(stage, "content"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		_ = reader.Close()
+		_ = os.RemoveAll(stage)
+		return "", 0, "", err
+	}
+	h := sha256.New()
+	n, copyErr := io.Copy(io.MultiWriter(tmp, h), reader)
+	err = errors.Join(copyErr, reader.Close(), tmp.Close())
+	if err == nil && expected >= 0 && n != expected {
+		err = fmt.Errorf("incomplete evidence download: got %d bytes, expected %d", n, expected)
+	}
+	if err != nil {
+		_ = os.RemoveAll(stage)
+		return "", 0, "", fmt.Errorf("stage evidence: %w", err)
+	}
+	return tmp.Name(), n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func archiveChecksum(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("refused evidence link %s", path)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s is not a regular evidence file", filepath.Base(path))
+	}
+	return checksumFile(path)
+}
+
+func publishEvidenceFile(tmp, dest, hash string, replace bool) (bool, error) {
+	if !replace {
+		local, err := archiveChecksum(dest)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return false, err
+		case local == hash:
+			return true, nil
+		default:
+			return false, differingEvidenceFile(filepath.Base(dest))
+		}
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		return false, fmt.Errorf("publish %s: %w", filepath.Base(dest), err)
+	}
+	return false, nil
+}
+
+func differingEvidenceFile(name string) error {
+	return fmt.Errorf("%s differs from what was retrieved; kept the local file. Use --force to replace it", name)
+}
+
+func saveRetrievedProvenance(dir, name string, att *tugboatModels.EvidenceAttachment, force bool) error {
+	sidecar := name + provenanceSidecarSuffix
+	if len(sidecar) > 255 {
+		sum := sha256.Sum256([]byte(name))
+		sidecar = fmt.Sprintf("file-%x%s", sum, provenanceSidecarSuffix)
+	}
+	dest := filepath.Join(dir, sidecar)
+	if _, err := os.Lstat(dest); err == nil && !force {
+		return nil
+	}
+	data, err := buildAttachmentProvenance(att)
+	if err != nil {
+		return err
+	}
+	tmp, _, hash, err := stageEvidenceFile(dir, io.NopCloser(strings.NewReader(string(data))), int64(len(data)))
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(tmp))
+	_, err = publishEvidenceFile(tmp, dest, hash, force)
+	return err
+}
+
+func checksumFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
+	}
+	logicalRoot := filepath.Join(cfg.Storage.DataDir, "evidence")
+	var selector string
+	var knownTask bool
+	if len(args) == 1 {
+		selector = args[0]
+		store, err := storage.NewStorage(cfg.Storage)
+		if err != nil {
+			return err
+		}
+		if task, err := store.GetEvidenceTask(selector); err == nil {
+			knownTask = true
+			if task.ReferenceID != "" {
+				selector = task.ReferenceID
+			}
+		}
+	}
+	root, err := filepath.EvalSymlinks(logicalRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, linkErr := os.Lstat(logicalRoot); linkErr == nil {
+			return fmt.Errorf("skipped evidence link %s: %w", logicalRoot, err)
+		}
+		if selector != "" && !knownTask {
+			return fmt.Errorf("unknown evidence task %q", selector)
+		}
+		cmd.Println("No retrieved evidence files checked.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	var problems []string
+	var checked int
+	scanned := map[string]bool{}
+	folders, err := naming.ReadFolders(logicalRoot)
+	if err != nil {
+		return err
+	}
+	names, unclear := taskFoldersToVerify(folders, selector)
+	for _, folder := range unclear {
+		knownTask = true
+		problems = append(problems, folder.String())
+	}
+	for _, name := range names {
+		knownTask = true
+		taskPath := filepath.Join(logicalRoot, name)
+		taskDir, err := storage.ResolveEvidencePath(root, taskPath)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", taskPath, err))
+			continue
+		}
+		windows, err := os.ReadDir(taskDir)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("skipped %s: %v", taskPath, err))
+			continue
+		}
+		for _, window := range windows {
+			if !window.IsDir() && window.Type()&os.ModeSymlink == 0 || strings.HasPrefix(window.Name(), ".") {
+				continue
+			}
+			windowPath := filepath.Join(taskPath, window.Name())
+			if _, err := storage.ResolveEvidencePath(root, windowPath); err != nil {
+				problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", windowPath, err))
+				continue
+			}
+			archivePath := filepath.Join(windowPath, naming.SubfolderArchive)
+			archive, err := storage.ResolveEvidencePath(root, archivePath)
+			if errors.Is(err, os.ErrNotExist) {
+				if _, linkErr := os.Lstat(archivePath); linkErr != nil {
+					continue
+				}
+			}
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", archivePath, err))
+				continue
+			}
+			if scanned[archive] {
+				continue
+			}
+			scanned[archive] = true
+			relative, err := filepath.Rel(cfg.Storage.DataDir, archivePath)
+			if err != nil {
+				return err
+			}
+			count, issues := verifyArchive(archive, relative, cfg.Storage.DataDir, root)
+			checked += count
+			problems = append(problems, issues...)
+		}
+	}
+	if selector != "" && !knownTask {
+		return fmt.Errorf("unknown evidence task %q", selector)
+	}
+	for _, problem := range problems {
+		cmd.Println(problem)
+	}
+	if checked == 0 {
+		cmd.Println("No retrieved evidence files checked.")
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("evidence verification found %d problem(s)", len(problems))
+	}
+	if checked > 0 {
+		cmd.Println("All retrieved evidence checksums verified.")
+	}
+	return nil
+}
+
+// taskFoldersToVerify chooses the folders verify-downloads reads, by the shared
+// rule of which task a folder belongs to, and the unclear ones it reports.
+func taskFoldersToVerify(folders naming.Folders, selector string) (names []string, unclear []naming.UnclearTaskFolder) {
+	if selector != "" {
+		for _, dir := range folders.TaskDirs(selector) {
+			names = append(names, filepath.Base(dir))
+		}
+		return names, folders.Unclear(selector)
+	}
+	for _, name := range folders.Names() {
+		ref, form := folders.Owner(name)
+		if form == naming.UnclearFolder {
+			if folder, ok := folders.UnclearFolder(name); ok {
+				unclear = append(unclear, folder)
+			}
+		} else if ref != "" || naming.ExtractTaskRef(name) != "" {
+			names = append(names, name)
+		}
+	}
+	return names, unclear
+}
+
+func verifyArchive(dir, relative, dataDir, root string) (int, []string) {
+	var problems []string
+	metadataDir := filepath.Join(dir, ".submission")
+	metadata := filepath.Join(metadataDir, "submission.yaml")
+	var submission *models.EvidenceSubmission
+	for _, path := range []string{metadataDir, metadata} {
+		info, err := os.Lstat(path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("skipped %s: %v", path, err))
+		case info.Mode()&os.ModeSymlink != 0 && path == metadataDir:
+			if _, err := storage.ResolveEvidencePath(root, path); err != nil {
+				problems = append(problems, "skipped evidence link: "+path)
+				break
+			}
+			continue
+		case info.Mode()&os.ModeSymlink != 0:
+			problems = append(problems, "skipped evidence link: "+path)
+		case path == metadata:
+			submission, err = storage.LoadSubmissionMetadataFile(path)
+			if err != nil {
+				problems = append(problems, err.Error())
+			}
+			continue
+		default:
+			continue
+		}
+		break
+	}
+	recorded := make(map[string]bool)
+	var checked int
+	if submission != nil {
+		for _, artifact := range submission.RetrievedArtifacts {
+			name := artifact.Filename
+			recordedPath := artifact.RelativePath
+			if movedArchivePath(dataDir, relative, recordedPath, name) {
+				recordedPath = filepath.Join(relative, name)
+			}
+			recordDir, err := storage.ResolveEvidencePath(root, filepath.Join(dataDir, filepath.Dir(recordedPath)))
+			if name == "" || name == "." || name == ".." || filepath.Base(name) != name ||
+				filepath.IsAbs(recordedPath) || filepath.Base(recordedPath) != name || err != nil || recordDir != dir {
+				problems = append(problems, fmt.Sprintf("invalid recorded path for %s (%s)", name, relative))
+				continue
+			}
+			key := archiveNameKey(name)
+			if recorded[key] {
+				problems = append(problems, fmt.Sprintf("duplicate recorded path: %s (attachment %s, %s)", name, artifact.AttachmentID, relative))
+				continue
+			}
+			recorded[key] = true
+			checksum, err := archiveChecksum(filepath.Join(dir, name))
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				problems = append(problems, fmt.Sprintf("missing: %s (%s)", name, relative))
+			case err != nil:
+				problems = append(problems, fmt.Sprintf("cannot read: %s (%s): %v", name, relative, err))
+			case checksum != artifact.SHA256:
+				problems = append(problems, fmt.Sprintf("changed: %s (%s)", name, relative))
+			default:
+				checked++
+			}
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return checked, append(problems, fmt.Sprintf("skipped archive %s: %v", relative, err))
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		switch {
+		case name == ".submission", naming.IsFilesystemMetadata(name), storage.IsRetrievalStage(dir, entry):
+			continue
+		case entry.Type()&os.ModeSymlink != 0:
+			problems = append(problems, "skipped evidence link: "+filepath.Join(relative, name))
+		case entry.IsDir():
+			problems = append(problems, "skipped archive folder: "+filepath.Join(relative, name))
+		case recorded[archiveNameKey(name)], strings.HasSuffix(name, provenanceSidecarSuffix):
+			continue
+		case strings.HasPrefix(name, "url_reference_") && strings.HasSuffix(name, ".txt"):
+			problems = append(problems, "missing URL document: "+filepath.Join(relative, name))
+		default:
+			problems = append(problems, "unrecorded: "+filepath.Join(relative, name))
+		}
+	}
+	return checked, problems
+}
+
+func verifyRetrievedSubmission(dataDir string, submission *models.EvidenceSubmission) []string {
+	var problems []string
+	seen := make(map[string]bool)
+	for _, artifact := range submission.RetrievedArtifacts {
+		key := archiveNameKey(filepath.Clean(artifact.RelativePath))
+		if seen[key] {
+			problems = append(problems, fmt.Sprintf("duplicate recorded path: %s (attachment %s)", artifact.Filename, artifact.AttachmentID))
+			continue
+		}
+		seen[key] = true
+		if issue := verifyRecordedFile(dataDir, artifact.RelativePath, artifact.Filename, artifact.SHA256); issue != "" {
+			problems = append(problems, issue)
+		}
+	}
+	return problems
+}
+
+func verifyRecordedFile(dataDir, relativePath, filename, expected string) string {
+	if filepath.IsAbs(relativePath) || relativePath == "" {
+		return fmt.Sprintf("invalid recorded path for %s", filename)
+	}
+	root, err := filepath.Abs(dataDir)
+	if err != nil {
+		return fmt.Sprintf("cannot resolve data directory for %s", filename)
+	}
+	path := filepath.Join(root, filepath.Clean(relativePath))
+	abs, err := filepath.Abs(path)
+	if err != nil || (abs != root && !strings.HasPrefix(abs, root+string(filepath.Separator))) {
+		return fmt.Sprintf("invalid recorded path for %s", filename)
+	}
+	actual, err := archiveChecksum(abs)
+	if os.IsNotExist(err) {
+		return fmt.Sprintf("missing: %s", filename)
+	}
+	if err != nil {
+		return fmt.Sprintf("cannot read: %s (%v)", filename, err)
+	}
+	if actual != expected {
+		return fmt.Sprintf("changed: %s", filename)
+	}
+	return ""
 }
 
 // getWindowFromDate converts a date string (YYYY-MM-DD) to a window identifier (YYYY-Qn)
@@ -661,7 +1486,7 @@ func getWindowFromDate(dateStr string) string {
 }
 
 // provenanceSidecarSuffix is appended to a downloaded file's name to derive its provenance sidecar path.
-const provenanceSidecarSuffix = ".provenance.json"
+const provenanceSidecarSuffix = naming.ProvenanceSuffix
 
 // attachmentProvenance records the origin of a downloaded file attachment for audit purposes.
 type attachmentProvenance struct {
@@ -686,19 +1511,6 @@ func buildAttachmentProvenance(att *tugboatModels.EvidenceAttachment) ([]byte, e
 		prov.OriginalFilename = att.Attachment.OriginalFilename
 	}
 	return json.MarshalIndent(&prov, "", "  ")
-}
-
-// writeAttachmentProvenanceIfMissing backfills a provenance sidecar for a previously downloaded
-// file attachment that predates provenance tracking, without touching the downloaded file itself.
-func writeAttachmentProvenanceIfMissing(att *tugboatModels.EvidenceAttachment, provenancePath string) {
-	if _, err := os.Stat(provenancePath); err == nil {
-		return
-	}
-	data, err := buildAttachmentProvenance(att)
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(provenancePath, data, 0600)
 }
 
 // formatDownloadBytes formats bytes into human-readable format

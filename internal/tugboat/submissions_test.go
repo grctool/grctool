@@ -20,6 +20,13 @@ import (
 	"github.com/spf13/viper"
 )
 
+// The saved cassettes contain this explicit query range. The rolling default
+// is covered separately with a loopback fixture that enforces the date filter.
+const (
+	submissionCassetteStart = "2013-01-01"
+	submissionCassetteEnd   = "2025-12-31"
+)
+
 // TestClient_EvidenceAttachmentOperations tests evidence attachment retrieval using VCR
 // These tests verify that the grctool properly downloads evidence from Tugboat Logic
 func TestClient_EvidenceAttachmentOperations(t *testing.T) {
@@ -31,7 +38,7 @@ func TestClient_EvidenceAttachmentOperations(t *testing.T) {
 	t.Run("GetEvidenceAttachments_AccessReviews_ET0050", func(t *testing.T) {
 		taskID := 328041 // ET-0050 task ID
 
-		attachments, err := client.GetEvidenceAttachmentsByTask(ctx, taskID)
+		attachments, err := client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, submissionCassetteStart, submissionCassetteEnd)
 		if err != nil {
 			t.Fatalf("Failed to get evidence attachments: %v", err)
 		}
@@ -63,7 +70,7 @@ func TestClient_EvidenceAttachmentOperations(t *testing.T) {
 	t.Run("GetEvidenceAttachments_RiskAssessment_ET0041", func(t *testing.T) {
 		taskID := 328032 // ET-0041 task ID
 
-		attachments, err := client.GetEvidenceAttachmentsByTask(ctx, taskID)
+		attachments, err := client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, submissionCassetteStart, submissionCassetteEnd)
 		if err != nil {
 			t.Fatalf("Failed to get evidence attachments: %v", err)
 		}
@@ -95,7 +102,7 @@ func TestClient_EvidenceAttachmentOperations(t *testing.T) {
 	t.Run("VerifyAttachmentFileTypes", func(t *testing.T) {
 		taskID := 328041 // ET-0050
 
-		attachments, err := client.GetEvidenceAttachmentsByTask(ctx, taskID)
+		attachments, err := client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, submissionCassetteStart, submissionCassetteEnd)
 		if err != nil {
 			t.Fatalf("Failed to get evidence attachments: %v", err)
 		}
@@ -127,7 +134,7 @@ func TestClient_AttachmentContent(t *testing.T) {
 	t.Run("VerifyAttachmentFields", func(t *testing.T) {
 		taskID := 328041 // ET-0050
 
-		attachments, err := client.GetEvidenceAttachmentsByTask(ctx, taskID)
+		attachments, err := client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, submissionCassetteStart, submissionCassetteEnd)
 		if err != nil {
 			t.Fatalf("Failed to get evidence attachments: %v", err)
 		}
@@ -321,7 +328,7 @@ func TestClient_TextSubmissions(t *testing.T) {
 	t.Run("GetTextSubmissions_ET0057", func(t *testing.T) {
 		taskID := 328048 // ET-0057 - Backup Schedule
 
-		attachments, err := client.GetEvidenceAttachmentsByTask(ctx, taskID)
+		attachments, err := client.GetEvidenceAttachmentsByTaskAndWindow(ctx, taskID, submissionCassetteStart, submissionCassetteEnd)
 		if err != nil {
 			t.Fatalf("Failed to get evidence attachments: %v", err)
 		}

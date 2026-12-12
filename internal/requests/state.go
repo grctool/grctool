@@ -55,6 +55,7 @@ func windowState(files []naming.WindowFile, current []naming.FileSum, rec Collec
 	if len(covered) == 0 {
 		return state
 	}
+	covered = naming.SortSums(covered)
 	state.OutOfDate = !slices.Equal(current, covered)
 	return state
 }

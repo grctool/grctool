@@ -640,6 +640,8 @@ func displayNextSteps(cmd *cobra.Command, taskRef string, task *models.EvidenceT
 			cmd.Printf("  - Generate evidence for new window if needed\n")
 		case "submitted":
 			cmd.Println("  - Waiting for submission review")
+		case "partial":
+			cmd.Printf("  - Submit remaining files: grctool evidence submit %s --window %s\n", taskRef, newestWindowName)
 		case "rejected":
 			cmd.Printf("  - Revise and resubmit evidence for %s\n", newestWindowName)
 		case "validated":

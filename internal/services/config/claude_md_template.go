@@ -164,11 +164,11 @@ grctool tool github-permissions --repository owner/repo
 
 ### "What Terraform security evidence can be collected?"
 ` + "```bash" + `
-# Use the comprehensive indexer for fast queries
-grctool tool terraform-security-indexer --query-type control_mapping
+# Scan Terraform configuration
+grctool tool terraform-scanner
 
-# Or use the security analyzer for deep analysis
-grctool tool terraform-security-analyzer --security-domain all
+# Or parse HCL for a security summary
+grctool tool terraform-hcl-parser security ./terraform/
 ` + "```" + `
 
 ## 🔐 AUTHENTICATION
@@ -337,7 +337,7 @@ func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 
 	// Select example tools for the quick reference section
 	exampleTools := []ToolInfo{}
-	exampleNames := []string{"terraform-security-indexer", "github-permissions", "github-workflow-analyzer", "terraform-atmos"}
+	exampleNames := []string{"terraform-scanner", "github-permissions", "github-workflow-analyzer", "atmos-stack-analyzer"}
 	for _, exampleName := range exampleNames {
 		for _, registryTool := range allTools {
 			if registryTool.Name == exampleName {

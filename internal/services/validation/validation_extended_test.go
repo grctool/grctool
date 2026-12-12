@@ -13,6 +13,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -401,4 +402,76 @@ func TestServiceImpl_SaveReport_UnsupportedFormat(t *testing.T) {
 	err := svc.SaveReport(&ValidationReport{}, filepath.Join(tmpDir, "report.xml"), "xml")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
+}
+
+func TestDataValidatorImpl_IdentityIssues(t *testing.T) {
+	t.Parallel()
+	stor, tmpDir := setupValidationStorage(t)
+	paths := config.StoragePaths{}.WithDefaults()
+	writeJSON(t, filepath.Join(tmpDir, paths.PoliciesJSON, "blank-id.json"), map[string]interface{}{
+		"id": "", "name": "", "description": "x",
+	})
+	writeJSON(t, filepath.Join(tmpDir, paths.PoliciesJSON, "blank-name.json"), map[string]interface{}{
+		"id": "p-1", "name": "  ", "description": "named body",
+	})
+
+	v := NewDataValidator(stor, tmpDir)
+	_, issues, err := v.ValidatePolicies(context.Background())
+	require.NoError(t, err)
+
+	var critical, warnings int
+	for _, issue := range issues {
+		switch {
+		case issue.Type == "critical" && strings.Contains(issue.Description, "missing an ID"):
+			critical++
+		case issue.Type == "warning" && strings.Contains(issue.Description, "has no name"):
+			warnings++
+		}
+	}
+	assert.Equal(t, 1, critical)
+	assert.Equal(t, 2, warnings)
+}
+
+func TestDataValidatorImpl_ContentVolumeCounts(t *testing.T) {
+	t.Parallel()
+	stor, tmpDir := setupValidationStorage(t)
+	paths := config.StoragePaths{}.WithDefaults()
+	writeJSON(t, filepath.Join(tmpDir, paths.PoliciesJSON, "long.json"), map[string]interface{}{
+		"id": "p-long", "name": "Long", "description": strings.Repeat("line\n", 100),
+	})
+
+	v := NewDataValidator(stor, tmpDir)
+	pv, _, err := v.ValidatePolicies(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 1, pv.WithSubstantialContent)
+	assert.Equal(t, 1, pv.WithExtensiveContent)
+
+	report, err := v.ValidateAll(context.Background())
+	require.NoError(t, err)
+	text, err := (&ServiceImpl{}).FormatReport(report, "text")
+	require.NoError(t, err)
+	assert.Contains(t, text, "Policies with Extensive Content: 1")
+	assert.Contains(t, text, "Policies with Substantial Content: 1")
+}
+
+func TestGenerateReport_FailBelow(t *testing.T) {
+	t.Parallel()
+	stor, tmpDir := setupValidationStorage(t)
+	paths := config.StoragePaths{}.WithDefaults()
+	writeJSON(t, filepath.Join(tmpDir, paths.PoliciesJSON, "empty.json"), map[string]interface{}{
+		"id": "p-empty", "name": "Empty", "description": "",
+	})
+
+	log, err := logger.NewTestLogger()
+	require.NoError(t, err)
+	svc, err := NewService(stor, &config.Config{Storage: config.StorageConfig{DataDir: tmpDir}}, log)
+	require.NoError(t, err)
+
+	below, err := svc.GenerateReport(context.Background(), ValidationOptions{FailBelow: 50})
+	require.NoError(t, err)
+	assert.Equal(t, "fail", below.Summary.Status)
+
+	kept, err := svc.GenerateReport(context.Background(), ValidationOptions{FailBelow: 0})
+	require.NoError(t, err)
+	assert.Equal(t, "warning", kept.Summary.Status)
 }

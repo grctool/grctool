@@ -377,9 +377,15 @@ func TestConfigInitDefaultValues(t *testing.T) {
 	assert.Contains(t, excludePatterns, "builds/")
 	assert.Contains(t, excludePatterns, "terraform.tfstate*")
 
-	// Test storage section defaults
+	// Test storage section defaults. "./data" matches the storage contract
+	// and keeps entity files out of the project root. The previous default
+	// was "./".
 	storage := config["storage"].(map[string]interface{})
-	assert.Equal(t, "./", storage["data_dir"])
+	assert.Equal(t, "./data", storage["data_dir"])
+	text := string(content)
+	for _, section := range []string{"# interpolation:", "# auth:", "# providers:", "# schedules:", "# lifecycle:", "# validation:", "# tugboat:"} {
+		assert.Contains(t, text, section)
+	}
 
 	// Test logging section defaults
 	logging := config["logging"].(map[string]interface{})

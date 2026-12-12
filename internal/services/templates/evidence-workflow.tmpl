@@ -216,11 +216,11 @@ grctool tool evidence-writer \
 ### Step 6: Validate Evidence
 
 **Purpose**: Ensure evidence is complete and correctly formatted
-**Command**: `grctool evidence validate ET-XXXX`
+**Command**: `grctool evidence evaluate ET-XXXX`
 
 ```bash
 # Validate specific task
-grctool evidence validate ET-0047 --window 2025-Q4
+grctool evidence evaluate ET-0047 --window 2025-Q4
 ```
 
 **Validation Checks**:
@@ -268,7 +268,7 @@ no_evidence → generated → validated → submitted → accepted
 | State | Description | Next Action |
 |-------|-------------|-------------|
 | **no_evidence** | No evidence files exist | Run `grctool evidence generate` |
-| **generated** | Evidence created, not validated | Run `grctool evidence validate` |
+| **generated** | Evidence created, not validated | Run `grctool evidence evaluate` |
 | **validated** | Evidence validated, ready to submit | Run `grctool evidence submit` |
 | **submitted** | Evidence sent to Tugboat | Wait for auditor review |
 | **accepted** | Evidence approved by auditors | Done! |
@@ -296,7 +296,7 @@ claude
 # Claude will guide you through running tools and saving evidence
 
 # 5. Validate and submit
-grctool evidence validate ET-0047
+grctool evidence evaluate ET-0047
 grctool evidence submit ET-0047 --window 2025-Q4
 ```
 
