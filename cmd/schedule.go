@@ -283,6 +283,15 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 				nextDue = ss.NextDue.Format(time.RFC3339)
 			}
 		}
+		if nextDue == "-" && sc.Enabled && scheduler.NormalizeTrigger(sc.Trigger) == scheduler.TriggerPeriodic {
+			// Never run: a periodic schedule is due now, and its next run after
+			// that follows from the cron expression.
+			if ss, ok := state.Schedules[sc.Name]; !ok || ss.LastRun.IsZero() {
+				nextDue = "due now"
+			} else if next, err := scheduler.NextRun(sc.Cron, ss.LastRun); err == nil {
+				nextDue = next.Format(time.RFC3339)
+			}
+		}
 
 		period, collecting := auditPeriodDisplay(s, sc.AuditPeriod, now)
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",

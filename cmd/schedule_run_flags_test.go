@@ -406,3 +406,25 @@ func TestScheduleRun_HelpDocumentsFlagsAndExitCodes(t *testing.T) {
 	assert.NotNil(t, scheduleRunCmd.Flags().Lookup("parallel"))
 	assert.NotNil(t, scheduleRunCmd.Flags().Lookup("schedule"))
 }
+
+// US-001: schedule list shows every schedule's next run time.
+func TestScheduleList_ShowsNextRun(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(0))
+	require.NoError(t, os.MkdirAll(filepath.Join(dataDir, ".state"), 0o755))
+	last := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, ".state", "schedule_state.yaml"),
+		[]byte("schedules:\n  weekly:\n    name: weekly\n    last_run: "+last+"\n    run_count: 1\n"), 0o644))
+
+	var out bytes.Buffer
+	scheduleListCmd.SetOut(&out)
+	require.NoError(t, runScheduleList(scheduleListCmd, nil))
+	rows := map[string]string{}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			rows[f[0]] = line
+		}
+	}
+	assert.Contains(t, rows["nightly"], "due now", "never run")
+	assert.Contains(t, rows["weekly"], "2027-01-01T00:00:00Z", "next occurrence of the cron after the last run")
+	assert.NotContains(t, rows["manual-only"], "due now", "manual schedules have no clock")
+}
