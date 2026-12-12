@@ -164,8 +164,8 @@ func (g *SimpleOutputGenerator) GetSourceMetadata(filePath string) (*SourceFile,
 // CopySourceFilesFlat copies source files to destination directory
 func (g *SimpleOutputGenerator) CopySourceFilesFlat(sources []SourceFile, destDir string) (err error) {
 	// Ensure destination directory exists
-	if err := os.MkdirAll(destDir, 0700); err != nil {
-		return fmt.Errorf("failed to create destination directory: %w", err)
+	if mkdirErr := os.MkdirAll(destDir, 0700); mkdirErr != nil {
+		return fmt.Errorf("failed to create destination directory: %w", mkdirErr)
 	}
 	dest, err := os.OpenRoot(destDir)
 	if err != nil {
