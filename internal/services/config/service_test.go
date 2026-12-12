@@ -150,8 +150,11 @@ func TestSaveConfigFile_CreatesDirectory(t *testing.T) {
 	err := svc.SaveConfigFile(cfg, outputPath)
 	require.NoError(t, err)
 
-	_, err = os.Stat(outputPath)
-	assert.NoError(t, err)
+	for _, path := range []string{filepath.Dir(outputPath), outputPath} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 }
 
 // ---------------------------------------------------------------------------

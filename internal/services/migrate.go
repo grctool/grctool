@@ -18,6 +18,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/events"
 	"os"
 	"path/filepath"
@@ -92,7 +93,14 @@ func MigrateJSONFiles(dataDir string, dryRun bool) (*MigrateResult, error) {
 // applied, unless dryRun was true for the caller – the write decision is made
 // here based on whether changes exist).
 func migrateFile(path string, dryRun bool) ([]MigrateChange, error) {
-	data, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("reading file: expected a regular JSON file")
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- Walk supplies a local JSON path and Lstat rejects symlinks and special files.
 	if err != nil {
 		return nil, fmt.Errorf("reading file: %w", err)
 	}
@@ -116,7 +124,7 @@ func migrateFile(path string, dryRun bool) ([]MigrateChange, error) {
 		}
 		// Append a trailing newline to match typical file conventions.
 		out = append(out, '\n')
-		if err := os.WriteFile(path, out, 0644); err != nil {
+		if err := config.WriteNewFile(path, out, 0600); err != nil {
 			return changes, fmt.Errorf("writing file: %w", err)
 		}
 		events.Raise(events.PostChange)

@@ -87,8 +87,14 @@ func (ds *DocumentService) getDocumentPath(docType DocumentType) string {
 
 // GenerateDocument creates a document file with the given content
 func (ds *DocumentService) GenerateDocument(docType DocumentType, filename, content string) error {
+	if !filepath.IsLocal(string(docType)) || filepath.Base(string(docType)) != string(docType) {
+		return fmt.Errorf("invalid document type %q", docType)
+	}
+	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename {
+		return fmt.Errorf("invalid document filename %q", filename)
+	}
 	filePath, duplicate := ds.placeDocument(docType, filename)
-	if err := os.MkdirAll(filepath.Dir(filePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(filePath), 0700); err != nil {
 		return fmt.Errorf("failed to create %s directory: %w", docType, err)
 	}
 
@@ -98,12 +104,21 @@ func (ds *DocumentService) GenerateDocument(docType DocumentType, filename, cont
 	}
 
 	var previous []byte
-	if existing, err := os.ReadFile(filePath); err == nil {
-		previous = existing
+	if info, statErr := os.Lstat(filePath); statErr == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("document path %s is not a regular file", filePath)
+		}
+		var readErr error
+		previous, readErr = os.ReadFile(filePath) // #nosec G304 -- The filename is a basename in the selected directory and must be a regular file.
+		if readErr != nil {
+			return fmt.Errorf("failed to read previous document %s: %w", filePath, readErr)
+		}
+	} else if !os.IsNotExist(statErr) {
+		return fmt.Errorf("inspect document %s: %w", filePath, statErr)
 	}
 
 	// Write the document to file
-	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+	if err := config.WriteNewFile(filePath, []byte(content), 0600); err != nil {
 		return fmt.Errorf("failed to write document to %s: %w", filePath, err)
 	}
 	if duplicate != "" && duplicate != filePath {
@@ -119,7 +134,15 @@ func (ds *DocumentService) GenerateDocument(docType DocumentType, filename, cont
 // bytes match the previous file or the text just written. A different copy
 // stays, and the warning names both paths.
 func removeMatchingCopy(duplicate, kept string, previous, generated []byte) error {
-	body, err := os.ReadFile(duplicate)
+	info, err := os.Lstat(duplicate)
+	var body []byte
+	if err == nil {
+		if info.Mode().IsRegular() {
+			body, err = os.ReadFile(duplicate) // #nosec G304 -- The candidate is a selected document basename and Lstat verifies a regular file.
+		} else {
+			err = fmt.Errorf("not a regular file")
+		}
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: left %s in place; could not compare it with %s: %v\n", duplicate, kept, err)
 		return nil
@@ -139,7 +162,7 @@ func removeMatchingCopy(duplicate, kept string, previous, generated []byte) erro
 // EnsureDocumentDirectory creates the document directory if it doesn't exist
 func (ds *DocumentService) EnsureDocumentDirectory(docType DocumentType) error {
 	documentsDir := ds.getDocumentPath(docType)
-	if err := os.MkdirAll(documentsDir, 0755); err != nil {
+	if err := os.MkdirAll(documentsDir, 0700); err != nil {
 		return fmt.Errorf("failed to create %s directory: %w", docType, err)
 	}
 	return nil

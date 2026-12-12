@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
@@ -135,14 +136,10 @@ func (s *ServiceImpl) SaveReport(report *ValidationReport, outputPath string, fo
 		return err
 	}
 
-	file, err := os.Create(outputPath)
-	if err != nil {
+	if _, err := os.Stat(filepath.Dir(outputPath)); err != nil {
 		return fmt.Errorf("failed to create report file: %w", err)
 	}
-	defer file.Close()
-
-	_, err = file.WriteString(content)
-	if err != nil {
+	if err := config.WriteNewFile(outputPath, []byte(content), 0600); err != nil {
 		return fmt.Errorf("failed to write report content: %w", err)
 	}
 

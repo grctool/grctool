@@ -817,7 +817,7 @@ func TestGetIndexInfo(t *testing.T) {
 // TestAtomicWrite verifies that save operations are atomic
 func TestAtomicWrite(t *testing.T) {
 	tmpDir := t.TempDir()
-	indexPath := filepath.Join(tmpDir, "index.json.gz")
+	indexPath := filepath.Join(tmpDir, "cache", "index.json.gz")
 	log, _ := logger.NewTestLogger()
 	storage := NewIndexStorage(indexPath, log)
 
@@ -838,9 +838,14 @@ func TestAtomicWrite(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 20, loaded.Metadata.TotalResources, "should have latest version")
 
-	// Verify temp file doesn't exist
-	tempPath := indexPath + ".tmp"
-	assert.NoFileExists(t, tempPath, "temp file should be cleaned up")
+	entries, err := os.ReadDir(filepath.Dir(indexPath))
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "temp file should be cleaned up")
+	for _, path := range []string{filepath.Dir(indexPath), indexPath} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 }
 
 // TestIndexStorageRoundTrip tests full save/load cycle

@@ -74,7 +74,7 @@ func preflightClaude(path string) error {
 	if info.Mode().Perm()&0o200 == 0 {
 		return fmt.Errorf("%s is not writable", path)
 	}
-	existing, err := os.ReadFile(path)
+	existing, err := os.ReadFile(path) // #nosec G304 -- The init output path is selected locally and preflight rejects symbolic links before reading the existing guide.
 	if err != nil {
 		return fmt.Errorf("read CLAUDE.md: %w", err)
 	}
@@ -133,7 +133,7 @@ func writeMergedClaudeMd(path string, cfg *internalConfig.Config) (string, error
 	if err != nil {
 		return "", err
 	}
-	existing, err := os.ReadFile(path)
+	existing, err := os.ReadFile(path) // #nosec G304 -- This reads the existing guide at the locally selected init output path after rejecting symbolic links.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", internalConfig.WriteNewFile(path, []byte(block), 0o644)

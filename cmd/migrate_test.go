@@ -94,6 +94,21 @@ func TestMigrateCommand_Execute(t *testing.T) {
 	assert.Equal(t, "328001", m["id"])
 	assert.Equal(t, "99999", m["task_id"])
 	assert.Equal(t, "Evidence Task", m["name"]) // unchanged
+	info, err := os.Stat(f)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
+}
+
+func TestMigrateLeavesExternalSymlinkDestinationUntouched(t *testing.T) {
+	root := t.TempDir()
+	outside := writeTestJSON(t, t.TempDir(), "outside.json", map[string]interface{}{"id": float64(328001)})
+	if err := os.Symlink(outside, filepath.Join(root, "linked.json")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	result, err := services.MigrateJSONFiles(root, false)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.FilesFailed)
+	require.Equal(t, float64(328001), readTestJSON(t, outside)["id"])
 }
 
 func TestMigrateCommand_AlreadyMigrated(t *testing.T) {

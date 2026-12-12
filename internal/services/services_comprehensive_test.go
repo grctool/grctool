@@ -428,10 +428,22 @@ func TestDocumentService_GenerateDocument(t *testing.T) {
 
 	path := ds.GetDocumentPath(PolicyDocument, "test_policy.md")
 	assert.FileExists(t, path)
+	for _, file := range []string{filepath.Dir(path), path} {
+		info, err := os.Stat(file)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 
 	content, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "Test Policy")
+}
+
+func TestDocumentServiceRejectsPathComponentsInGeneratedNames(t *testing.T) {
+	dir := t.TempDir()
+	ds := NewDocumentService(newTestConfig(dir))
+	require.ErrorContains(t, ds.GenerateDocument(PolicyDocument, "../../outside.md", "evidence"), "invalid document filename")
+	require.ErrorContains(t, ds.GenerateDocument(DocumentType("../external"), "file.md", "evidence"), "invalid document type")
 }
 
 func TestDocumentService_GenerateDocument_NonMarkdown(t *testing.T) {

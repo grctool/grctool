@@ -34,7 +34,7 @@ func runConfigShow(cmd *cobra.Command, args []string) error {
 // A struct round-trip would drop them.
 func loadConfigShowTree() (interface{}, error) {
 	if path := viper.ConfigFileUsed(); path != "" {
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) // #nosec G304 -- Viper supplies the config file it loaded and the caller redacts its YAML before displaying it.
 		if err != nil {
 			return nil, internalConfig.SafeReadError(path)
 		}

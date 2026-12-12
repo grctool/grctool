@@ -981,7 +981,7 @@ func openEvidenceAttachment(ctx context.Context, submitter interfaces.EvidenceSu
 					err = fmt.Errorf("provider URL download is not a regular file")
 				default:
 					var f *os.File
-					f, err = os.Open(path)
+					f, err = os.Open(path) // #nosec G304 -- The provider result is a basename and Lstat verifies a regular file in a fresh private temporary directory.
 					if err == nil {
 						name := providerEvidenceFilename(filename)
 						if name == "" {
@@ -1098,7 +1098,7 @@ func stageEvidenceFile(dir string, reader io.ReadCloser, expected int64) (string
 		_ = reader.Close()
 		return "", 0, "", err
 	}
-	tmp, err := os.OpenFile(filepath.Join(stage, "content"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	tmp, err := os.OpenFile(filepath.Join(stage, "content"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- The new file has a constant basename in the private retrieval staging directory.
 	if err != nil {
 		_ = reader.Close()
 		_ = os.RemoveAll(stage)
@@ -1178,7 +1178,7 @@ func saveRetrievedProvenance(dir, name string, att *tugboatModels.EvidenceAttach
 }
 
 func checksumFile(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- The caller opens only a regular non-symlink archive path checked by archiveChecksum.
 	if err != nil {
 		return "", err
 	}

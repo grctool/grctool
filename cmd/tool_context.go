@@ -271,7 +271,7 @@ func runContextAll(cmd *cobra.Command, args []string) error {
 
 	// Ensure output directory exists
 	if save {
-		if err := os.MkdirAll(outputDir, 0755); err != nil {
+		if err := os.MkdirAll(outputDir, 0700); err != nil {
 			return fmt.Errorf("failed to create output directory: %w", err)
 		}
 	}

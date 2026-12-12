@@ -78,7 +78,7 @@ func (c *GoldmarkGoPDFConverter) ConvertMarkdownToPDF(inputPath, outputPath stri
 	}
 
 	// Read markdown file
-	source, err := os.ReadFile(inputPath)
+	source, err := os.ReadFile(inputPath) // #nosec G304 -- The converter reads the explicit Markdown input file passed by its caller.
 	if err != nil {
 		return fmt.Errorf("reading markdown file: %w", err)
 	}

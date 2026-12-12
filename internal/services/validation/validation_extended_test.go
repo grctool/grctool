@@ -380,6 +380,9 @@ func TestServiceImpl_SaveReport(t *testing.T) {
 	outPath := filepath.Join(tmpDir, "report.json")
 	err := svc.SaveReport(report, outPath, "json")
 	require.NoError(t, err)
+	info, err := os.Stat(outPath)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
 
 	data, err := os.ReadFile(outPath)
 	require.NoError(t, err)

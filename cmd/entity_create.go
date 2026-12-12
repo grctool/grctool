@@ -294,7 +294,7 @@ func readEntries(path string) ([]json.RawMessage, error) {
 	if path == "-" {
 		data, err = io.ReadAll(os.Stdin)
 	} else {
-		data, err = os.ReadFile(path)
+		data, err = os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the input file for policy or control import.
 	}
 	if err != nil {
 		return nil, err
@@ -365,16 +365,10 @@ func (c *entityContext) snapshot(kind registry.Kind) (func() error, error) {
 			}
 		}
 		for path, data := range files {
-			if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
+			if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) { // #nosec G304 -- These are the local store paths captured before the entity update.
 				continue
 			}
-			tmp := fmt.Sprintf("%s.%d.undo", path, os.Getpid())
-			if err := os.WriteFile(tmp, data, 0o644); err != nil {
-				failed = append(failed, err.Error())
-				continue
-			}
-			if err := os.Rename(tmp, path); err != nil {
-				_ = os.Remove(tmp)
+			if err := config.WriteNewFile(path, data, 0o600); err != nil {
 				failed = append(failed, err.Error())
 			}
 		}
@@ -570,7 +564,7 @@ func runPolicyAdd(cmd *cobra.Command, _ []string) error {
 	contentFile, _ := cmd.Flags().GetString("content-file")
 	p := domain.Policy{Name: strings.TrimSpace(name), Description: desc, Framework: fw, ReferenceID: ref}
 	if contentFile != "" {
-		data, err := os.ReadFile(contentFile)
+		data, err := os.ReadFile(contentFile) // #nosec G304 -- The operator explicitly selects the policy input via the content-file flag.
 		if err != nil {
 			return err
 		}

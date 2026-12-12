@@ -19,6 +19,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -98,13 +99,13 @@ func NewIndexStorage(indexPath string, log logger.Logger) *IndexStorage {
 }
 
 // SaveIndex saves the index to disk with compression and atomic writes
-func (is *IndexStorage) SaveIndex(index *PersistedIndex) error {
+func (is *IndexStorage) SaveIndex(index *PersistedIndex) (err error) {
 	is.logger.Debug("Saving Terraform index", logger.String("path", is.indexPath))
 
 	// Ensure directory exists
 	dir := filepath.Dir(is.indexPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create index directory: %w", err)
+	if mkdirErr := os.MkdirAll(dir, 0700); mkdirErr != nil {
+		return fmt.Errorf("failed to create index directory: %w", mkdirErr)
 	}
 
 	// Set version and timestamp
@@ -112,41 +113,31 @@ func (is *IndexStorage) SaveIndex(index *PersistedIndex) error {
 	index.IndexedAt = time.Now()
 	index.ToolVersion = "grctool-" + IndexVersion
 
-	// Use temporary file for atomic write
-	tempPath := is.indexPath + ".tmp"
-	defer os.Remove(tempPath) // Clean up temp file if we error out
-
-	// Create temp file
-	tempFile, err := os.Create(tempPath)
+	tempFile, err := os.CreateTemp(dir, ".terraform-index-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp index file: %w", err)
 	}
-	defer tempFile.Close()
+	tempPath := tempFile.Name()
+	defer func() {
+		if removeErr := os.Remove(tempPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			err = errors.Join(err, fmt.Errorf("remove staged index: %w", removeErr))
+		}
+	}()
 
 	// Create gzip writer for compression
 	gzipWriter := gzip.NewWriter(tempFile)
-	defer gzipWriter.Close()
 
 	// Encode index as JSON
 	encoder := json.NewEncoder(gzipWriter)
 	encoder.SetIndent("", "  ") // Pretty print for debuggability
-	if err := encoder.Encode(index); err != nil {
-		return fmt.Errorf("failed to encode index: %w", err)
-	}
-
-	// Close gzip writer to flush
-	if err := gzipWriter.Close(); err != nil {
-		return fmt.Errorf("failed to close gzip writer: %w", err)
-	}
-
-	// Close temp file
-	if err := tempFile.Close(); err != nil {
-		return fmt.Errorf("failed to close temp file: %w", err)
+	encodeErr := encoder.Encode(index)
+	if stageErr := errors.Join(encodeErr, gzipWriter.Close(), tempFile.Sync(), tempFile.Close()); stageErr != nil {
+		return fmt.Errorf("failed to write index: %w", stageErr)
 	}
 
 	// Atomic rename (on most filesystems this is atomic)
-	if err := os.Rename(tempPath, is.indexPath); err != nil {
-		return fmt.Errorf("failed to rename temp index to final path: %w", err)
+	if renameErr := os.Rename(tempPath, is.indexPath); renameErr != nil {
+		return fmt.Errorf("failed to rename temp index to final path: %w", renameErr)
 	}
 
 	is.logger.Info("Successfully saved Terraform index",
@@ -278,7 +269,7 @@ func (is *IndexStorage) validateIndex(index *PersistedIndex) error {
 
 // CalculateFileChecksum calculates a SHA-256 checksum of a file
 func CalculateFileChecksum(filePath string) (string, error) {
-	file, err := os.Open(filePath)
+	file, err := os.Open(filePath) // #nosec G304 -- This helper hashes the explicit local filename selected by its caller.
 	if err != nil {
 		return "", err
 	}

@@ -145,29 +145,16 @@ func (s *ServiceImpl) GenerateConfigTemplate(templateType string) (map[string]in
 // SaveConfigFile saves a configuration to file
 func (s *ServiceImpl) SaveConfigFile(cfg map[string]interface{}, outputPath string) error {
 	// Create directory if it doesn't exist
-	if err := os.MkdirAll(filepath.Dir(outputPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0700); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	// Write configuration to file. 0600 is below the umask so group and
-	// other cannot read credentials later written into this file.
-	file, err := os.OpenFile(outputPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	data, err := yaml.Marshal(cfg)
 	if err != nil {
-		return fmt.Errorf("failed to create config file: %w", err)
-	}
-	defer file.Close()
-
-	encoder := yaml.NewEncoder(file)
-
-	if err := encoder.Encode(cfg); err != nil {
-		_ = encoder.Close()
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
-	if err := encoder.Close(); err != nil {
-		return fmt.Errorf("failed to close config file: %w", err)
-	}
-	if err := os.Chmod(outputPath, 0o600); err != nil {
-		return fmt.Errorf("failed to set config file mode: %w", err)
+	if err := config.WriteNewFile(outputPath, data, 0600); err != nil {
+		return fmt.Errorf("failed to create config file: %w", err)
 	}
 
 	return nil
@@ -262,7 +249,7 @@ func (v *ConfigValidatorImpl) ValidatePaths(ctx context.Context, result *Validat
 		// Check if path exists, create if it doesn't exist and it's a directory
 		if _, err := os.Stat(p.path); os.IsNotExist(err) {
 			// For directories, try to create them
-			if err := os.MkdirAll(p.path, 0755); err != nil {
+			if err := os.MkdirAll(p.path, 0700); err != nil {
 				errors = append(errors, fmt.Sprintf("failed to create directory %s: %v", p.path, err))
 			}
 		}
@@ -470,7 +457,7 @@ func (s *ServiceImpl) GenerateClaudeMd(outputPath string, force bool) error {
 	}
 
 	// Write file
-	if err := os.WriteFile(outputPath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(outputPath, []byte(content), 0644); err != nil { // #nosec G306 -- This generated workspace guide is meant to be checked in and shared, and the template contains documentation rather than credentials.
 		return fmt.Errorf("failed to write CLAUDE.md: %w", err)
 	}
 

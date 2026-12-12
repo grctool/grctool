@@ -182,7 +182,7 @@ func init() {
 
 // readContentFromFile reads content from a specified file
 func readContentFromFile(filename string) (string, error) {
-	data, err := os.ReadFile(filename)
+	data, err := os.ReadFile(filename) // #nosec G304 -- The content-file flag explicitly selects the local evidence input.
 	if err != nil {
 		return "", err
 	}
