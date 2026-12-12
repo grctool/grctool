@@ -34,7 +34,7 @@ func TestTugboatDataProvider_ListAttachments(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/org_evidence_attachment/")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
 				{
 					"id":               1001,
@@ -64,7 +64,9 @@ func TestTugboatDataProvider_ListAttachments(t *testing.T) {
 			},
 			"count":     2,
 			"num_pages": 1,
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -122,11 +124,13 @@ func TestTugboatDataProvider_SubmitEvidence(t *testing.T) {
 	var receivedContentType string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedContentType = r.Header.Get("Content-Type")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"success":     true,
 			"message":     "Evidence received",
 			"received_at": "2026-03-18T12:00:00Z",
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -158,10 +162,12 @@ func TestTugboatDataProvider_DownloadAttachment(t *testing.T) {
 			_, _ = w.Write([]byte("a,b\n1,2\n"))
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"url":               "http://" + r.Host + "/signed",
 			"original_filename": "report.csv",
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 

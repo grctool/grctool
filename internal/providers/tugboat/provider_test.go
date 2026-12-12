@@ -80,7 +80,9 @@ func TestTugboatDataProvider_TestConnection(t *testing.T) {
 					"num_pages": 1,
 				}
 				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(resp)
+				if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 			http.NotFound(w, r)
@@ -96,7 +98,9 @@ func TestTugboatDataProvider_TestConnection(t *testing.T) {
 	t.Run("failure", func(t *testing.T) {
 		provider, server := setupTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
-			w.Write([]byte(`{"error":{"code":"unauthorized","message":"invalid token"}}`))
+			if _, responseErr := w.Write([]byte(`{"error":{"code":"unauthorized","message":"invalid token"}}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		})
 		defer server.Close()
 
@@ -138,7 +142,9 @@ func TestTugboatDataProvider_ListPolicies(t *testing.T) {
 				},
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -202,7 +208,9 @@ func TestTugboatDataProvider_ListPolicies_Pagination(t *testing.T) {
 				},
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -244,7 +252,9 @@ func TestTugboatDataProvider_GetPolicy(t *testing.T) {
 				"updated_at":  "2024-06-15T00:00:00Z",
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -269,7 +279,9 @@ func TestTugboatDataProvider_GetPolicy(t *testing.T) {
 func TestTugboatDataProvider_GetPolicy_NotFound(t *testing.T) {
 	provider, server := setupTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"error":{"code":"not_found","message":"policy not found"}}`))
+		if _, responseErr := w.Write([]byte(`{"error":{"code":"not_found","message":"policy not found"}}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	})
 	defer server.Close()
 
@@ -318,7 +330,9 @@ func TestTugboatDataProvider_ListControls(t *testing.T) {
 				},
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -363,7 +377,9 @@ func TestTugboatDataProvider_GetControl(t *testing.T) {
 				"org_scope_id":        1,
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -420,7 +436,9 @@ func TestTugboatDataProvider_ListEvidenceTasks(t *testing.T) {
 				},
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -469,7 +487,9 @@ func TestTugboatDataProvider_GetEvidenceTask(t *testing.T) {
 				},
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(resp)
+			if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 		http.NotFound(w, r)
@@ -505,7 +525,9 @@ func TestTugboatDataProvider_ContentHash_Policy(t *testing.T) {
 			"num_pages": 1,
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	})
 	defer server.Close()
 
@@ -547,7 +569,9 @@ func TestTugboatDataProvider_ContentHash_Control(t *testing.T) {
 			"num_pages": 1,
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	})
 	defer server.Close()
 
@@ -582,7 +606,9 @@ func TestTugboatDataProvider_ContentHash_EvidenceTask(t *testing.T) {
 			"num_pages": 1,
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(resp)
+		if responseErr := json.NewEncoder(w).Encode(resp); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	})
 	defer server.Close()
 

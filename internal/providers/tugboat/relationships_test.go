@@ -32,14 +32,16 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Verify the control filter is passed
 		assert.Contains(t, r.URL.RawQuery, "control_id=778805")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
 				{"id": 327992, "name": "GitHub Access Controls", "completed": false},
 				{"id": 327993, "name": "GitHub Workflow Security", "completed": false},
 			},
 			"count":     2,
 			"num_pages": 1,
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
@@ -58,11 +60,13 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl_Empty(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results":   []interface{}{},
 			"count":     0,
 			"num_pages": 0,
-		})
+		}); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer server.Close()
 
