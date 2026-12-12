@@ -36,7 +36,7 @@ func NewSyntaxHighlighter(themeName string) *SyntaxHighlighter {
 	// Get style by name, fallback to github
 	style := styles.Get(themeName)
 	if style == nil {
-		style = styles.GitHub
+		style = styles.Get("github")
 	}
 
 	return &SyntaxHighlighter{
@@ -112,7 +112,7 @@ func RenderCodeWithHighlighting(code, language, themeName string) (string, error
 	// Get style
 	style := styles.Get(themeName)
 	if style == nil {
-		style = styles.GitHub
+		style = styles.Get("github")
 	}
 
 	// Create formatter
