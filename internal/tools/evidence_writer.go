@@ -28,6 +28,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
@@ -313,6 +314,8 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	if err := ewt.writeEvidenceFile(evidencePath, content, format); err != nil {
 		return "", nil, fmt.Errorf("writing evidence file '%s': %w: %w", evidencePath, ErrFileWrite, err)
 	}
+
+	events.Raise(events.PostGenerate)
 
 	// Calculate file checksum for metadata
 	checksum, err := calculateFileChecksum(evidencePath)

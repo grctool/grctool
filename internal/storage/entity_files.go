@@ -9,9 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/registry"
 )
@@ -75,8 +77,13 @@ func loadCollection[T any](fs interfaces.FileService, collection string) ([]T, [
 // rename leaves exactly one file. The new file is written first and atomically:
 // if anything fails afterwards the record is still on disk, at worst twice.
 func saveEntity[T any](fs interfaces.FileService, collection, name string, entity *T, idOf func(*T) string) error {
+	path := fs.GetFullPath(collection, name)
+	before, _ := os.ReadFile(path)
 	if err := fs.Save(collection, name, entity); err != nil {
 		return err
+	}
+	if after, err := os.ReadFile(path); err != nil || !sameRecord(before, after) {
+		events.Raise(events.PostChange)
 	}
 	id := idOf(entity)
 	if id == "" {
@@ -109,6 +116,18 @@ func saveEntity[T any](fs interfaces.FileService, collection, name string, entit
 		}
 	}
 	return nil
+}
+
+// sameRecord reports whether two entity files hold the same record. Sync
+// bookkeeping changes on every sync and is not a change to the record.
+func sameRecord(a, b []byte) bool {
+	var x, y map[string]any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	delete(x, "sync_metadata")
+	delete(y, "sync_metadata")
+	return reflect.DeepEqual(x, y)
 }
 
 // ScanFileClaims reports what every entity file of a kind says about its own

@@ -17,9 +17,11 @@ package scheduler
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 )
 
 func init() {
@@ -64,8 +66,14 @@ func ValidateConfig(cfg config.SchedulesConfig) error {
 				problems = append(problems, fmt.Sprintf("%s: %v", label, err))
 			}
 		case TriggerEvent:
-			if strings.TrimSpace(sc.Event) == "" {
+			switch {
+			case strings.TrimSpace(sc.Event) == "":
 				problems = append(problems, label+": event is required when trigger is event")
+			case !slices.ContainsFunc(events.Names, func(name string) bool {
+				return strings.EqualFold(name, strings.TrimSpace(sc.Event))
+			}):
+				problems = append(problems, fmt.Sprintf("%s: unknown event %q (valid events: %s)",
+					label, sc.Event, strings.Join(events.Names, ", ")))
 			}
 		case TriggerManual:
 		default:

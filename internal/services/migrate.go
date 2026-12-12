@@ -18,6 +18,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/grctool/grctool/internal/events"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,7 @@ func migrateFile(path string, dryRun bool) ([]MigrateChange, error) {
 		if err := os.WriteFile(path, out, 0644); err != nil {
 			return changes, fmt.Errorf("writing file: %w", err)
 		}
+		events.Raise(events.PostChange)
 	}
 
 	return changes, nil

@@ -28,6 +28,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/formatters"
 	"github.com/grctool/grctool/internal/interpolation"
 	"github.com/grctool/grctool/internal/logger"
@@ -466,6 +467,8 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 		return fmt.Errorf("failed to save assembly context: %w", err)
 	}
 
+	events.Raise(events.PostGenerate)
+
 	// Execute tools if requested
 	withToolData, _ := cmd.Flags().GetBool("with-tool-data")
 	if withToolData && len(assemblyContext.ApplicableTools) > 0 {
@@ -577,6 +580,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 
 		cmd.Printf(" ✅\n")
 		successCount++
+		events.Raise(events.PostGenerate)
 	}
 
 	// Display summary

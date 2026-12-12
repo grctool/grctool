@@ -18,6 +18,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -376,6 +377,9 @@ func (c *entityContext) snapshot(kind registry.Kind) (func() error, error) {
 				_ = os.Remove(tmp)
 				failed = append(failed, err.Error())
 			}
+		}
+		if len(failed) == 0 {
+			events.Drop(events.PostChange) // nothing is left changed
 		}
 		if err := c.alloc.Restore(ledgers); err != nil {
 			failed = append(failed, err.Error())

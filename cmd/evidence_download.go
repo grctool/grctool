@@ -16,6 +16,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
@@ -628,6 +629,9 @@ func downloadAttachments(ctx context.Context, cmd *cobra.Command, cfg *config.Co
 		}
 	}
 
+	if stats.Downloaded+stats.URLReferences > 0 {
+		events.Raise(events.PostGenerate)
+	}
 	return stats
 }
 

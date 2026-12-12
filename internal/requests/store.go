@@ -4,11 +4,14 @@
 package requests
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/grctool/grctool/internal/events"
 )
 
 // Request is one thing an auditor asked for in an audit period.
@@ -64,11 +67,18 @@ func SaveCatalog(dataDir string, cat Catalog) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	before, _ := os.ReadFile(path)
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	if !bytes.Equal(before, data) {
+		events.Raise(events.PostChange)
+	}
+	return nil
 }
 
 func catalogPath(dataDir string) string {

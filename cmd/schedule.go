@@ -27,6 +27,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/scheduler"
@@ -97,11 +98,13 @@ var scheduleRunCmd = &cobra.Command{
 
 By default, only periodic schedules that are currently due will be executed.
 Event and manual schedules are not cron-due. Name a manual schedule to run it,
-or pass --event to run schedules listening for that event (post_sync also runs
-after a successful sync). Pass --control to run every evidence task mapped to
-that control.
+or pass --event to run schedules listening for that event. Commands raise the
+events themselves: post_sync after a successful sync, post_generate after new
+evidence is written, and post_change after a command changes a policy, control,
+evidence task or request. A schedule run raises none.
+Pass --control to run every evidence task mapped to that control.
 Use --force to run a schedule regardless of whether it is due or its audit period is collecting.
-Use --dry-run to preview what would be executed without making changes.
+Use --dry-run to list the tasks and tools that would run without making changes.
 Use --output json for a list of schedules that ran or were skipped.
 
 A schedule bound to an audit period is skipped when that period is not collecting, unless --force is set.
@@ -229,6 +232,8 @@ type scheduleRunRecord struct {
 	Reason   string `json:"reason,omitempty"`
 	// Tasks is each evidence task's own status for schedules that ran.
 	Tasks []scheduler.TaskStatus `json:"tasks,omitempty"`
+	// Plan is the tasks and tools a dry run would execute.
+	Plan []scheduler.PlannedTask `json:"plan,omitempty"`
 }
 
 func runScheduleList(cmd *cobra.Command, args []string) error {
@@ -737,6 +742,8 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 		return configError(fmt.Errorf("--parallel must be 1 or more, got %d", parallelFlag))
 	}
 	asJSON := format == "json"
+	// Nothing a schedule run does starts another schedule.
+	defer events.BeginScheduleRun()()
 
 	s, err := loadScheduler()
 	if err != nil {
@@ -969,9 +976,14 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 
 	if dryRun {
 		rec.Result = "dry-run"
+		if orch == nil {
+			orch = loadOrchestrator(s)
+		}
+		rec.Plan = orch.BuildPlanForSchedule(sched.Name).Tasks
 		if !asJSON {
 			fmt.Fprintf(out, "[dry-run] Would execute schedule: %s (scope: %s, provider: %s)\n",
 				sched.Name, sched.Scope, sched.Provider)
+			printPlan(out, rec.Plan)
 		}
 		return rec
 	}
@@ -1055,8 +1067,12 @@ func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool, par
 
 	if dryRun {
 		rec.Result = "dry-run"
+		if len(refs) > 0 {
+			rec.Plan = orch.BuildPlan(refs).Tasks
+		}
 		if !asJSON {
 			fmt.Fprintf(out, "[dry-run] Would test control %s via tasks: %s\n", ref, strings.Join(refs, ", "))
+			printPlan(out, rec.Plan)
 			if len(missing) > 0 {
 				fmt.Fprintf(out, "[dry-run] Tasks with no tool mapping: %s\n", strings.Join(missing, ", "))
 			}
@@ -1193,12 +1209,14 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 
 	if dryRun {
 		rec.Result = "dry-run"
+		rec.Plan = plan.Tasks
 		if !asJSON {
 			var refs []string
 			for _, pt := range plan.Tasks {
 				refs = append(refs, pt.TaskRef)
 			}
 			fmt.Fprintf(out, "[dry-run] Would collect audit period %s via tasks: %s\n", period.Name, strings.Join(refs, ", "))
+			printPlan(out, plan.Tasks)
 			if len(unmapped) > 0 {
 				fmt.Fprintf(out, "[dry-run] Tasks with no tool mapping: %s\n", strings.Join(unmapped, ", "))
 			}
@@ -1258,9 +1276,27 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 }
 
 // runPostSyncSchedules runs enabled event schedules for post_sync.
-// It is a no-op when none are configured. A failure is reported and does not
-// fail the sync that already completed.
 func runPostSyncSchedules(cmd *cobra.Command) {
+	runEventSchedules(cmd, scheduler.EventPostSync)
+}
+
+// raisePendingEvents runs the event schedules for what the finished command
+// did. Their output goes to stderr, so the command's own output, which may be
+// JSON, is unchanged.
+func raisePendingEvents() {
+	for _, event := range events.Take() {
+		out := &cobra.Command{}
+		out.SetContext(context.Background())
+		out.SetOut(rootCmd.ErrOrStderr())
+		out.SetErr(rootCmd.ErrOrStderr())
+		runEventSchedules(out, event)
+	}
+}
+
+// runEventSchedules runs enabled event schedules for event. It is a no-op when
+// none are configured. A failure is reported on stderr and does not change the
+// result of the command that raised the event.
+func runEventSchedules(cmd *cobra.Command, event string) {
 	cfg, err := config.Load()
 	if err != nil {
 		return
@@ -1268,7 +1304,7 @@ func runPostSyncSchedules(cmd *cobra.Command) {
 	listening := false
 	for _, sc := range cfg.Schedules.Schedules {
 		if sc.Enabled && scheduler.NormalizeTrigger(sc.Trigger) == scheduler.TriggerEvent &&
-			strings.EqualFold(strings.TrimSpace(sc.Event), scheduler.EventPostSync) {
+			strings.EqualFold(strings.TrimSpace(sc.Event), event) {
 			listening = true
 			break
 		}
@@ -1279,13 +1315,17 @@ func runPostSyncSchedules(cmd *cobra.Command) {
 
 	s, err := loadScheduler()
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: post_sync schedules not run: %v\n", err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s schedules not run: %v\n", event, err)
 		return
 	}
+	defer events.BeginScheduleRun()()
 	now := time.Now()
 	orch := loadOrchestrator(s)
-	for _, sched := range s.SchedulesForEvent(scheduler.EventPostSync) {
-		runOneSchedule(cmd, s, orch, sched, now, false, false, false, postSyncParallel())
+	for _, sched := range s.SchedulesForEvent(event) {
+		rec := runOneSchedule(cmd, s, orch, sched, now, false, false, false, postSyncParallel())
+		if rec.Result == "failed" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s schedule %s failed: %s\n", event, sched.Name, rec.Reason)
+		}
 	}
 }
 
@@ -1324,6 +1364,24 @@ func executeSchedule(ctx context.Context, orch *scheduler.Orchestrator, sched sc
 // executeScheduleParallel runs a schedule's mapped tasks, up to parallel at once.
 func executeScheduleParallel(ctx context.Context, orch *scheduler.Orchestrator, sched scheduler.Schedule, parallel int) *scheduler.CollectionSummary {
 	return orch.ExecuteParallel(ctx, orch.BuildPlanForSchedule(sched.Name), collectToolExecutor, parallel)
+}
+
+// printPlan lists the tasks and tools of a dry run.
+func printPlan(out io.Writer, tasks []scheduler.PlannedTask) {
+	if len(tasks) == 0 {
+		fmt.Fprintln(out, "[dry-run]   No tasks are mapped to it.")
+		return
+	}
+	for _, task := range tasks {
+		var names []string
+		for _, tool := range task.Tools {
+			names = append(names, tool.ToolName)
+		}
+		if len(names) == 0 {
+			names = []string{"no tools"}
+		}
+		fmt.Fprintf(out, "[dry-run]   %s: %s\n", task.TaskRef, strings.Join(names, ", "))
+	}
 }
 
 // printCollectionSummary outputs the per-task results and overall summary of a collection run.

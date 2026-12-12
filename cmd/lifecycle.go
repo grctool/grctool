@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
@@ -395,6 +396,7 @@ func runLifecycleTransition(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	events.Raise(events.PostChange)
 
 	fmt.Fprintf(out, "Transitioned %s %s: %s -> %s\n", entityType, entityID, from, targetState)
 

@@ -28,6 +28,7 @@ import (
 	"github.com/grctool/grctool/internal/adapters"
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/formatters"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/interpolation"
@@ -706,6 +707,12 @@ func (s *SyncService) syncSubmissionsViaProvider(ctx context.Context, opts SyncO
 
 // saveInterfaceAttachmentsForTask saves attachments retrieved via the EvidenceSubmitter interface.
 func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task domain.EvidenceTask, atts []interfaces.Attachment, submitter interfaces.EvidenceSubmitter, stats *SyncStats) error {
+	downloaded := stats.Downloaded
+	defer func() {
+		if stats.Downloaded > downloaded {
+			events.Raise(events.PostGenerate)
+		}
+	}()
 	if len(atts) == 0 {
 		return nil
 	}
@@ -834,6 +841,12 @@ func (s *SyncService) syncSubmissionsLegacy(ctx context.Context, opts SyncOption
 // saveAttachmentsForTask groups and saves attachments for a specific task
 // It also downloads the actual files for file-type attachments
 func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, attachments []tugboatModels.EvidenceAttachment, stats *SyncStats) error {
+	downloaded := stats.Downloaded
+	defer func() {
+		if stats.Downloaded > downloaded {
+			events.Raise(events.PostGenerate)
+		}
+	}()
 	if len(attachments) == 0 {
 		return nil // No attachments to save
 	}

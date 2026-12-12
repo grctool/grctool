@@ -149,6 +149,7 @@ func exitCoded(cmd *cobra.Command, code int, err error) error {
 		err = fmt.Errorf("exited %d", code)
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), err.Error())
+	raisePendingEvents()
 	os.Exit(code)
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/requests"
@@ -150,6 +151,9 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 			return "", nil, err
 		}
 		written = append(written, path)
+	}
+	if len(written) > 0 {
+		events.Raise(events.PostGenerate)
 	}
 	return strings.Join(parts, "\n\n"), runs, nil
 }

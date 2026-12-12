@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
@@ -42,7 +43,7 @@ const (
 	// TriggerManual runs only when the operator names the schedule.
 	TriggerManual = "manual"
 	// EventPostSync is the event fired after a successful non-dry-run sync.
-	EventPostSync = "post_sync"
+	EventPostSync = events.PostSync
 )
 
 // NormalizeTrigger maps empty and "cron" onto periodic and lowercases the rest.
