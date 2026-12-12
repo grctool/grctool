@@ -151,14 +151,8 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 **Acceptance Criteria:**
 
-> These criteria describe first-party API synthesis, which does not ship. There is
-> no `evidence.claude` configuration struct in `internal/config`. Blocked on the
-> product decision in hx-c912ba38.
+> The `evidence.claude.*` settings criteria were removed: the product decided against GRCTool calling a model API.
 
-- [ ] Model configurable via `evidence.claude.model`
-- [ ] Max tokens configurable via `evidence.claude.max_tokens`
-- [ ] Temperature configurable via `evidence.claude.temperature`
-- [ ] API key via `evidence.claude.api_key` supporting `${CLAUDE_API_KEY}` substitution
 - [x] Max tool calls configurable via `evidence.generation.max_tool_calls` (default: 50)
 
 ---
