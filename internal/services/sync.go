@@ -319,8 +319,8 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 				policy.ReferenceID = ref // re-sync keeps the reference it has
 			}
 			if stored, twin := s.storedTwinReference("policy", policy.ID, a.Policies.GetReference, a.Policies.GetPolicyID, func(id string) (string, bool) {
-				p, err := s.storage.GetPolicy(id)
-				if err != nil || p == nil {
+				p, getErr := s.storage.GetPolicy(id)
+				if getErr != nil || p == nil {
 					return "", false
 				}
 				return p.ReferenceID, true
@@ -336,17 +336,17 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 			}
 
 			// Save complete policy info
-			if err := s.savePolicyThroughDataService(ctx, policy); err != nil {
+			if saveErr := s.savePolicyThroughDataService(ctx, policy); saveErr != nil {
 				stats.Errors++
 				continue
 			}
 
 			// Generate policy document
-			if err := s.generatePolicyDocument(policy); err != nil {
+			if documentErr := s.generatePolicyDocument(policy); documentErr != nil {
 				s.logger.Warn("Failed to generate policy document",
 					logger.String("policy_id", policy.ID),
 					logger.String("provider", provider.Name()),
-					logger.Error(err))
+					logger.Error(documentErr))
 			}
 
 			stats.Synced++
@@ -390,8 +390,8 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 				control.ReferenceID = ref
 			}
 			if stored, twin := s.storedTwinReference("control", control.ID, a.Controls.GetReference, a.Controls.GetControlID, func(id string) (string, bool) {
-				c, err := s.storage.GetControl(id)
-				if err != nil || c == nil {
+				c, getErr := s.storage.GetControl(id)
+				if getErr != nil || c == nil {
 					return "", false
 				}
 				return c.ReferenceID, true
@@ -407,17 +407,17 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 			}
 
 			// Save complete control info
-			if err := s.saveControlThroughDataService(ctx, control); err != nil {
+			if saveErr := s.saveControlThroughDataService(ctx, control); saveErr != nil {
 				stats.Errors++
 				continue
 			}
 
 			// Generate control document
-			if err := s.generateControlDocument(control); err != nil {
+			if documentErr := s.generateControlDocument(control); documentErr != nil {
 				s.logger.Warn("Failed to generate control document",
 					logger.String("control_id", control.ID),
 					logger.String("provider", provider.Name()),
-					logger.Error(err))
+					logger.Error(documentErr))
 			}
 
 			stats.Synced++
@@ -454,8 +454,8 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 		domainTask.RelatedControls = processedControls
 
 		// Check if we have an existing task with a reference ID
-		existingTask, err := s.storage.GetEvidenceTask(domainTask.ID)
-		if err == nil && existingTask.ReferenceID != "" {
+		existingTask, getErr := s.storage.GetEvidenceTask(domainTask.ID)
+		if getErr == nil && existingTask.ReferenceID != "" {
 			// Preserve the existing reference ID
 			domainTask.ReferenceID = existingTask.ReferenceID
 		}
@@ -474,8 +474,8 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 		for i := range domainTasks {
 			// Register/update the task in the registry (this modifies the task)
 			if stored, twin := s.storedTwinReference("evidence task", domainTasks[i].ID, a.Tasks.GetReference, a.Tasks.GetTaskID, func(id string) (string, bool) {
-				t, err := s.storage.GetEvidenceTask(id)
-				if err != nil || t == nil {
+				t, taskErr := s.storage.GetEvidenceTask(id)
+				if taskErr != nil || t == nil {
 					return "", false
 				}
 				return t.ReferenceID, true
@@ -486,19 +486,19 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 			}
 
 			// Save the updated task with its reference ID
-			if err := s.saveEvidenceTaskThroughDataService(ctx, &domainTasks[i]); err != nil {
+			if saveErr := s.saveEvidenceTaskThroughDataService(ctx, &domainTasks[i]); saveErr != nil {
 				s.logger.Warn("Failed to save updated evidence task",
 					logger.String("task_id", domainTasks[i].ID),
 					logger.String("provider", provider.Name()),
-					logger.Error(err))
+					logger.Error(saveErr))
 			}
 
 			// Generate evidence task document
-			if err := s.generateEvidenceTaskDocument(&domainTasks[i]); err != nil {
+			if documentErr := s.generateEvidenceTaskDocument(&domainTasks[i]); documentErr != nil {
 				s.logger.Warn("Failed to generate evidence task document",
 					logger.String("task_id", domainTasks[i].ID),
 					logger.String("provider", provider.Name()),
-					logger.Error(err))
+					logger.Error(documentErr))
 			}
 		}
 		return nil
@@ -936,9 +936,9 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 				if filename == "" {
 					filename = fmt.Sprintf("attachment_%d", att.ID)
 				}
-				destPath, err := attachmentDestination(evidenceDir, filename)
-				if err != nil {
-					s.logger.Warn("Rejected attachment path", logger.Error(err))
+				destPath, nameErr := attachmentDestination(evidenceDir, filename)
+				if nameErr != nil {
+					s.logger.Warn("Rejected attachment path", logger.Error(nameErr))
 					stats.Errors++
 					continue
 				}
@@ -963,10 +963,10 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 				filename := fmt.Sprintf("url_reference_%d.txt", att.ID)
 				destPath := filepath.Join(evidenceDir, filename)
 				urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\n", att.URL, att.Notes, att.Collected)
-				if err := config.WriteNewFile(destPath, []byte(urlContent), 0600); err != nil {
+				if writeErr := config.WriteNewFile(destPath, []byte(urlContent), 0600); writeErr != nil {
 					s.logger.Warn("Failed to save URL reference",
 						logger.Int("attachment_id", att.ID),
-						logger.Error(err))
+						logger.Error(writeErr))
 					stats.Errors++
 				} else {
 					stats.Downloaded++
@@ -982,11 +982,11 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 		}
 
 		submission := s.convertAttachmentsToSubmission(task.ReferenceID, taskDirName, strconv.Itoa(taskID), window, windowAttachments)
-		if err := s.storage.SaveSubmissionToSubfolder(submission, naming.SubfolderArchive); err != nil {
+		if saveErr := s.storage.SaveSubmissionToSubfolder(submission, naming.SubfolderArchive); saveErr != nil {
 			s.logger.Warn("Failed to save submission for window",
 				logger.String("task_ref", task.ReferenceID),
 				logger.String("window", window),
-				logger.Error(err))
+				logger.Error(saveErr))
 			continue
 		}
 

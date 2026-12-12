@@ -117,16 +117,16 @@ func ApplyGuides(dir string, plans []GuidePlan, bodies map[string][]byte) error 
 			return fmt.Errorf("no generated text for %s", plan.Name)
 		}
 		if plan.Action == "backup" {
-			current, err := os.ReadFile(plan.Path)
-			if err != nil {
-				return err
+			current, readErr := os.ReadFile(plan.Path)
+			if readErr != nil {
+				return readErr
 			}
 			if err := config.WriteNewFile(plan.Backup, current, 0o644); err != nil {
 				return err
 			}
 		}
-		if err := config.WriteNewFile(plan.Path, body, 0o644); err != nil {
-			return err
+		if writeErr := config.WriteNewFile(plan.Path, body, 0o644); writeErr != nil {
+			return writeErr
 		}
 		recorded[plan.Name] = digestBytes(body)
 	}
