@@ -143,11 +143,6 @@ func (l *referenceLedger) setLogger(log logger.Logger) {
 	l.log = log
 }
 
-// path returns the ledger file path.
-func (l *referenceLedger) path() string {
-	return l.filePath
-}
-
 // load reads the persisted ledger.
 //
 // The file is the persisted allocation ledger, so rows that would reassign an
