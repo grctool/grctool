@@ -13,7 +13,7 @@ helix_mapping: "Backfilled from README.md, docs/ARCHITECTURE.md, cmd/, internal/
 
 ## Architecture Overview
 
-GRCTool is a Go 1.24 CLI for compliance automation around Tugboat Logic data,
+GRCTool is a Go 1.26 CLI for compliance automation around Tugboat Logic data,
 evidence generation, and evidence collection tooling. The current runtime shape
 is a layered CLI application with provider and tool registries rather than a
 strict service mesh: Cobra commands initialize configuration and logging, then

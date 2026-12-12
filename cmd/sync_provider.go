@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -44,13 +45,28 @@ var syncProviderCmd = &cobra.Command{
 	Long: `Run the detect-resolve-apply sync cycle for a registered sync provider.
 
 The cycle is driven by the provider registry and the sync orchestrator, so it
-works for any provider that implements SyncProvider. Changes made remotely since
-the last sync are pulled into local storage, conflicts are resolved according to
-the configured conflict policy, and locally-winning entities are pushed back.
+works for any provider that implements SyncProvider. Changes made remotely are
+pulled into local storage (Google Drive policy text only once accepted, below),
+conflicts are resolved according to the configured conflict policy, and
+locally-winning entities are pushed back.
+
+Google Drive: Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.
+
+A Drive run never changes the name or content of an existing local policy from
+its Doc by itself, and never overwrites a Doc that was edited. It shows what
+would change and two commands: --accept REFERENCE=CHANGE takes the Doc's text,
+--keep-local REFERENCE=CHANGE sends the local text over it. The CHANGE stands
+for exactly what was shown; if either side changed since, nothing happens. No
+conflict policy, direction or schedule does either. --keep-local does nothing
+but send the named policies.
 
 Selective sync scope (FEAT-002 US-5) is honored by the provider itself: entity
 types that are switched off are neither pulled nor pushed, and include/exclude
-globs filter individual entities on push.
+globs filter individual entities on push. Google Drive sends nothing until a
+type is switched on with a scope_ setting.
 
 --direction restricts the cycle to one way (FEAT-002 US-6). An inbound run
 imports remote changes and writes nothing back — including the auditor folder,
@@ -67,14 +83,17 @@ folder (FEAT-002 US-4) when it is enabled in the provider settings:
         type: gdrive
         enabled: true
         settings:
+          credentials_file: "/path/to/service-account.json"
           root_folder_id: "0AB..."
-          policies_include: "POL-00*"
+          scope_policies_include: "POL-00*"
+          scope_controls_enabled: "true"
+          scope_evidence_tasks_enabled: "true"
           auditor_folder: "true"
           auditor_emails: "auditor@firm.example"
           auditor_exclude: "POL-9*"
 
 Examples:
-  # Sync one provider since the last recorded sync
+  # Sync one provider
   grctool sync provider gdrive
 
   # Sync every registered sync provider
@@ -83,10 +102,16 @@ Examples:
   # Preview without writing anything
   grctool sync provider gdrive --dry-run
 
-  # Re-scan the last 7 days, resolving conflicts in favor of the remote
-  grctool sync provider gdrive --since 168h --conflict-policy remote_wins
+  # Resolve conflicts in favor of the remote
+  grctool sync provider accountablehq --conflict-policy remote_wins
 
-  # Import remote edits without writing anything back
+  # Accept a change to a policy that a Drive run listed
+  grctool sync provider gdrive --accept POL-0001=3f9a1c2b4d5e
+
+  # Or send the local policy over it
+  grctool sync provider gdrive --keep-local POL-0001=3f9a1c2b4d5e
+
+  # Import remote changes without writing anything back
   grctool sync provider gdrive --direction inbound
 
   # Publish local policies, controls, and evidence tasks to the provider
@@ -99,13 +124,15 @@ func init() {
 	syncCmd.AddCommand(syncProviderCmd)
 
 	syncProviderCmd.Flags().Bool("all", false, "Sync every registered sync provider")
-	syncProviderCmd.Flags().String("since", "", "Detect changes since this time (duration like 24h, or an RFC3339 timestamp); defaults to the last recorded sync")
+	syncProviderCmd.Flags().String("since", "", "Time (duration like 24h, or RFC3339) for providers that list by time; AccountableHQ and Google Drive compare every record")
 	syncProviderCmd.Flags().String("conflict-policy", "", "Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual)")
 	syncProviderCmd.Flags().String("direction", "", "Sync one way only: inbound (import), outbound (publish), or bidirectional (default)")
 	syncProviderCmd.Flags().Bool("dry-run", false, "Report what would be synced without writing anything")
 	syncProviderCmd.Flags().StringSlice("retry-create", nil, "Allow one new create of these unlinked entities (reference or ID), after a lost answer or an unlink")
 	syncProviderCmd.Flags().StringSlice("link", nil, "Link a local entity to a remote record before syncing, as REFERENCE=REMOTE_ID")
 	syncProviderCmd.Flags().StringSlice("unlink", nil, "Remove the link of these entities (reference or ID) before syncing; they are not published again without --retry-create")
+	syncProviderCmd.Flags().StringSlice("accept", nil, "Google Drive: apply a waiting change to a local policy, as REFERENCE=CHANGE as the report prints it")
+	syncProviderCmd.Flags().StringSlice("keep-local", nil, "Google Drive: send a local policy over a waiting change, as REFERENCE=CHANGE as the report prints it, and do nothing else")
 	syncProviderCmd.Flags().Bool("skip-auditor", false, "Skip the Google Drive auditor folder refresh")
 	syncProviderCmd.Flags().Bool("json", false, "Output in JSON format")
 }
@@ -188,6 +215,14 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	accept, err := changeFlag(cmd, "accept")
+	if err != nil {
+		return err
+	}
+	keep, err := changeFlag(cmd, "keep-local")
+	if err != nil {
+		return err
+	}
 	directionFlag, _ := cmd.Flags().GetString("direction")
 
 	direction, err := syncengine.ParseSyncDirection(directionFlag)
@@ -200,6 +235,14 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	switch {
+	case syncAll && len(accept) > 0:
+		return fmt.Errorf("--accept names a change of one provider; do not use it with --all")
+	case len(keep) > 0 && (syncAll || len(accept) > 0 || directionFlag != "" || policyFlag != "" ||
+		len(links.Link)+len(links.Unlink)+len(links.Create) > 0):
+		return fmt.Errorf("--keep-local sends the named policies and does nothing else; " +
+			"do not use it with --all, --accept, --direction, --conflict-policy, --link, --unlink or --retry-create")
+	case len(accept) > 0 && !direction.AllowsPull():
+		return fmt.Errorf("--accept changes a local policy, and --direction outbound changes none")
 	case syncAll && len(links.Link)+len(links.Unlink)+len(links.Create) > 0:
 		return fmt.Errorf("--link, --unlink and --retry-create name records of one provider; do not use them with --all")
 	case len(links.Create) > 0 && !direction.AllowsPush():
@@ -229,6 +272,8 @@ func runSyncProvider(cmd *cobra.Command, args []string) error {
 			dryRun:      dryRun,
 			skipAuditor: skipAuditor,
 			links:       links,
+			accept:      accept,
+			keep:        keep,
 		})
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
@@ -279,6 +324,8 @@ type providerSyncRequest struct {
 	dryRun      bool
 	skipAuditor bool
 	links       syncengine.Links
+	accept      map[string]string
+	keep        map[string]string
 }
 
 // linkFlags reads the operator's changes to record links.
@@ -367,6 +414,8 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *s
 	// reaches the cycle obeys it the same way (FEAT-002 US-6).
 	orchestrator.SetDirection(req.direction)
 	orchestrator.SetRetryCreate(req.links.Create)
+	orchestrator.SetAcceptance(req.accept)
+	orchestrator.SetKeepLocal(req.keep)
 	if req.dryRun {
 		orchestrator.SetPreview(true)
 		orchestrator.SetAuditTrail(nil)
@@ -399,7 +448,7 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *s
 
 	// The auditor folder is an outbound publish, so an inbound-only run leaves
 	// it alone rather than writing to Drive while claiming not to.
-	if isGDrive && !req.skipAuditor && hasConfig && req.direction.AllowsPush() {
+	if isGDrive && !req.skipAuditor && len(req.keep) == 0 && hasConfig && req.direction.AllowsPush() {
 		auditorCfg, err := auditorConfigFromSettings(pc)
 		if err != nil {
 			return nil, err
@@ -413,7 +462,7 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *s
 
 	// The next run looks for changes from the recorded time, so it only moves
 	// when nothing is left to retry.
-	if !req.dryRun && len(result.Errors) == 0 {
+	if !req.dryRun && len(req.keep) == 0 && len(result.Errors) == 0 {
 		if err := req.store.SetSyncTime(syncTimeKey(req.name), startedAt); err != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("failed to record sync time: %v", err))
 		}
@@ -463,6 +512,14 @@ func configureDriveSync(gp *gdrive.GDriveSyncProvider, cfg *config.Config, pc co
 		}
 	}
 	gp.ConfigureStoredSheets(linkedControls, linkedTasks)
+	mappingTasks := linkedTasks
+	if scope.Controls.Enabled && !scope.EvidenceTasks.Enabled {
+		mappingTasks, err = store.GetAllEvidenceTasks()
+		if err != nil {
+			return fmt.Errorf("load evidence tasks for Drive sheet links: %w", err)
+		}
+	}
+	gp.ConfigureTaskMappings(mappingTasks)
 	gp.ConfigureScopeAudit(syncDataDir(cfg, store), auditor)
 	return nil
 }
@@ -510,9 +567,10 @@ func printSyncFindings(cmd *cobra.Command, result *syncengine.OrchestratorResult
 		cmd.Printf("    note: %s\n", terminalSafe(note))
 	}
 	for _, e := range result.Errors {
-		cmd.Printf("    error: %s\n", terminalSafe(e))
+		cmd.PrintErrf("    error: %s\n", terminalSafe(e))
 	}
-	printManualConflicts(cmd, result.ManualConflicts)
+	printWaiting(cmd, result.Provider, result.Waiting)
+	printManualConflicts(cmd, result.Provider, result.ManualConflicts)
 }
 
 // unsentNotice says how many local edits a plain sync left unsent.
@@ -816,18 +874,18 @@ func printSyncProviderReport(cmd *cobra.Command, report *syncProviderReport) {
 			cmd.Printf("    revoked access for: %s\n", strings.Join(aud.ViewersRevoked, ", "))
 		}
 		for _, e := range aud.Errors {
-			cmd.Printf("    error: %s\n", e)
+			cmd.PrintErrf("    error: %s\n", e)
 		}
 	}
 
 	for _, e := range report.Errors {
-		cmd.Printf("  warning: %s\n", e)
+		cmd.PrintErrf("  warning: %s\n", e)
 	}
 	cmd.Println()
 }
 
 // printManualConflicts shows both versions of each unresolved conflict.
-func printManualConflicts(cmd *cobra.Command, conflicts []syncengine.ManualConflict) {
+func printManualConflicts(cmd *cobra.Command, provider string, conflicts []syncengine.ManualConflict) {
 	for _, c := range conflicts {
 		name := c.Reference
 		if name == "" {
@@ -835,16 +893,20 @@ func printManualConflicts(cmd *cobra.Command, conflicts []syncengine.ManualConfl
 		}
 		cmd.Printf("  Conflict: %s %s (remote %s) needs a decision. - local, + remote:\n",
 			c.EntityType, terminalSafe(name), terminalSafe(c.ExternalID))
-		for _, field := range c.Fields {
-			cmd.Printf("    %s:\n", field.Field)
-			for _, line := range field.Diff {
-				cmd.Printf("      %s\n", terminalSafe(line))
-			}
+		if c.Accept == "" {
+			printFieldDiffs(cmd, c.Fields, false)
+			continue
 		}
+		printFieldDiffs(cmd, c.Fields, true)
+		cmd.Printf("    accept the Doc's text: %s\n", changeCommandLine(provider, "accept", c.Accept))
+		cmd.Printf("    keep the local text:   %s\n", changeCommandLine(provider, "keep-local", c.Accept))
 	}
 	if len(conflicts) > 0 {
 		cmd.Println("  To settle, make both copies agree, set " +
 			"sync.policy_conflict_policies for the document, or run again with --conflict-policy.")
+	}
+	if slices.ContainsFunc(conflicts, func(c syncengine.ManualConflict) bool { return c.Accept != "" }) {
+		cmd.Println("  Neither setting applies to the text of an existing policy from Drive; only these commands do.")
 	}
 }
 
@@ -882,4 +944,70 @@ func sortedKeys(m map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// changeFlag reads a flag that names waiting changes as REFERENCE=CHANGE.
+func changeFlag(cmd *cobra.Command, flag string) (map[string]string, error) {
+	values, _ := cmd.Flags().GetStringSlice(flag)
+	changes := map[string]string{}
+	for _, value := range values {
+		name, change, found := strings.Cut(value, "=")
+		if !found || name == "" || change == "" {
+			return nil, fmt.Errorf("--%s takes REFERENCE=CHANGE, as the report prints it, not %q; "+
+				"run the sync without it to see what is waiting", flag, value)
+		}
+		changes[name] = change
+	}
+	return changes, nil
+}
+
+// changeCommandLine is the command that settles one waiting change.
+func changeCommandLine(provider, flag, change string) string {
+	return fmt.Sprintf("grctool sync provider %s --%s %s", provider, flag, terminalSafe(change))
+}
+
+// A waiting change is shortened to these, so that one long document does not
+// bury the rest of the report.
+const (
+	shownDiffLines = 20
+	shownLineRunes = 200
+)
+
+func printFieldDiffs(cmd *cobra.Command, fields []syncengine.FieldDiff, shorten bool) {
+	for _, field := range fields {
+		cmd.Printf("    %s:\n", field.Field)
+		lines := field.Diff
+		more := 0
+		if shorten && len(lines) > shownDiffLines {
+			lines, more = lines[:shownDiffLines], len(lines)-shownDiffLines
+		}
+		for _, line := range lines {
+			line = terminalSafe(line)
+			if runes := []rune(line); shorten && len(runes) > shownLineRunes {
+				line = string(runes[:shownLineRunes]) + "..."
+			}
+			cmd.Printf("      %s\n", line)
+		}
+		if more > 0 {
+			cmd.Printf("      ... %d more lines; the Doc has the full text\n", more)
+		}
+	}
+}
+
+// printWaiting lists the changes to local policy text nobody has accepted.
+func printWaiting(cmd *cobra.Command, provider string, waiting []syncengine.WaitingChange) {
+	if len(waiting) == 0 {
+		return
+	}
+	cmd.Printf("  Waiting to be accepted (%d): the Doc differs from what was last seen. No local policy was changed.\n", len(waiting))
+	for _, w := range waiting {
+		cmd.Printf("  policy %s (remote %s). - local now, + what accepting writes:\n",
+			terminalSafe(w.Reference), terminalSafe(w.ExternalID))
+		printFieldDiffs(cmd, w.Fields, true)
+		for _, note := range w.Notes {
+			cmd.Printf("    note: %s\n", terminalSafe(note))
+		}
+		cmd.Printf("    accept: %s\n", changeCommandLine(provider, "accept", w.Accept))
+		cmd.Printf("    keep local: %s\n", changeCommandLine(provider, "keep-local", w.Accept))
+	}
 }

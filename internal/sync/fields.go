@@ -193,6 +193,9 @@ type ManualConflict struct {
 	Reference  string      `json:"reference,omitempty"`
 	ExternalID string      `json:"external_id"`
 	Fields     []FieldDiff `json:"fields"`
+	// Accept, when set, is what accepts the remote text of this policy; Fields
+	// then shows what accepting would write.
+	Accept string `json:"accept,omitempty"`
 }
 
 func diffFields(local, remote map[string]string) []FieldDiff {

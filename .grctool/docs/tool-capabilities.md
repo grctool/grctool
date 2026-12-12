@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2025-10-28 10:33:19 EDT
+**Generated**: 2026-12-12 06:35:01 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -12,7 +12,7 @@
 
 ## Overview
 
-GRCTool provides 30+ specialized tools for automated evidence collection. Each tool is designed for specific data sources and compliance requirements.
+GRCTool provides specialized tools for automated evidence collection. Each tool is designed for specific data sources and compliance requirements.
 
 **Quick Command Reference**:
 ```bash
@@ -22,6 +22,8 @@ grctool tool --help
 # Get tool-specific help
 grctool tool <tool-name> --help
 ```
+
+A tool below runs as `grctool tool <name>` unless its entry names another command.
 
 ---
 
@@ -45,25 +47,20 @@ grctool tool terraform-scanner --pattern encryption
 #### `terraform-hcl-parser`
 **Purpose**: Deep security analysis of Terraform configurations
 **Use When**: You need comprehensive security assessments
-**Evidence Tasks**: Security control analysis, risk assessment
+**Evidence Tasks**: Security control validation, risk assessment
 
 ```bash
 # Analyze all security domains
-grctool tool terraform-hcl-parser security
+grctool tool terraform-hcl-parser security ./terraform/
 
 # Focus on specific domain
-grctool tool terraform-hcl-parser security
+grctool tool terraform-hcl-parser security ./terraform/network/
 ```
 
 #### `terraform-hcl-parser`
 **Purpose**: Parse and extract data from HCL/Terraform files
 **Use When**: You need structured data from Terraform code
 **Evidence Tasks**: Configuration documentation, resource inventory
-
-#### `terraform-snippets`
-**Purpose**: Extract relevant code snippets from Terraform files
-**Use When**: You need code examples for auditors
-**Evidence Tasks**: Configuration examples, security settings
 
 #### `atmos-stack-analyzer`
 **Purpose**: Multi-environment stack analysis (Atmos framework)
@@ -74,11 +71,6 @@ grctool tool terraform-hcl-parser security
 # Analyze all stacks
 grctool tool atmos-stack-analyzer
 ```
-
-#### `terraform-query-interface`
-**Purpose**: Query interface for indexed Terraform data
-**Use When**: You need to run custom queries on infrastructure
-**Evidence Tasks**: Custom security queries, compliance checks
 
 ### GitHub Repository Tools
 
@@ -124,11 +116,6 @@ grctool tool github-workflow-analyzer --repository owner/repo
 **Purpose**: Analyze code review practices and enforcement
 **Use When**: Demonstrating code review requirements
 **Evidence Tasks**: Code review enforcement, approval requirements
-
-#### `github-enhanced`
-**Purpose**: Enhanced GitHub data collection with richer metadata
-**Use When**: You need comprehensive GitHub evidence
-**Evidence Tasks**: Comprehensive repository analysis
 
 ### Google Workspace Tools
 
@@ -225,17 +212,17 @@ grctool tool github-permissions --repository org/repo | \
 ### `evidence-generator`
 **Purpose**: Generate evidence context for Claude Code assistance
 **Use When**: Starting new evidence generation
-**Note**: Use via `grctool evidence generate` command
+**Command**: `grctool tool-management evidence-generator`, or `grctool evidence generate`
 
 ### `evidence-validator`
-**Purpose**: Evaluate evidence quality and completeness with automated scoring
-**Use When**: Before submitting evidence to ensure quality
-**Note**: Use via `grctool evidence evaluate` command (not `validate`)
+**Purpose**: Validate evidence completeness and format
+**Use When**: Before submitting evidence
+**Command**: `grctool tool-management evidence-validator`, or `grctool evidence evaluate`
 
-### `tugboat-sync-wrapper`
+### `tugboat-sync`
 **Purpose**: Sync data from Tugboat Logic API
 **Use When**: Updating local data from Tugboat
-**Note**: Use via `grctool sync` command
+**Command**: `grctool tool-management tugboat-sync`, or `grctool sync`
 
 ---
 
@@ -244,10 +231,12 @@ grctool tool github-permissions --repository org/repo | \
 ### `storage-read`
 **Purpose**: Read files from GRCTool data directory
 **Use When**: Accessing synced data programmatically
+**Command**: `grctool tool-management storage-read`
 
 ### `storage-write`
 **Purpose**: Write files to GRCTool data directory
 **Use When**: Saving processed data
+**Command**: `grctool tool-management storage-write`
 
 ### `name-generator`
 **Purpose**: Generate standardized evidence file names
@@ -256,6 +245,7 @@ grctool tool github-permissions --repository org/repo | \
 ### `grctool-run`
 **Purpose**: Execute grctool commands programmatically
 **Use When**: Orchestrating multiple commands
+**Command**: `grctool tool-management grctool-run`
 
 ---
 
@@ -299,21 +289,15 @@ grctool tool github-permissions --repository org/repo | \
 # 1. Generate context
 grctool evidence generate ET-0047 --window 2025-Q4
 
-# 2. Collect permissions data (for analysis)
-grctool tool github-permissions --repository org/repo > /tmp/perms.json
+# 2. Collect permissions
+grctool tool github-permissions --repository org/repo > perms.csv
 
-# 3. Collect security features (for analysis)
-grctool tool github-security-features --repository org/repo > /tmp/security.json
+# 3. Collect security features
+grctool tool github-security-features --repository org/repo > security.json
 
-# 4. With Claude Code: analyze JSON and write markdown evidence
-# Claude reads the JSON and creates human-readable summaries
-
-# 5. Save markdown evidence to root directory
-grctool tool evidence-writer --task-ref ET-0047 --title "Permissions Analysis" --file /tmp/permissions_summary.md
-# Saved to: evidence/ET-0047_*/2025-Q4/01_permissions_analysis.md
-
-grctool tool evidence-writer --task-ref ET-0047 --title "Security Features" --file /tmp/security_summary.md
-# Saved to: evidence/ET-0047_*/2025-Q4/02_security_summary.md
+# 4. Save evidence
+grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file perms.csv
+grctool tool evidence-writer --task-ref ET-0047 --title "Security" --file security.json
 ```
 
 ### Workflow 2: Infrastructure Security Evidence
@@ -322,21 +306,15 @@ grctool tool evidence-writer --task-ref ET-0047 --title "Security Features" --fi
 # 1. Generate context
 grctool evidence generate ET-0023 --window 2025-Q4
 
-# 2. Run security indexer (for analysis)
-grctool tool terraform-scanner > /tmp/infra-security.json
+# 2. Run security indexer
+grctool tool terraform-scanner > infra-security.csv
 
-# 3. Deep security analysis (for analysis)
-grctool tool terraform-hcl-parser security > /tmp/security-analysis.json
+# 3. Deep security analysis
+grctool tool terraform-hcl-parser security ./terraform/ > security-analysis.json
 
-# 4. With Claude Code: analyze JSON and write markdown evidence
-# Claude reads the JSON outputs and creates comprehensive summaries
-
-# 5. Save markdown evidence and original source files to root directory
-grctool tool evidence-writer --task-ref ET-0023 --title "Infrastructure Security Summary" --file /tmp/infra_summary.md
-# Saved to: evidence/ET-0023_*/2025-Q4/01_infra_summary.md
-
-grctool tool evidence-writer --task-ref ET-0023 --title "Main Terraform Config" --file /path/to/terraform/main.tf
-# Saved to: evidence/ET-0023_*/2025-Q4/02_main.tf
+# 4. Save evidence
+grctool tool evidence-writer --task-ref ET-0023 --title "Infrastructure" --file infra-security.csv
+grctool tool evidence-writer --task-ref ET-0023 --title "Analysis" --file security-analysis.json
 ```
 
 ### Workflow 3: Policy Documentation Evidence
@@ -345,20 +323,13 @@ grctool tool evidence-writer --task-ref ET-0023 --title "Main Terraform Config" 
 # 1. Generate context
 grctool evidence generate ET-0001 --window 2025-Q4
 
-# 2. Extract policy from Google Docs (for analysis)
+# 2. Extract policy from Google Docs
 grctool tool google-workspace \
   --document-id 1A2B3C4D \
-  --document-type docs > /tmp/policy.json
+  --document-type docs > policy.json
 
-# 3. With Claude Code: analyze policy data and write markdown evidence
-# Claude reads the JSON and creates a well-formatted markdown document
-
-# 4. Save markdown evidence and control documentation to root directory
-grctool tool evidence-writer --task-ref ET-0001 --title "Policy Summary" --file /tmp/policy_summary.md
-# Saved to: evidence/ET-0001_*/2025-Q4/01_policy_summary.md
-
-grctool tool evidence-writer --task-ref ET-0001 --title "Access Control Policy" --file docs/policies/markdown/AC1-access-control.md
-# Saved to: evidence/ET-0001_*/2025-Q4/02_ac1_access_control.md
+# 3. Save evidence
+grctool tool evidence-writer --task-ref ET-0001 --title "Policy" --file policy.json
 ```
 
 ---
@@ -382,12 +353,6 @@ grctool tool <tool-name> --help
 # Examples:
 grctool tool github-permissions --help
 grctool tool terraform-scanner --help
-```
-
-### Test Tool Availability
-```bash
-# Check if tool configuration is valid
-grctool tool <tool-name> --dry-run
 ```
 
 ---

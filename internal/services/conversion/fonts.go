@@ -61,7 +61,7 @@ func (fm *FontManager) LoadFonts(fontFamily, monoFamily string) error {
 		if font.path != "" {
 			if err := fm.loadFont(font.name, font.path, font.style); err != nil {
 				// Log warning but continue - will fall back to built-in fonts
-				fmt.Printf("Warning: could not load %s font from %s: %v\n", font.name, font.path, err)
+				fmt.Fprintf(os.Stderr, "Warning: could not load %s font from %s: %v\n", font.name, font.path, err)
 			}
 		}
 	}

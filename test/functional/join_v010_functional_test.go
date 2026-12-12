@@ -55,10 +55,9 @@ sync:
 `
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".grctool.yaml"), []byte(config), 0o600))
 
-	all, code := grc(t, dir, "config", "show")
-	require.Equal(t, 0, code, all)
-	// The report follows the startup log lines.
-	start := strings.Index(all, "\nproviders:\n")
+	all, stderr, code := runGrctool(t, dir, "config", "show")
+	require.Equal(t, 0, code, "%s\n%s", all, stderr)
+	start := strings.Index(all, "providers:\n")
 	require.GreaterOrEqual(t, start, 0, all)
 	out := all[start:]
 

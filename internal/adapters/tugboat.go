@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -472,7 +473,7 @@ func (t *TugboatToDomain) convertPolicyTags(apiTags []tugboatmodels.PolicyTag) [
 	tags := make([]domain.Tag, len(apiTags))
 	for i, apiTag := range apiTags {
 		tags[i] = domain.Tag{
-			ID:    apiTag.ID,
+			ID:    apiTag.ID.String(),
 			Name:  apiTag.Name,
 			Color: apiTag.Color,
 		}
@@ -484,8 +485,8 @@ func (t *TugboatToDomain) convertPolicyAssignees(apiAssignees []tugboatmodels.Po
 	assignees := make([]domain.Person, len(apiAssignees))
 	for i, apiAssignee := range apiAssignees {
 		assignees[i] = domain.Person{
-			ID:         apiAssignee.ID,
-			Name:       apiAssignee.Name,
+			ID:         apiAssignee.ID.String(),
+			Name:       personName(apiAssignee.Name, apiAssignee.DisplayName, apiAssignee.FirstName, apiAssignee.LastName),
 			Email:      apiAssignee.Email,
 			Role:       apiAssignee.Role,
 			AssignedAt: &apiAssignee.AssignedAt.Time,
@@ -498,8 +499,8 @@ func (t *TugboatToDomain) convertPolicyReviewers(apiReviewers []tugboatmodels.Po
 	reviewers := make([]domain.Person, len(apiReviewers))
 	for i, apiReviewer := range apiReviewers {
 		reviewers[i] = domain.Person{
-			ID:    apiReviewer.ID,
-			Name:  apiReviewer.Name,
+			ID:    apiReviewer.ID.String(),
+			Name:  personName(apiReviewer.Name, apiReviewer.DisplayName, apiReviewer.FirstName, apiReviewer.LastName),
 			Email: apiReviewer.Email,
 			Role:  apiReviewer.Status, // Using status as role for reviewers
 		}
@@ -510,6 +511,14 @@ func (t *TugboatToDomain) convertPolicyReviewers(apiReviewers []tugboatmodels.Po
 func (t *TugboatToDomain) convertControlTags(apiTags interface{}) []domain.Tag {
 	if apiTags == nil {
 		return []domain.Tag{}
+	}
+
+	if typed, ok := apiTags.([]tugboatmodels.ControlTag); ok {
+		tags := make([]domain.Tag, len(typed))
+		for i, tag := range typed {
+			tags[i] = domain.Tag{ID: tag.ID.String(), Name: tag.Name, Color: tag.Color}
+		}
+		return tags
 	}
 
 	// Handle interface{} type - could be array or null
@@ -541,7 +550,7 @@ func (t *TugboatToDomain) convertControlAssignees(apiAssignees []tugboatmodels.C
 	for i, apiAssignee := range apiAssignees {
 		assignees[i] = domain.Person{
 			ID:         apiAssignee.ID.String(),
-			Name:       apiAssignee.Name,
+			Name:       personName(apiAssignee.Name, apiAssignee.DisplayName, apiAssignee.FirstName, apiAssignee.LastName),
 			Email:      apiAssignee.Email,
 			Role:       apiAssignee.Role,
 			AssignedAt: &apiAssignee.AssignedAt.Time,
@@ -654,7 +663,7 @@ func (t *TugboatToDomain) convertEvidenceAssignees(apiAssignees []tugboatmodels.
 
 		assignees[i] = domain.Person{
 			ID:         idStr,
-			Name:       apiAssignee.Name,
+			Name:       personName(apiAssignee.Name, apiAssignee.DisplayName, apiAssignee.FirstName, apiAssignee.LastName),
 			Email:      apiAssignee.Email,
 			Role:       apiAssignee.Role,
 			AssignedAt: &apiAssignee.AssignedAt.Time,
@@ -667,7 +676,7 @@ func (t *TugboatToDomain) convertEvidenceTags(apiTags []tugboatmodels.EvidenceTa
 	tags := make([]domain.Tag, len(apiTags))
 	for i, apiTag := range apiTags {
 		tags[i] = domain.Tag{
-			ID:    apiTag.ID,
+			ID:    apiTag.ID.String(),
 			Name:  apiTag.Name,
 			Color: apiTag.Color,
 		}
@@ -712,9 +721,11 @@ func (t *TugboatToDomain) convertAssigneesInterface(apiAssignees interface{}) []
 					}
 				}
 
-				if name, hasName := assigneeMap["name"].(string); hasName {
-					person.Name = name
+				field := func(key string) string {
+					value, _ := assigneeMap[key].(string)
+					return value
 				}
+				person.Name = personName(field("name"), field("display_name"), field("first_name"), field("last_name"))
 				if email, hasEmail := assigneeMap["email"].(string); hasEmail {
 					person.Email = email
 				}
@@ -752,8 +763,11 @@ func (t *TugboatToDomain) convertTagsInterface(apiTags interface{}) []domain.Tag
 			// Handle object case (full tag with embeds)
 			if tagMap, ok := item.(map[string]interface{}); ok {
 				tag := domain.Tag{}
-				if id, hasID := tagMap["id"].(string); hasID {
+				switch id := tagMap["id"].(type) {
+				case string:
 					tag.ID = id
+				case float64:
+					tag.ID = fmt.Sprintf("%.0f", id)
 				}
 				if name, hasName := tagMap["name"].(string); hasName {
 					tag.Name = name
@@ -1234,4 +1248,15 @@ func computeNextDue(lastCollected *time.Time, interval string) *time.Time {
 	}
 
 	return &nextDue
+}
+
+// personName is the name Tugboat gives a person. Its user objects have no
+// "name" field, only a display name and the two parts.
+func personName(name, display, first, last string) string {
+	for _, candidate := range []string{name, display} {
+		if candidate = strings.TrimSpace(candidate); candidate != "" {
+			return candidate
+		}
+	}
+	return strings.TrimSpace(first + " " + last)
 }

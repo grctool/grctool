@@ -120,10 +120,10 @@ func runAgentContext(cmd *cobra.Command, args []string) error {
 	// Check if topic exists
 	topicInfo, exists := agentContextTopics[topic]
 	if !exists {
-		cmd.Printf("❌ Unknown topic: %s\n\n", topic)
-		cmd.Println("Available topics:")
+		cmd.PrintErrf("❌ Unknown topic: %s\n\n", topic)
+		cmd.PrintErrln("Available topics:")
 		for t, info := range agentContextTopics {
-			cmd.Printf("  %-20s - %s\n", t, info.description)
+			cmd.PrintErrf("  %-20s - %s\n", t, info.description)
 		}
 		return fmt.Errorf("unknown topic: %s", topic)
 	}
@@ -133,8 +133,8 @@ func runAgentContext(cmd *cobra.Command, args []string) error {
 
 	// Check if file exists
 	if _, err := os.Stat(docPath); os.IsNotExist(err) {
-		cmd.Printf("❌ Documentation not found: %s\n\n", docPath)
-		cmd.Println("Run 'grctool init' to generate agent documentation.")
+		cmd.PrintErrf("❌ Documentation not found: %s\n\n", docPath)
+		cmd.PrintErrln("Run 'grctool init' to generate agent documentation.")
 		return fmt.Errorf("documentation not found (run 'grctool init')")
 	}
 

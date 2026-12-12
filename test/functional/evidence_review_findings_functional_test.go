@@ -235,6 +235,8 @@ func v005Server(t *testing.T) string {
 		require.NoError(t, json.Unmarshal(data, &page))
 		lists["/api/"+name+"/"] = page.Results
 	}
+	// A full sync asks for each task's submitted files; these tasks have none.
+	lists["/api/org_evidence_attachment/"] = []map[string]any{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if items, ok := lists[r.URL.Path]; ok {

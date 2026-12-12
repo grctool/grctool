@@ -17,6 +17,7 @@ package validation
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -133,7 +134,7 @@ func (vs *EvidenceValidationService) ValidateEvidenceFiles(req *EvidenceValidati
 	// Save validation result
 	if err := vs.storage.SaveValidationResult(req.TaskRef, req.Window, result); err != nil {
 		// Log error but don't fail validation
-		fmt.Printf("Warning: failed to save validation result: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Warning: failed to save validation result: %v\n", err)
 	}
 
 	return result, nil

@@ -79,7 +79,7 @@ func mustRun(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	stdout, stderr, code := runGrctool(t, dir, args...)
 	require.Equal(t, 0, code, "%v\nstdout: %s\nstderr: %s", args, stdout, stderr)
-	// Several commands report on stderr through cobra's Println.
+	// Both streams, for callers that look for a warning as well as a result.
 	return stdout + stderr
 }
 

@@ -138,6 +138,7 @@ func TestDriveMovedDocumentKeepsSyncing(t *testing.T) {
 	f.mu.Unlock()
 	out := syncDrive(t, dir)
 	assert.Contains(t, out, "linked document moved outside the Drive sync folder")
+	acceptDrive(t, dir)
 	assert.NotContains(t, out, "deleted in Drive")
 	assert.Equal(t, "changed after moving", readDrivePolicy(t, path).Content)
 }
@@ -224,7 +225,7 @@ func TestDriveConversionKeepsUnchangedMarkdownBlocks(t *testing.T) {
 	require.NotEmpty(t, id)
 	now := time.Now().UTC()
 	f.setContent(id, now, now, "# Policy\n\n* Acme staff\n* contractors\n\nReview cadence is quarterly.\n\nAn escaped &#95; marker.")
-	syncDrive(t, dir)
+	acceptDrive(t, dir)
 	assert.Equal(t, strings.Replace(content, "annual", "quarterly", 1), readDrivePolicy(t, path).Content)
 }
 
@@ -286,7 +287,7 @@ func TestDriveMarkdownPullConversionModes(t *testing.T) {
 						assert.Contains(t, syncDrive(t, dir, "--direction", "outbound"), "Pushed: 1")
 						f.takeWrites()
 					}
-					out := syncDrive(t, dir)
+					out := acceptDrive(t, dir)
 					if edit.conflict {
 						assert.Contains(t, out, "needs a decision")
 					} else if edit.from != "" {
@@ -336,7 +337,7 @@ func TestDriveMarkdownPullReportsUnplaceableEditWithoutApplyingTheRest(t *testin
 	now := time.Now().UTC()
 	f.setContent(policy.ExternalIDs["gdrive"], now, now, "# Scope\n\nRemote paragraph.\n\n## End\n\nRemote last line.")
 	out := syncDrive(t, dir)
-	assert.Contains(t, out, "needs a decision")
+	assert.Contains(t, out, "Waiting to be accepted")
 	assert.Contains(t, out, "cannot place Drive edit at paragraph at line 3")
 	assert.Equal(t, source, readDrivePolicy(t, path).Content)
 }
@@ -511,6 +512,9 @@ func TestDriveInvalidRowDoesNotStopOtherRecords(t *testing.T) {
 	out, err := RunFunctional(t, dir, "sync", "provider", "gdrive")
 	require.Error(t, err, "%s", out)
 	assert.Contains(t, out, "invalid Tested Date")
+	shown := acceptArg(t, out)
+	out, err = RunFunctional(t, dir, "sync", "provider", "gdrive", "--accept", shown)
+	require.Error(t, err, "%s", out)
 	assert.Equal(t, "policy still syncs", readDrivePolicy(t, path).Content)
 }
 

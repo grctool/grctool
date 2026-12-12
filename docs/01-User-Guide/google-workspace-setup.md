@@ -11,6 +11,15 @@
 
 ---
 
+This guide is about reading Drive for evidence. Drive **sync**
+(`sync provider gdrive`) is separate: see
+[sync provider](../reference/cli-commands.md#sync-provider).
+
+**Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.**
+
 ## Table of Contents
 
 1. [Overview](#overview)

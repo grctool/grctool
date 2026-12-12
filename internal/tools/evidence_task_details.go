@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
@@ -133,8 +134,10 @@ func (ett *EvidenceTaskDetailsTool) Execute(ctx context.Context, params map[stri
 			"aec_status":       task.GetAecStatusDisplay(),
 		},
 		"relationships": map[string]interface{}{
-			"controls":      task.Controls,
-			"control_count": len(task.Controls),
+			"controls": task.Controls,
+			// The ids above are record ids; these are the references.
+			"control_references": controlReferences(task),
+			"control_count":      len(task.Controls),
 		},
 		"metadata": map[string]interface{}{
 			"org_scope": nil,
@@ -226,4 +229,14 @@ func (ett *EvidenceTaskDetailsTool) Category() string {
 // Version returns the tool version
 func (ett *EvidenceTaskDetailsTool) Version() string {
 	return "1.0.0"
+}
+
+func controlReferences(task *domain.EvidenceTask) []string {
+	refs := []string{}
+	for _, control := range task.RelatedControls {
+		if control.ReferenceID != "" {
+			refs = append(refs, control.ReferenceID)
+		}
+	}
+	return refs
 }

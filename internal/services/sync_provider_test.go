@@ -27,8 +27,6 @@ import (
 	"github.com/grctool/grctool/internal/providers"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/testhelpers"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // testConfig returns a minimal config suitable for SyncService tests.
@@ -59,16 +57,6 @@ func testSyncService(t *testing.T, reg interfaces.ProviderRegistry) (*SyncServic
 	}
 	svc := NewSyncServiceWithRegistry(reg, st, cfg, log)
 	return svc, st
-}
-
-func TestResolveEvidenceSubmitterSelectsConfiguredProvider(t *testing.T) {
-	reg := providers.NewProviderRegistry()
-	require.NoError(t, reg.Register(testhelpers.NewStubFullProvider("custom")))
-	svc, _ := testSyncService(t, reg)
-	submitter, name, err := svc.resolveEvidenceSubmitter()
-	require.NoError(t, err)
-	require.NotNil(t, submitter)
-	assert.Equal(t, "custom", name)
 }
 
 func TestSyncServiceWithRegistry_SyncPolicies(t *testing.T) {

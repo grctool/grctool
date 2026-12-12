@@ -1430,7 +1430,7 @@ func TestDisplayNextSteps(t *testing.T) {
 
 		displayNextSteps(cmd, "ET-0001", task)
 		output := buf.String()
-		assert.Contains(t, output, "evidence validate")
+		assert.Contains(t, output, "evidence evaluate")
 	})
 }
 

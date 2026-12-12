@@ -506,6 +506,7 @@ by the ledger, unless --ref claims one that is free. An existing policy is an er
 	policyAdd.Flags().String("framework", "", "framework (SOC2, ISO27001, ...)")
 	policyAdd.Flags().String("content-file", "", "file whose text becomes the policy content")
 	policyAdd.Flags().String("ref", "", "claim this reference (POL-NNNN) instead of allocating one")
+	policyAdd.Flags().StringArray("control", nil, "control reference to link to the new policy (repeatable)")
 	_ = policyAdd.MarkFlagRequired("name")
 
 	policyImport := &cobra.Command{
@@ -587,7 +588,26 @@ func runPolicyAdd(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	controlRefs, _ := cmd.Flags().GetStringArray("control")
+	controls, err := resolveControls(ec.store, controlRefs)
+	if err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
 	res, err := applyEntities(ops, []json.RawMessage{raw}, modeAdd, fmt.Sprintf("local-%d", time.Now().UTC().UnixNano()))
+	if err == nil && len(controls) > 0 {
+		var policy *domain.Policy
+		if policy, err = ec.store.GetPolicy(res[0].ID); err == nil {
+			for _, control := range controls {
+				if _, err = changeLinks(ec.store, control, nil, []*domain.Policy{policy}, true); err != nil {
+					break
+				}
+			}
+		}
+		if err != nil {
+			err = fmt.Errorf("policy %s was created, but linking it failed: %w", res[0].ReferenceID, err)
+		}
+	}
 	return finishCreate(cmd, res, err)
 }
 

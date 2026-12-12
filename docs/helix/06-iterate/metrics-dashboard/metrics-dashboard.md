@@ -287,7 +287,7 @@ The `testing.yml` advanced testing workflow runs weekly:
 | Deep coverage analysis | `coverage` | `advanced-coverage-reports` |
 | Performance benchmarks | `benchmarks` | `benchmark-results` |
 | Mutation testing | `mutation` | `mutation-report` |
-| CI runtime baseline | `unit-tests` | CI logs (Go 1.24.12) |
+| CI runtime baseline | `unit-tests` | CI logs (Go 1.27.5) |
 
 ### Manual Collection
 

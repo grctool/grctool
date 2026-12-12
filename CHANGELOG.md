@@ -1,137 +1,308 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable changes to this project are listed here. The project is before 1.0:
+commands and file formats can still change between releases.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.1.0] - Unreleased
 
-## [Unreleased]
+GRCTool keeps your policies, controls, evidence tasks and auditor requests in
+local files. No compliance platform is needed. Tugboat Logic, AccountableHQ and
+Google Drive are optional providers.
+
+### Before you upgrade
+
+Back up your data directory first. Set aside an hour to check the points below
+if you have a workspace from v0.0.5.
+
+**Tools and configuration**
+
+- Building from source needs Go 1.26 or newer.
+- `TUGBOAT_BASE_URL`, `TUGBOAT_ORG_ID` and `LOG_LEVEL` now override the
+  configuration file. They were ignored before. Unset any you did not mean.
+- The `schedules` and `lifecycle.audit_periods` settings are checked every time
+  the configuration loads. A bad entry now stops any command.
+- `config show` prints only settings that are known to be harmless, such as
+  switches, endpoints and conflict policies. Keys, credential file paths,
+  addresses and Drive folder IDs show as `[REDACTED]`.
+- `tool-management grctool-run` wants the subcommand first in `--args`, then
+  the flags: `--args list,--status,pending`.
+- Commands print their results to stdout. Many used stderr, so
+  `control list > file` wrote an empty file. Progress lines, warnings, errors
+  and prompts go to stderr, and JSON output on stdout is nothing but JSON.
+  Change any script that read results from stderr.
+- `init` keeps your own text in `CLAUDE.md` and adds its guide between two
+  marker lines. A guide written by v0.0.5 is copied aside and replaced. A guide
+  file you edited is left alone unless you pass `--force`, which backs it up.
+
+**Evidence folders**
+
+- New evidence goes to `evidence/<ref>/<window>/`, for example
+  `evidence/ET-0001/2026-Q4/`. Older folders are still read.
+- GRCTool decides which task a folder belongs to from the files it wrote there,
+  and otherwise from the folder name. If those disagree, or the name fits two
+  tasks, it cannot tell. It names the folder, says how to settle it, and does
+  not read, move or write it.
+- `evidence migrate` renames old folders. It never overwrites. It names each
+  folder it left alone and exits non-zero.
+
+**Files and links on disk**
+
+- New files that GRCTool keeps, and evidence packages, can be read by their
+  owner only. A file it replaces keeps its permissions, so records and evidence
+  from an earlier version stay as they were. `CLAUDE.md` is still shared, and a
+  report or export you name with `--output` follows your umask. Sign-in caches
+  and configuration files that can hold credentials are always owner-only.
+- The data folder, and each folder directly in it such as `docs` or `evidence`,
+  may be a link. A link inside the evidence folder is refused, even one that
+  points back into it. Move the files in, or link the whole evidence folder.
+- `storage.paths.evidence`, `prompts`, `cache` and the other `*_cache` keys do
+  not choose a folder. Setting one now prints a warning that names the folder
+  in use.
+
+**Submitting and packaging**
+
+- A collector that answers with a redirect is refused, and the upload counts as
+  unknown: it may have arrived.
+- `evidence submit` skips files the collector already accepted. `--force` retries
+  uploads that are pending or unknown. When every file is accepted, `--force`
+  sends them all again.
+- If an upload's outcome is unknown, check the collector before you retry.
+- Run `submit` for one shared folder from one computer at a time.
+- `submit` also sends files in subfolders, under their base name. It stops on an
+  unreadable file or a linked subfolder. Two different files with one name in a
+  window are refused before anything is sent.
+- `evidence package` includes files that `submit` moved to `.submitted/` and
+  recorded as accepted. `--strict` writes nothing when a request has no raw data
+  or a folder's task cannot be told.
+- A stored score turns **out of date** when files are added, changed or removed.
+  Run `evidence update` or `evidence evaluate` again.
+
+**Exit codes and checks**
+
+- `schedule` and `lifecycle` exit 2 for a bad flag, argument, configuration or
+  audit period. `schedule run` exits 1 when some task failed.
+- `evidence update` exits 2 when no audit period covers today and you pass no
+  `--period`, `--task` or `--all-tasks`.
+- `sync` exits non-zero when a submitted file, or a task's list of them, could
+  not be saved.
+- `sync validate` exits non-zero when a local file is corrupt or missing.
+- `validate-data` exits non-zero on a critical issue, or when the score is below
+  `--fail-below` or `validation.fail_below`.
+
+**Submitted files and links**
+
+- `sync` now saves the files submitted in Tugboat Logic. Earlier versions could
+  report success and save none. The first run may download many files.
+- `sync` and `evidence download` no longer retrieve a submission withdrawn at
+  the provider, and no longer file one with an unreadable collected date in the
+  current quarter. `download` did both before. The undated one is counted as not
+  saved, and `sync` exits non-zero until you place it with
+  `evidence download <ref> --window <window>`. Copies already saved are kept.
+- An earlier full `sync` could erase what a Tugboat list answer does not carry,
+  including links. The next full `sync` brings back the links from tasks to
+  controls, and the content, tags and other fields that the lists carry. It
+  brings back nothing that only a detail answer holds, and Tugboat sends no
+  links between policies and controls. Restore those from your backup or version
+  control, or add them with `control link`.
+
+**Provider sync (AccountableHQ and Google Drive, both Preview)**
+
+- The first sync after an upgrade may report conflicts. Where GRCTool cannot
+  prove a local record is unedited, it asks. It no longer trusts edit times.
+- A create with no clear answer is not sent again and is not linked for you.
+  Use `--link REF=ID` to link it, `--unlink REF` to remove a link, and
+  `--retry-create REF` to allow one new create.
+- A linked record that is missing at the provider fails every run until you
+  restore or unlink it.
+- While a listing may be incomplete, nothing new is created there. Look in the
+  provider, then use `--link REF=ID`, or `--retry-create REF` for one create.
+- While a local record file cannot be read, no remote record of that type is
+  imported.
+- **Google Drive sync.** Preview. Google Drive sync has only run against a fake server, never
+  against real Google. Google may change the text slightly on the way back.
+  GRCTool shows a changed policy text and does not change your local policy
+  until you accept it.
+  An earlier version wrote a changed Doc into a policy you had not edited. Now
+  every such change waits for `--accept REF=CHANGE`, as the report prints it.
+  A Doc edit is also no longer overwritten by `local_wins` or `newest_wins`:
+  `--keep-local REF=CHANGE` sends your text over it. No conflict policy,
+  direction or schedule does either for you.
+- **Google Drive sends nothing until you switch a record type on**, with
+  `scope_<type>_enabled` or an include filter.
+- Copies that an earlier version put in a Drive auditor folder are not
+  withdrawn. Remove them by hand if the auditor should not see them.
+- A schedule that has task mappings, has `scope: evidence`, or names Tugboat
+  collects evidence, even if it also names a provider. Other schedules with a
+  `provider` label sync that provider.
+
+### Security
+
+- Path traversal in `evidence download`: a file name sent by the provider could
+  write outside the evidence folder. Fixed. Affects v0.0.5 and earlier.
+- Path traversal in a full `sync`: the same names were joined to the evidence
+  folder unchecked. Fixed. v0.0.4 wrote a file outside the folder in a test
+  against a fake server. v0.0.5 has the same code but, in that test, skipped
+  every task before reaching it.
+- Updated Go and dependencies to clear the known vulnerabilities GRCTool could
+  reach.
 
 ### Added
-- Policy, control, and evidence task lifecycle state is stored in `.state/lifecycle_state.yaml` with a history of each transition; `lifecycle transition` takes `--reason`. A `lifecycle_state` already in an entity's JSON is still read, and `.state/` wins over it. A corrupt state file is an error and is not overwritten
-- Evidence tasks can go `accepted -> scheduled` (next period) and `collecting -> scheduled` (failed collection); accepted is no longer terminal, and an earlier acceptance still counts toward completion until the task is rejected
-- `grctool schedule run` moves a scheduled task to collecting, then collected, or back to scheduled on failure; tasks in other states are collected but their state is not changed
-- `task_mappings` accept `schedules` (a task in several schedules) and `family`, `framework`, or `tag` selectors (a group of tasks); existing `task_ref` and `schedule` entries are unchanged
-- `grctool schedule run --period NAME` runs a full collection cycle for an audit period
-- `LocalEvidenceState` adds `scheduled` and `collecting`; existing values and state files are unchanged
-- `grctool lifecycle status` filters by `--period`, `--framework`, and `--state`, has `--output json`, and prints completion percentages per control family and overall (policy published, control effective, evidence task accepted). Unknown filter values exit 2
-- `grctool schedule run --parallel N` and `--schedule NAME` override the YAML defaults (`schedules.parallel`). Exit codes are 0 success, 1 partial failure, 2 config error. Each task reports its own status and a failing task no longer affects the others
-- `grctool schedule status --output json`, and each task row shows its schedule and last collected date
-- Named schedule intervals (`quarterly`, `monthly`, `annual`, `weekly`, `daily`, `hourly`) in place of a cron expression, and startup validation of the `schedules` section
-- Policy review reminders and control testing cadence on `grctool schedule status`
-- Periodic, event, and manual schedule triggers, including `post_sync` after a successful sync and `schedule run --control`
-- Complete evidence submission system for Tugboat Logic API integration
-- Terraform git hash tracking to evidence reports for version control
-- VCR recording for GitHub integration tests with rate limiting support
-- Enhanced evidence task analysis with comprehensive derivation and mapping
-- GitHub Search API rate limiting and `gh auth` integration for authentication
-- OS-appropriate default log file paths for cross-platform compatibility
-- Markdown document generation for evidence tasks
-- Smart tab completion for task, policy, and control reference IDs
-- Clickable Tugboat URLs in evidence task list for easier navigation
-- Auto-extraction of organization ID during authentication flow
-- Assignee and AEC status embeds to evidence task synchronization
+
+- `policy add`, `policy import`, `control add` and `control import` create
+  records with no provider. New policy references look like `POL-0001`.
+- `control link` and `control unlink` connect controls to evidence tasks and
+  policies. `request task add --control` and `--framework`, `request task edit
+  --framework` and `policy add --control` set them when a record is made.
+  `control view` shows related policies, `policy view` linked controls, and
+  `tool evidence-task-details` adds `control_references`.
+- `config show` and `config validate` work without a provider.
+- `evidence verify-downloads` checks retrieved files against their checksums.
+- `lifecycle status` filters by period, framework and state, and shows how much
+  is complete. `--output json` is available.
+- `lifecycle transition --reason`, with a history of each change.
+- `schedule run --period`, `--parallel` and `--schedule`, named intervals such as
+  `quarterly`, and groups of tasks by family, framework or tag.
+- `post_generate` and `post_change` schedule events.
+- `evidence download <ref> --window <window>` files a submission that has no
+  readable collected date.
+- `sync provider --link`, `--unlink` and `--retry-create` (Preview).
+- Alerts for failed syncs, in the log and optionally to a webhook (Preview).
+- Google Drive: policy Docs, control and evidence Sheets, and a choice of which
+  record types to sync (Preview).
+  Preview. Google Drive sync has only run against a fake server, never
+  against real Google. Google may change the text slightly on the way back.
+  GRCTool shows a changed policy text and does not change your local policy
+  until you accept it.
 
 ### Changed
-- Overhauled CLAUDE.md for improved user-focused AI assistance
-- Migrated GitHub tools to environment-based VCR configuration
-- Completed VCR config migration to environment-based approach for better testing
-- Reorganized storage paths with configurable type/format structure
-- Simplified config initialization for improved user experience
-- Standardized evidence task reference IDs with collection type column
+
+- GRCTool works with every provider disconnected. Tugboat settings are only
+  needed for `sync` from Tugboat and for `auth`.
+- AccountableHQ and Google Drive sync compare content, not timestamps, and read
+  a record again before writing it (Preview).
+- Lifecycle state is stored in `.state/lifecycle_state.yaml` in the data
+  directory. An accepted evidence task can be scheduled again.
 
 ### Fixed
-- Lifecycle, schedule and audit period state files are updated under a cross-process lock, so parallel `grctool` processes no longer lose updates; an empty or key-less state file is reported as corrupt instead of read as empty
-- A task left in `collecting` by an interrupted `schedule run` is settled (collected or scheduled) by the next run; a task another run is collecting is skipped
-- A sync no longer erases the lifecycle state of policies, controls, and evidence tasks
-- `lifecycle status --period` follows links between tasks, controls, and policies from either side, and matches task references in any padding or case
-- Flag, argument, config, and audit period errors in `schedule` and `lifecycle` exit 2; `--parallel 0` is rejected
-- `schedule run` passes `task_ref` to each tool, and a schedule runs only its own mappings
-- `schedule status --output json` omits unset times, returns `[]` for empty groups, and lists manual and event schedules separately; `schedule list` shows a next run time for schedules that have not run
-- The `schedules` and `lifecycle.audit_periods` config sections are validated when configuration loads
-- Concurrent schedule state updates no longer overwrite each other, and state writes use a unique temp file
-- Framework code JSON mapping for Tugboat API compatibility
-- Organization ID inclusion in evidence task URLs for correct navigation
-- Integration test failures with VCR playback support
-- Integration test expectations to match VCR cassette data
 
-### Chore
-- Added `.gitignore` entries for integration test generated artifacts
-- Added VCR regeneration script and test documentation to `.gitignore`
-- Updated integration test fixtures with latest run data
-- Applied Go fmt formatting improvements across codebase
-- Added test expectation fix utility script
+- A sync no longer erases lifecycle state.
+- A Tugboat `sync` and an AccountableHQ pull change only what the answer
+  carries. They no longer empty links, tags, assignees, framework, content and
+  other fields of your records.
+- Tugboat tasks arrive with their linked controls, assignees and tags.
+- `sync` says when it keeps a link you changed by hand against Tugboat's answer.
+- The Drive control sheet lists every linked evidence task.
+- Drive pulls keep the line endings of the local file.
+- `tool-management grctool-run` runs its own program, not another `grctool`
+  found on `PATH`.
+- A damaged `docs/link_edits.json` is named by `sync`, `sync validate`,
+  `validate-data` and every save that needs it.
+- `evidence review` gives the real reason a task did not pass.
+- The prompt from `evidence generate` lists the linked controls and policies.
+- An incomplete provider listing is reported with its reason.
+- The `sync provider` help shows Google Drive settings the program reads.
+- `sync` saves submitted files under the task's reference, by the same rules as
+  `evidence download`.
+- `terraform-index` commands read the workspace configuration. `build --paths`
+  is used, and `--output` writes a copy of the index.
+- `sync validate` lists what it found, and no longer warns about a framework for
+  a task whose linked control or policy has one.
+- `evidence review` suggests `evidence package` when Tugboat is not set up, and
+  the package summary names the recorded source.
+- `evidence update` no longer asks for `--period` when `--task` or `--all-tasks`
+  names what to run.
+- `tool name-generator --help` no longer says it uses a model, and the generated
+  guides list only tools that a command runs.
+- Two `grctool` processes no longer overwrite each other's updates.
+- A corrupt state or entity file is reported, not read as empty.
+- Evidence that was deleted or changed no longer keeps its old score.
+- `evidence submit` keeps your edits to a file that changed during upload.
+- `tool --help` shows flags and no longer creates directories.
+- A token that was never checked is no longer shown as expired.
+- The `CLAUDE.md` guide names the `docs/` and `evidence/` folders when the
+  configuration does not set them.
 
-### Testing
-- Enhanced testing infrastructure and development documentation
-- Updated integration test data and expectations for accuracy
-- Relaxed integration test expectations to match VCR cassette data
+## [0.0.5] - 2026-12-10
 
-## [0.1.0] - Initial Development
+### Before you upgrade
+
+- IDs in stored JSON became strings. Run `grctool migrate` once on an existing
+  data directory.
 
 ### Added
-- Browser-based Safari authentication for macOS
-- Tugboat Logic API client with OAuth2 support
-- Policy, control, and evidence task synchronization
-- JSON-based local data storage with caching
-- Claude AI integration for evidence generation
-- 29 evidence collection tools:
-  - 7 Terraform tools (security analyzer, indexer, snippet extractor, etc.)
-  - 6 GitHub tools (permissions, workflows, reviews, security features)
-  - Google Workspace integration tools
-  - Evidence assembly and utility tools
-- CLI interface with Cobra framework
-- Comprehensive logging with configurable levels
-- Configuration management with YAML support
-- Three-tier testing strategy (unit, integration, functional)
-- VCR-based integration testing infrastructure
-- GitHub Actions CI/CD pipeline
-- Security control mapping for SOC 2 and ISO 27001
-- Output formatters (CSV, Markdown, JSON)
-- High-performance indexing with caching
-- Tab completion for Bash, Zsh, and Fish shells
 
-### Developer Features
-- golangci-lint configuration with comprehensive rules
-- Makefile with build, test, and development targets
-- Hot reload development mode with Air
-- Mutation testing support
-- Benchmark testing infrastructure
-- Code coverage reporting
-- Security scanning with gosec
-- Left-hook Git hooks for quality checks
+- A local index of policies, controls and evidence tasks (`index list`,
+  `index lookup`).
+- Providers: Tugboat Logic, AccountableHQ and Google Drive (`provider status`,
+  `sync provider`, `sync audit-log`, `sync status`).
+- Auditor requests (`request`), `evidence update`, `evidence package` and
+  `evidence collections`.
+- `evidence download`, with a record of where each file came from.
+- Lifecycle states and audit periods (`lifecycle`).
+- Evidence collection schedules (`schedule`), with policy review and control
+  testing reminders.
 
----
+### Changed
 
-## Release Naming Convention
+- A provider pull keeps your GRCTool reference IDs.
 
-Starting with version 1.0.0, releases will follow semantic versioning:
+### Security
 
-- **MAJOR** version: Incompatible API changes
-- **MINOR** version: New functionality in a backwards-compatible manner
-- **PATCH** version: Backwards-compatible bug fixes
+- Evidence files are written with tighter permissions.
+- Sensitive fields are removed from logs.
 
-## How to Update This Changelog
+## [0.0.4] - 2025-11-17
 
-When contributing, please add your changes to the `[Unreleased]` section under the appropriate category:
-
-- **Added** - New features
-- **Changed** - Changes in existing functionality
-- **Deprecated** - Soon-to-be removed features
-- **Removed** - Removed features
-- **Fixed** - Bug fixes
-- **Security** - Security vulnerability fixes
-
-Example:
-```markdown
 ### Added
-- New evidence collection tool for AWS CloudTrail analysis
-```
 
-## Links
+- `evidence generate` builds the context and prompt for a task, one task or all
+  (`--all`). GRCTool calls no model: you or your agent write the evidence.
+- `evidence evaluate`, `evidence setup`, `evidence migrate` and `status`.
+- `agent-context`, documentation for coding agents.
+- Template variables such as `{{organization.name}}` in policies.
+- GitHub tools can use your `gh` login.
 
-- [Compare Unreleased Changes](https://github.com/grctool/grctool/compare/v0.1.0...HEAD)
+### Changed
 
----
+- Evidence folders are named after the task.
+- The `wip`, `ready` and `submitted` folders were replaced by one window folder.
 
-**Note**: This project is currently in active development (pre-1.0). The API and features may change between releases. Once we reach version 1.0.0, we will maintain backwards compatibility according to semantic versioning principles.
+### Removed
+
+- `evidence analyze`. Use `evidence generate`.
+
+### Fixed
+
+- The GitHub deployment environment tool used a query that did not work.
+- Template variables are filled in evidence summaries.
+
+## [0.0.3] - 2025-10-23
+
+### Added
+
+- `evidence submit` uploads files to a Tugboat Logic evidence collector. Before
+  this release it did not upload anything.
+- A Google Workspace setup guide.
+
+## [0.0.2] - 2025-10-23
+
+### Added
+
+- An install script, with `update check` and `update install`.
+
+## [0.0.1] - 2025-10-23
+
+First release.
+
+- Sync of policies, controls and evidence tasks from Tugboat Logic, with browser
+  login on macOS.
+- Evidence tools for Terraform, GitHub and Google Workspace.
+- Local JSON storage, with CSV, Markdown and JSON output.
+- Task lists with assignees, status and links to Tugboat.
+- Shell completion.
+
+[0.0.5]: https://github.com/grctool/grctool/releases/tag/v0.0.5
+[0.0.4]: https://github.com/grctool/grctool/releases/tag/v0.0.4
+[0.0.3]: https://github.com/grctool/grctool/releases/tag/v0.0.3
+[0.0.2]: https://github.com/grctool/grctool/releases/tag/v0.0.2
+[0.0.1]: https://github.com/grctool/grctool/releases/tag/v0.0.1

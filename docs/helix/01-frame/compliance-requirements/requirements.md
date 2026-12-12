@@ -383,8 +383,8 @@ Personal information is collected, used, retained, disclosed, and disposed of in
 ./bin/grctool evidence generate ET-0015 ET-0016 ET-0017  # Encryption
 ./bin/grctool evidence generate ET-0029 ET-0030 ET-0031  # Monitoring
 
-# Validate evidence completeness
-./bin/grctool evidence validate --framework=soc2 --strict
+# Check what each auditor request still lacks
+./bin/grctool request coverage --period <period>
 ```
 
 **Evidence Quality Metrics:**
@@ -545,9 +545,8 @@ cat ~/.grctool.yaml | grep -A 5 "aws:"
 
 **Symptoms**:
 ```bash
-./bin/grctool evidence validate --framework=soc2
-# WARNING: 15 evidence tasks require manual collection
-# WARNING: ET-0038, ET-0039 (Board oversight) - 0% automation
+# Requests with no collected evidence show up here
+./bin/grctool request coverage --period <period>
 ```
 
 **Resolution Workflow**:

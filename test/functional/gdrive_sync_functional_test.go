@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,9 @@ type testDrive struct {
 	sheetRules          map[string][]*sheets.ConditionalFormatRule
 	echoMarkdown        bool
 	harshMarkdown       bool
+	// drift, when set, is a later change in how Google converts: it applies to
+	// every export although nobody edited a Doc.
+	drift func(string) string
 }
 
 func newTestDrive(t *testing.T) *testDrive {
@@ -188,7 +192,10 @@ func (f *testDrive) serveFile(w http.ResponseWriter, r *http.Request, parts []st
 		if r.Method == "PATCH" {
 			file.Version++
 			f.writes = append(f.writes, r.Method+" "+r.URL.Path+" "+string(raw))
-			var metadata struct{ Trashed bool }
+			var metadata struct {
+				Trashed bool
+				Name    string
+			}
 			if strings.HasPrefix(r.URL.Path, "/upload/") {
 				content := f.readUpload(r, raw, &metadata)
 				file.Modified = time.Now().UTC()
@@ -198,6 +205,9 @@ func (f *testDrive) serveFile(w http.ResponseWriter, r *http.Request, parts []st
 			}
 			if metadata.Trashed {
 				file.Trashed = true
+			}
+			if metadata.Name != "" {
+				file.Name = metadata.Name
 			}
 		}
 		reply(file)
@@ -230,10 +240,14 @@ func (f *testDrive) serveFile(w http.ResponseWriter, r *http.Request, parts []st
 }
 
 func (f *testDrive) exportMarkdown(source string) string {
-	if f.echoMarkdown {
-		return source
+	out := source
+	if !f.echoMarkdown {
+		out = testhelpers.DriveMarkdownExport(source, f.harshMarkdown)
 	}
-	return testhelpers.DriveMarkdownExport(source, f.harshMarkdown)
+	if f.drift != nil {
+		out = f.drift(out)
+	}
+	return out
 }
 
 func (f *testDrive) serveSheet(w http.ResponseWriter, r *http.Request, path string, raw []byte, reply func(any)) {
@@ -588,7 +602,7 @@ func TestDriveDetectsRevisionChangesWithTimestampFallback(t *testing.T) {
 	original := f.files[id].Modified
 	f.mu.Unlock()
 	f.setContent(id, original, original, "# Revision-only change")
-	syncDrive(t, dir)
+	acceptDrive(t, dir)
 	assert.Equal(t, "# Revision-only change", readDrivePolicy(t, path).Content)
 	assert.Equal(t, "2", readDrivePolicy(t, path).SyncMetadata.RemoteVersion["gdrive"])
 
@@ -596,7 +610,7 @@ func TestDriveDetectsRevisionChangesWithTimestampFallback(t *testing.T) {
 	f.revisionUnavailable = true
 	f.mu.Unlock()
 	f.setContent(id, original.Add(time.Second), original.Add(time.Second), "# Timestamp fallback")
-	syncDrive(t, dir)
+	acceptDrive(t, dir)
 	assert.Equal(t, "# Timestamp fallback", readDrivePolicy(t, path).Content)
 }
 
@@ -618,7 +632,9 @@ func TestDriveConcurrentEditUsesConflictPolicy(t *testing.T) {
 	assert.Contains(t, out, "Their remote edit")
 	assert.Equal(t, policy.Content, readDrivePolicy(t, path).Content)
 	assert.Empty(t, f.takeWrites())
-	syncDrive(t, dir, "--conflict-policy", "remote_wins")
+	out = syncDrive(t, dir, "--conflict-policy", "remote_wins")
+	assert.Equal(t, policy.Content, readDrivePolicy(t, path).Content)
+	syncDrive(t, dir, "--accept", acceptArg(t, out))
 	assert.Equal(t, "# Their remote edit", readDrivePolicy(t, path).Content)
 	assert.Empty(t, f.takeWrites())
 }
@@ -645,7 +661,7 @@ func TestDriveUpgradeDistinguishesEditedAndUntouchedPolicies(t *testing.T) {
 					LastSyncTime: map[string]time.Time{"gdrive": old.Add(time.Minute)},
 					ContentHash:  map[string]string{"gdrive": legacyHash},
 				}})
-			out := syncDrive(t, dir)
+			out := acceptDrive(t, dir)
 			if edited {
 				assert.Contains(t, out, "needs a decision")
 				assert.Equal(t, local, readDrivePolicy(t, path).Content)
@@ -656,4 +672,33 @@ func TestDriveUpgradeDistinguishesEditedAndUntouchedPolicies(t *testing.T) {
 			assert.Empty(t, f.takeWrites())
 		})
 	}
+}
+
+// The settings shown in the help must be settings the program reads: with
+// them in place only the policies its include filter names are published.
+func TestDriveHelpExampleSettingsAreRead(t *testing.T) {
+	f := newTestDrive(t)
+	help, err := RunFunctional(t, driveWorkspace(t, f, ""), "sync", "provider", "--help")
+	require.NoError(t, err, "%s", help)
+	_, block, found := strings.Cut(help, "        settings:\n")
+	require.True(t, found, "no settings example in the help")
+	block, _, _ = strings.Cut(block, "\n\n")
+	// The workspace already sets its own folder, credentials and switches.
+	own := []string{"root_folder_id", "credentials_file", "scope_controls_enabled", "scope_evidence_tasks_enabled"}
+	var example []string
+	for _, line := range strings.Split(block, "\n") {
+		key, _, _ := strings.Cut(strings.TrimSpace(line), ":")
+		if !slices.Contains(own, key) {
+			example = append(example, "        "+strings.TrimSpace(line))
+		}
+	}
+	assert.Contains(t, block, "credentials_file:")
+
+	dir := driveWorkspace(t, f, strings.Join(example, "\n"))
+	writeDrivePolicy(t, dir, domain.Policy{ID: "local-1", ReferenceID: "POL-0001", Name: "Included policy", Content: "one"})
+	writeDrivePolicy(t, dir, domain.Policy{ID: "local-2", ReferenceID: "POL-0101", Name: "Other policy", Content: "two"})
+	syncDrive(t, dir, "--direction", "outbound")
+	writes := strings.Join(f.takeWrites(), "\n")
+	assert.Contains(t, writes, "Included policy")
+	assert.NotContains(t, writes, "Other policy")
 }

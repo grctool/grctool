@@ -54,6 +54,7 @@ type GDriveSyncProvider struct {
 	batchReadbacks    map[string]rowReadback
 	policyWrites      map[string]policyWrite
 	mappingPolicies   []domain.Policy
+	mappingTasks      []domain.EvidenceTask
 	storedSheets      map[string]string
 }
 

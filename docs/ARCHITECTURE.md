@@ -20,11 +20,11 @@ GRCTool is a provider-neutral CLI. The local master index is the system of recor
 
 ### Key Characteristics
 
-- **Language**: Go 1.24+
+- **Language**: Go 1.26+
 - **Architecture**: Hexagonal (Ports & Adapters) with a provider-neutral core
 - **CLI Framework**: Cobra
 - **Storage**: Local master index (JSON) with caching
-- **Providers**: Tugboat Logic (read-only), AccountableHQ, and Google Drive, plus infrastructure sources such as GitHub and Google Workspace
+- **Providers**: Tugboat Logic, AccountableHQ, and Google Drive, plus infrastructure sources such as GitHub and Google Workspace
 - **Prompt assembly**: Prompts and tool output only; no model API call
 - **Testing**: Four-tier strategy (unit, integration, functional, e2e)
 

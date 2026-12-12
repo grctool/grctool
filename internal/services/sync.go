@@ -17,30 +17,23 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"path/filepath"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/adapters"
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
-	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/formatters"
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/interpolation"
 	"github.com/grctool/grctool/internal/logger"
-	"github.com/grctool/grctool/internal/models"
-	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/providers"
 	tugboatProvider "github.com/grctool/grctool/internal/providers/tugboat"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/tugboat"
-	tugboatModels "github.com/grctool/grctool/internal/tugboat/models"
 )
 
 // SyncService handles synchronization between data providers and local storage.
@@ -58,6 +51,9 @@ type SyncService struct {
 	documentService       *DocumentService
 	baseDir               string
 	logger                logger.Logger
+	// keptEdits collects, during SyncAll, the records whose hand-made link
+	// changes overrode the provider's answer.
+	keptEdits []string
 }
 
 // NewSyncService creates a new sync service using a direct Tugboat client.
@@ -119,12 +115,11 @@ func NewSyncServiceWithRegistry(reg interfaces.ProviderRegistry, storage *storag
 
 // SyncOptions represents options for synchronization
 type SyncOptions struct {
-	OrgID       string `json:"org_id"`
-	Framework   string `json:"framework,omitempty"`
-	Policies    bool   `json:"policies"`
-	Controls    bool   `json:"controls"`
-	Evidence    bool   `json:"evidence"`
-	Submissions bool   `json:"submissions"`
+	OrgID     string `json:"org_id"`
+	Framework string `json:"framework,omitempty"`
+	Policies  bool   `json:"policies"`
+	Controls  bool   `json:"controls"`
+	Evidence  bool   `json:"evidence"`
 }
 
 // SyncResult represents the result of a synchronization operation
@@ -132,21 +127,21 @@ type SyncResult struct {
 	Policies      SyncStats     `json:"policies"`
 	Controls      SyncStats     `json:"controls"`
 	EvidenceTasks SyncStats     `json:"evidence_tasks"`
-	Submissions   SyncStats     `json:"submissions"`
 	Duration      time.Duration `json:"duration"`
 	Errors        []string      `json:"errors,omitempty"`
-	StartTime     time.Time     `json:"start_time"`
-	EndTime       time.Time     `json:"end_time"`
+	// Notes are things the user should know that are not failures.
+	Notes     []string  `json:"notes,omitempty"`
+	StartTime time.Time `json:"start_time"`
+	EndTime   time.Time `json:"end_time"`
 }
 
 // SyncStats represents statistics for a sync operation
 type SyncStats struct {
-	Total      int `json:"total"`
-	Synced     int `json:"synced"`
-	Detailed   int `json:"detailed"`
-	Errors     int `json:"errors"`
-	Skipped    int `json:"skipped"`
-	Downloaded int `json:"downloaded"` // For submissions: number of files downloaded
+	Total    int `json:"total"`
+	Synced   int `json:"synced"`
+	Detailed int `json:"detailed"`
+	Errors   int `json:"errors"`
+	Skipped  int `json:"skipped"`
 }
 
 // SyncAll performs a complete synchronization of all data types.
@@ -157,6 +152,14 @@ func (s *SyncService) SyncAll(ctx context.Context, opts SyncOptions) (*SyncResul
 	result := &SyncResult{
 		StartTime: time.Now(),
 		Errors:    []string{},
+	}
+
+	// Saving a task or policy applies the recorded link edits. Without them
+	// nothing could be saved, so say so before anything is fetched.
+	if opts.Policies || opts.Evidence {
+		if _, err := s.storage.LoadLinkEdits(); err != nil {
+			return nil, fmt.Errorf("nothing was synced: %w", err)
+		}
 	}
 
 	// Sync policies, controls, and evidence tasks from all registered providers
@@ -207,16 +210,10 @@ func (s *SyncService) SyncAll(ctx context.Context, opts SyncOptions) (*SyncResul
 		}
 	}
 
-	// Sync submissions if requested (still uses direct Tugboat client)
-	if opts.Submissions {
-		if err := s.syncSubmissions(ctx, opts, &result.Submissions); err != nil {
-			result.Errors = append(result.Errors, fmt.Sprintf("Submission sync failed: %v", err))
-		}
-	}
-
 	result.EndTime = time.Now()
 	result.Duration = result.EndTime.Sub(result.StartTime)
 
+	result.Notes, s.keptEdits = s.keptEdits, nil
 	return result, nil
 }
 
@@ -570,416 +567,64 @@ func (s *SyncService) fetchAllEvidenceTasks(ctx context.Context, provider interf
 	return allTasks, nil
 }
 
-func (s *SyncService) syncSubmissions(ctx context.Context, opts SyncOptions, stats *SyncStats) error {
-	// Try provider-based path: resolve a single evidence-capable provider.
-	submitter, providerName, resolveErr := s.resolveEvidenceSubmitter()
-	if resolveErr != nil {
-		return resolveErr
-	}
-	if submitter != nil {
-		return s.syncSubmissionsViaProvider(ctx, opts, stats, submitter, providerName)
-	}
-
-	// Fallback: direct Tugboat client (legacy path)
-	if s.tugboatClient == nil {
-		return fmt.Errorf("no evidence submitter available: tugboat provider not registered and no direct client configured")
-	}
-	return s.syncSubmissionsLegacy(ctx, opts, stats)
-}
-
-// resolveEvidenceSubmitter checks the registry for a provider that implements EvidenceSubmitter.
-func (s *SyncService) resolveEvidenceSubmitter() (interfaces.EvidenceSubmitter, string, error) {
-	var candidates []string
-	for _, name := range s.registry.List() {
-		provider, err := s.registry.Get(name)
-		if err != nil || !provider.Capabilities().SupportsEvidenceTasks {
-			continue
-		}
-		if submitter, ok := provider.(interfaces.EvidenceSubmitter); ok && submitter != nil {
-			candidates = append(candidates, name)
-		}
-	}
-	if len(candidates) > 1 {
-		return nil, "", fmt.Errorf("multiple providers support evidence submission; provider selection is required: %s", strings.Join(candidates, ", "))
-	}
-	if len(candidates) == 0 {
-		return nil, "", nil
-	}
-	provider, err := s.registry.Get(candidates[0])
-	if err != nil {
-		return nil, "", err
-	}
-	submitter, ok := provider.(interfaces.EvidenceSubmitter)
-	if !ok {
-		return nil, "", nil
-	}
-	return submitter, candidates[0], nil
-}
-
-// syncSubmissionsViaProvider syncs submissions using the EvidenceSubmitter interface.
-func (s *SyncService) syncSubmissionsViaProvider(ctx context.Context, opts SyncOptions, stats *SyncStats, submitter interfaces.EvidenceSubmitter, providerName string) error {
-	// Get all evidence tasks via the registry (already provider-based)
-	tasks, err := s.getAllEvidenceTasksFromProvider(ctx, opts.Framework, providerName)
-	if err != nil {
-		return fmt.Errorf("failed to get evidence tasks for submission sync: %w", err)
-	}
-
-	totalAttachments := 0
-
-	for _, task := range tasks {
-		taskID := task.ID
-		if extID, ok := task.ExternalIDs[providerName]; ok {
-			taskID = extID
-		}
-
-		atts, _, err := submitter.ListAttachments(ctx, taskID, interfaces.ListOptions{})
-		if err != nil {
-			s.logger.Warn("Failed to list attachments for evidence task",
-				logger.String("task_id", taskID),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-
-		totalAttachments += len(atts)
-
-		if err := s.saveInterfaceAttachmentsForTask(ctx, task, atts, submitter, stats); err != nil {
-			s.logger.Warn("Failed to save attachments for evidence task",
-				logger.String("task_id", taskID),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-
-		stats.Synced++
-	}
-
-	stats.Total = totalAttachments
-	stats.Detailed = totalAttachments - stats.Errors
-	return nil
-}
-
-// saveInterfaceAttachmentsForTask saves attachments retrieved via the EvidenceSubmitter interface.
-func (s *SyncService) saveInterfaceAttachmentsForTask(ctx context.Context, task domain.EvidenceTask, atts []interfaces.Attachment, submitter interfaces.EvidenceSubmitter, stats *SyncStats) error {
-	downloaded := stats.Downloaded
-	defer func() {
-		if stats.Downloaded > downloaded {
-			events.Raise(events.PostGenerate)
-		}
-	}()
-	if len(atts) == 0 {
-		return nil
-	}
-
-	taskRef := task.ReferenceID
-	if taskRef == "" {
-		s.logger.Warn("Evidence task has no reference ID, skipping attachment save",
-			logger.String("task_id", task.ID))
-		return nil
-	}
-
-	// Group by window
-	windowMap := make(map[string][]interfaces.Attachment)
-	for _, att := range atts {
-		window := s.getWindowFromDate(att.CollectedDate)
-		windowMap[window] = append(windowMap[window], att)
-	}
-
-	for window, windowAtts := range windowMap {
-		evidenceDir, err := s.storage.PrepareEvidenceArchive(taskRef, window)
-		if err != nil {
-			s.logger.Warn("Failed to prepare evidence directory",
-				logger.String("task_ref", taskRef),
-				logger.String("window", window),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-
-		for _, att := range windowAtts {
-			if att.Type == "url" {
-				filename := fmt.Sprintf("url_reference_%s.txt", att.ID)
-				destPath, err := attachmentDestination(evidenceDir, filename)
-				if err != nil {
-					s.logger.Warn("Rejected attachment path", logger.Error(err))
-					stats.Errors++
-					continue
-				}
-				urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\n", att.URL, att.Notes, att.CollectedDate)
-				if err := config.WriteNewFile(destPath, []byte(urlContent), 0600); err != nil {
-					s.logger.Warn("Failed to save URL reference", logger.Error(err))
-					stats.Errors++
-				} else {
-					stats.Downloaded++
-				}
-			} else if att.Filename != "" {
-				destPath, err := attachmentDestination(evidenceDir, att.Filename)
-				if err != nil {
-					s.logger.Warn("Rejected attachment path", logger.Error(err))
-					stats.Errors++
-					continue
-				}
-				// Download via interface
-				reader, _, err := submitter.DownloadAttachment(ctx, att.ID)
-				if err != nil {
-					s.logger.Warn("Failed to download attachment via provider",
-						logger.String("attachment_id", att.ID),
-						logger.Error(err))
-					stats.Errors++
-					continue
-				}
-				if reader != nil {
-					data, readErr := io.ReadAll(reader)
-					if err := errors.Join(readErr, reader.Close()); err != nil {
-						s.logger.Warn("Failed to read attachment", logger.Error(err))
-						stats.Errors++
-						continue
-					}
-					if err := config.WriteNewFile(destPath, data, 0600); err != nil {
-						s.logger.Warn("Failed to save attachment", logger.Error(err))
-						stats.Errors++
-						continue
-					}
-					stats.Downloaded++
-				} else {
-					stats.Skipped++
-				}
-			} else {
-				stats.Skipped++
-			}
-		}
-	}
-
-	return nil
-}
-
-func attachmentDestination(dir, filename string) (string, error) {
-	if !filepath.IsLocal(filename) || filepath.Base(filename) != filename || strings.ContainsRune(filename, '\\') {
-		return "", fmt.Errorf("invalid attachment filename %q", filename)
-	}
-	return filepath.Join(dir, filename), nil
-}
-
-// getAllEvidenceTasksFromProvider fetches all evidence tasks from the first registered provider.
-func (s *SyncService) getAllEvidenceTasksFromProvider(ctx context.Context, framework, providerName string) ([]domain.EvidenceTask, error) {
-	provider, err := s.registry.Get(providerName)
-	if err != nil {
-		return nil, err
-	}
-	return s.fetchAllEvidenceTasks(ctx, provider, framework)
-}
-
-// syncSubmissionsLegacy is the original direct Tugboat client submission sync.
-func (s *SyncService) syncSubmissionsLegacy(ctx context.Context, opts SyncOptions, stats *SyncStats) error {
-	apiTasks, err := s.tugboatClient.GetAllEvidenceTasks(ctx, opts.OrgID, opts.Framework)
-	if err != nil {
-		return fmt.Errorf("failed to get evidence tasks for submission sync: %w", err)
-	}
-
-	totalAttachments := 0
-
-	for _, apiTask := range apiTasks {
-		attachments, err := s.tugboatClient.GetEvidenceAttachmentsByTask(ctx, apiTask.ID)
-		if err != nil {
-			s.logger.Warn("Failed to get attachments for evidence task",
-				logger.Int("task_id", apiTask.ID),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-
-		totalAttachments += len(attachments)
-
-		if err := s.saveAttachmentsForTask(ctx, apiTask.ID, attachments, stats); err != nil {
-			s.logger.Warn("Failed to save attachments for evidence task",
-				logger.Int("task_id", apiTask.ID),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-
-		stats.Synced++
-	}
-
-	stats.Total = totalAttachments
-	stats.Detailed = totalAttachments - stats.Errors
-	return nil
-}
-
-// saveAttachmentsForTask groups and saves attachments for a specific task
-// It also downloads the actual files for file-type attachments
-func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, attachments []tugboatModels.EvidenceAttachment, stats *SyncStats) error {
-	downloaded := stats.Downloaded
-	defer func() {
-		if stats.Downloaded > downloaded {
-			events.Raise(events.PostGenerate)
-		}
-	}()
-	if len(attachments) == 0 {
-		return nil // No attachments to save
-	}
-
-	// Get the evidence task to find its reference ID (ET-0001)
-	task, err := s.storage.GetEvidenceTask(strconv.Itoa(taskID))
-	if err != nil {
-		// Task not found in storage - might not have been synced yet
-		s.logger.Warn("Evidence task not found in storage, skipping attachment save",
-			logger.Int("task_id", taskID))
-		return nil
-	}
-
-	if task.ReferenceID == "" {
-		s.logger.Warn("Evidence task has no reference ID, skipping attachment save",
-			logger.Int("task_id", taskID))
-		return nil
-	}
-
-	// Group attachments by collection window
-	// For now, we'll use the collection date to determine the window
-	// TODO: Implement proper window detection based on collection_interval
-	windowMap := make(map[string][]tugboatModels.EvidenceAttachment)
-	for _, attachment := range attachments {
-		// Extract year-quarter from collection date (YYYY-MM-DD -> YYYY-Qn)
-		window := s.getWindowFromDate(attachment.Collected)
-		windowMap[window] = append(windowMap[window], attachment)
-	}
-
-	// Save attachments for each window
-	for window, windowAttachments := range windowMap {
-		// Download actual files to archive/ subfolder for file-type attachments
-		evidenceDir, err := s.storage.PrepareEvidenceArchive(task.ReferenceID, window)
-		if err != nil {
-			s.logger.Warn("Failed to prepare evidence directory",
-				logger.String("task_ref", task.ReferenceID),
-				logger.String("window", window),
-				logger.Error(err))
-			stats.Errors++
-			continue
-		}
-		taskDirName := filepath.Base(filepath.Dir(filepath.Dir(evidenceDir)))
-
-		s.logger.Debug("Processing attachments for window",
-			logger.String("task_ref", task.ReferenceID),
-			logger.String("window", window),
-			logger.Int("total_attachments", len(windowAttachments)))
-
-		for _, att := range windowAttachments {
-			if att.Type == "file" && att.Attachment != nil {
-				// Download the file
-				filename := att.Attachment.OriginalFilename
-				if filename == "" {
-					filename = fmt.Sprintf("attachment_%d", att.ID)
-				}
-				destPath, nameErr := attachmentDestination(evidenceDir, filename)
-				if nameErr != nil {
-					s.logger.Warn("Rejected attachment path", logger.Error(nameErr))
-					stats.Errors++
-					continue
-				}
-
-				s.logger.Debug("Downloading attachment file",
-					logger.Int("attachment_id", att.ID),
-					logger.String("filename", filename),
-					logger.String("dest", destPath))
-
-				if downloadErr := s.tugboatClient.DownloadAttachment(ctx, att.ID, destPath); downloadErr != nil {
-					s.logger.Warn("Failed to download attachment",
-						logger.Int("attachment_id", att.ID),
-						logger.String("filename", filename),
-						logger.Error(downloadErr))
-					stats.Errors++
-					continue
-				}
-
-				stats.Downloaded++
-			} else if att.Type == "url" {
-				// Save URL to a text file
-				filename := fmt.Sprintf("url_reference_%d.txt", att.ID)
-				destPath := filepath.Join(evidenceDir, filename)
-				urlContent := fmt.Sprintf("URL: %s\nNotes: %s\nCollected: %s\n", att.URL, att.Notes, att.Collected)
-				if writeErr := config.WriteNewFile(destPath, []byte(urlContent), 0600); writeErr != nil {
-					s.logger.Warn("Failed to save URL reference",
-						logger.Int("attachment_id", att.ID),
-						logger.Error(writeErr))
-					stats.Errors++
-				} else {
-					stats.Downloaded++
-				}
-			} else {
-				// Log skipped attachments for debugging
-				s.logger.Debug("Skipping attachment - not downloadable",
-					logger.Int("attachment_id", att.ID),
-					logger.String("type", att.Type),
-					logger.Field{Key: "has_attachment_object", Value: att.Attachment != nil})
-				stats.Skipped++
-			}
-		}
-
-		submission := s.convertAttachmentsToSubmission(task.ReferenceID, taskDirName, strconv.Itoa(taskID), window, windowAttachments)
-		if saveErr := s.storage.SaveSubmissionToSubfolder(submission, naming.SubfolderArchive); saveErr != nil {
-			s.logger.Warn("Failed to save submission for window",
-				logger.String("task_ref", task.ReferenceID),
-				logger.String("window", window),
-				logger.Error(saveErr))
-			continue
-		}
-
-		// Also save to submission history in submitted/ subfolder
-		history, err := s.storage.LoadSubmissionHistory(task.ReferenceID, window)
-		if err != nil {
-			// History doesn't exist yet, create new one
-			history = &models.SubmissionHistory{
-				TaskRef: task.ReferenceID,
-				Window:  window,
-				Entries: []models.SubmissionHistoryEntry{},
-			}
-		}
-
-		// Add entries from attachments (one per attachment)
-		for _, att := range windowAttachments {
-			entry := models.SubmissionHistoryEntry{
-				SubmissionID: strconv.Itoa(att.ID),
-				SubmittedAt:  s.parseTime(att.Created),
-				SubmittedBy:  s.getDisplayName(att.Owner),
-				Status:       "accepted", // Tugboat attachments are already accepted
-				FileCount:    1,
-				Notes:        att.Notes,
-			}
-			history.Entries = append(history.Entries, entry)
-		}
-
-		if err := s.storage.SaveSubmissionHistoryToSubfolder(history, naming.SubfolderArchive); err != nil {
-			s.logger.Warn("Failed to save submission history",
-				logger.String("task_ref", task.ReferenceID),
-				logger.String("window", window),
-				logger.Error(err))
-		}
-	}
-
-	return nil
-}
-
 // Domain storage integration methods
 // These methods save domain models directly to domain storage
 
+// A list answer says nothing about most of a record, so each save lays the
+// fetched record over the stored one. The caller's record becomes the result,
+// for the documents generated from it. Lifecycle state and other local fields
+// are kept the same way.
+
 func (s *SyncService) savePolicyThroughDataService(ctx context.Context, policy *domain.Policy) error {
-	// Lifecycle state is local; a fetched record never carries it.
-	if existing, err := s.storage.GetPolicy(policy.ID); err == nil && existing != nil && policy.LifecycleState == "" {
-		policy.LifecycleState = existing.LifecycleState
+	if policy.Answered["controls"] {
+		sent := make([]string, len(policy.Controls))
+		for i, control := range policy.Controls {
+			sent[i] = control.ID
+		}
+		s.noteKeptLinkEdits(refOrID(policy.ReferenceID, policy.ID), policy.ID, sent, false)
+	}
+	if existing, err := s.storage.GetPolicy(policy.ID); err == nil && existing != nil {
+		merged, err := mergeFetched(existing, policy, policy.Answered)
+		if err != nil {
+			return err
+		}
+		*policy = *merged
 	}
 	return s.storage.SavePolicy(policy)
 }
 
 func (s *SyncService) saveControlThroughDataService(ctx context.Context, control *domain.Control) error {
-	if existing, err := s.storage.GetControl(control.ID); err == nil && existing != nil && control.LifecycleState == "" {
-		control.LifecycleState = existing.LifecycleState
+	if existing, err := s.storage.GetControl(control.ID); err == nil && existing != nil {
+		merged, err := mergeFetched(existing, control, control.Answered)
+		if err != nil {
+			return err
+		}
+		*control = *merged
 	}
 	return s.storage.SaveControl(control)
 }
 
 func (s *SyncService) saveEvidenceTaskThroughDataService(ctx context.Context, task *domain.EvidenceTask) error {
-	if existing, err := s.storage.GetEvidenceTask(task.ID); err == nil && existing != nil && task.LifecycleState == "" {
-		task.LifecycleState = existing.LifecycleState
+	// A link embeds a copy of the control. Take the stored control, which has
+	// its reference and everything the embedded one leaves out.
+	for i := range task.RelatedControls {
+		stored, err := s.storage.GetControl(task.RelatedControls[i].ID)
+		if err != nil || stored == nil {
+			continue
+		}
+		embedded := *stored
+		embedded.RelatedEvidenceTasks, embedded.SyncMetadata = nil, nil
+		task.RelatedControls[i] = embedded
+	}
+	if task.Answered["controls"] {
+		s.noteKeptLinkEdits(refOrID(task.ReferenceID, task.ID), task.ID, task.Controls, true)
+	}
+	if existing, err := s.storage.GetEvidenceTask(task.ID); err == nil && existing != nil {
+		merged, err := mergeFetched(existing, task, task.Answered)
+		if err != nil {
+			return err
+		}
+		*task = *merged
 	}
 	return s.storage.SaveEvidenceTask(task)
 }
@@ -1143,6 +788,11 @@ func (s *SyncService) ValidateSync(ctx context.Context, opts SyncOptions) (map[s
 				errors = append(errors, msg)
 			}
 		}
+	}
+
+	if _, err := s.storage.LoadLinkEdits(); err != nil {
+		errors = append(errors, err.Error())
+		checks["link_edits"] = map[string]interface{}{"status": "error", "message": err.Error()}
 	}
 
 	// Determine overall status. A skipped remote check is listed on its own.
@@ -1457,24 +1107,12 @@ func (s *SyncService) validateDataIntegrity(ctx context.Context) (map[string]int
 		return nil, fmt.Errorf("failed to get policies: %w", err)
 	}
 
-	// Create lookup maps for efficient checking
-	controlMap := make(map[string]bool)
-	for _, control := range controls {
-		controlMap[control.ID] = true
-	}
-
-	policyMap := make(map[string]bool)
-	for _, policy := range policies {
-		policyMap[policy.ID] = true
-	}
-
 	// Check for broken references in evidence tasks
 	var brokenControlRefs []string
 	for _, task := range evidenceTasks {
-		// Check control references using unified model
-		for _, controlID := range task.Controls {
-			if !controlMap[controlID] {
-				brokenControlRefs = append(brokenControlRefs, fmt.Sprintf("Task %s references missing control %s", task.ID, controlID))
+		for _, value := range task.Controls {
+			if !slices.ContainsFunc(controls, func(c domain.Control) bool { return storage.ControlMatches(c, value) }) {
+				brokenControlRefs = append(brokenControlRefs, fmt.Sprintf("Task %s references missing control %s", taskName(task), value))
 			}
 		}
 	}
@@ -1487,10 +1125,14 @@ func (s *SyncService) validateDataIntegrity(ctx context.Context) (map[string]int
 	// Check for data consistency issues
 	var inconsistencies []string
 
-	// Check that tasks have proper framework assignments
+	// A task without a framework is worth a note only when nothing it is
+	// linked to has one either.
 	for _, task := range evidenceTasks {
-		if task.Framework == "" {
-			inconsistencies = append(inconsistencies, fmt.Sprintf("Task %s has no framework assigned", task.ID))
+		if !hasFramework(task, controls, policies) {
+			ref := taskName(task)
+			inconsistencies = append(inconsistencies, fmt.Sprintf(
+				"Task %s has no framework, and nothing it is linked to has one; set it with `grctool request task edit %s --framework SOC2`, or link a control that has one with `grctool control link <control> --task %s`",
+				ref, ref, ref))
 		}
 	}
 
@@ -1574,100 +1216,40 @@ func (s *SyncService) generateEvidenceTaskDocument(task *domain.EvidenceTask) er
 	return s.documentService.GenerateDocument(EvidenceTaskDocument, filename, documentContent)
 }
 
-// Helper methods for submission sync
-
-// getWindowFromDate converts a date string (YYYY-MM-DD) to a window identifier (YYYY-Qn)
-func (s *SyncService) getWindowFromDate(dateStr string) string {
-	// Parse date
-	t, err := time.Parse("2006-01-02", dateStr)
-	if err != nil {
-		// Default to current quarter if parsing fails
-		t = time.Now()
+func taskName(task domain.EvidenceTask) string {
+	if task.ReferenceID != "" {
+		return task.ReferenceID
 	}
-
-	year := t.Year()
-	month := t.Month()
-
-	// Determine quarter based on month
-	var quarter int
-	switch {
-	case month >= 1 && month <= 3:
-		quarter = 1
-	case month >= 4 && month <= 6:
-		quarter = 2
-	case month >= 7 && month <= 9:
-		quarter = 3
-	default:
-		quarter = 4
-	}
-
-	return fmt.Sprintf("%d-Q%d", year, quarter)
+	return task.ID
 }
 
-// convertAttachmentsToSubmission converts Tugboat attachments to EvidenceSubmission model
-func (s *SyncService) convertAttachmentsToSubmission(taskRef string, taskDirName string, taskID string, window string, attachments []tugboatModels.EvidenceAttachment) *models.EvidenceSubmission {
-	now := time.Now()
-	submission := &models.EvidenceSubmission{
-		TaskID:            taskID,
-		TaskRef:           taskRef,
-		Window:            window,
-		Status:            "accepted", // Tugboat attachments are already accepted
-		CreatedAt:         now,
-		SubmittedAt:       &now,
-		AcceptedAt:        &now,
-		EvidenceFiles:     []models.EvidenceFileRef{},
-		TotalFileCount:    len(attachments),
-		ValidationStatus:  "passed",
-		CompletenessScore: 1.0,
+// hasFramework reports whether the task, or a control or policy it is linked
+// to, names a framework.
+func hasFramework(task domain.EvidenceTask, controls []domain.Control, policies []domain.Policy) bool {
+	named := func(framework string, codes []domain.FrameworkCode) bool {
+		return framework != "" || slices.ContainsFunc(codes, func(c domain.FrameworkCode) bool { return c.Framework != "" })
 	}
-
-	// Convert attachments to evidence file refs
-	for _, att := range attachments {
-		fileRef := models.EvidenceFileRef{
-			Title:  att.Notes,
-			Source: att.IntegrationType,
+	if named(task.Framework, task.FrameworkCodes) {
+		return true
+	}
+	linked := slices.Clone(task.RelatedControls)
+	for _, control := range controls {
+		if slices.ContainsFunc(task.Controls, func(v string) bool { return storage.ControlMatches(control, v) }) ||
+			slices.ContainsFunc(task.RelatedControls, func(c domain.Control) bool { return storage.EmbeddedControlMatches(control, c) }) {
+			linked = append(linked, control)
 		}
-
-		// Handle different attachment types
-		if att.Type == "file" && att.Attachment != nil {
-			fileRef.Filename = att.Attachment.OriginalFilename
-			fileRef.RelativePath = fmt.Sprintf("evidence/%s/%s/%s", taskDirName, window, att.Attachment.OriginalFilename)
-		} else if att.Type == "url" {
-			fileRef.Filename = "url_reference.txt"
-			fileRef.Title = att.URL
-			fileRef.RelativePath = fmt.Sprintf("evidence/%s/%s/url_%d.txt", taskDirName, window, att.ID)
+	}
+	for _, control := range linked {
+		if named(control.Framework, control.FrameworkCodes) {
+			return true
 		}
-
-		submission.EvidenceFiles = append(submission.EvidenceFiles, fileRef)
 	}
-
-	// Set submitted by from first attachment owner
-	if len(attachments) > 0 && attachments[0].Owner != nil {
-		submission.SubmittedBy = s.getDisplayName(attachments[0].Owner)
+	for _, policy := range task.RelatedPolicies {
+		if policy.Framework != "" {
+			return true
+		}
 	}
-
-	return submission
-}
-
-// parseTime parses ISO 8601 timestamp
-func (s *SyncService) parseTime(timeStr string) time.Time {
-	t, err := time.Parse(time.RFC3339, timeStr)
-	if err != nil {
-		return time.Now()
-	}
-	return t
-}
-
-// getDisplayName extracts display name from organization member
-func (s *SyncService) getDisplayName(member *tugboatModels.OrganizationMember) string {
-	if member == nil {
-		return "Unknown"
-	}
-	if member.DisplayName != "" {
-		return member.DisplayName
-	}
-	if member.Email != "" {
-		return member.Email
-	}
-	return fmt.Sprintf("%s %s", member.FirstName, member.LastName)
+	return slices.ContainsFunc(policies, func(p domain.Policy) bool {
+		return p.Framework != "" && slices.Contains(task.Policies, p.ID)
+	})
 }

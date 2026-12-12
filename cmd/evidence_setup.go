@@ -221,14 +221,14 @@ func validateCollectorURL(urlStr string) error {
 // promptForCollectorURL prompts the user to enter a collector URL
 func promptForCollectorURL(reader *bufio.Reader) (string, error) {
 	fmt.Println("\nCollector URL Configuration")
-	fmt.Println("═══════════════════════════════════════════════════════")
-	fmt.Println()
-	fmt.Println("To get your collector URL:")
-	fmt.Println("  1. Log into Tugboat Logic")
-	fmt.Println("  2. Navigate to: Custom Integrations > Evidence Services")
-	fmt.Println("  3. Find your evidence task and click 'Copy URL'")
-	fmt.Println()
-	fmt.Print("Enter collector URL: ")
+	fmt.Fprintln(os.Stderr, "═══════════════════════════════════════════════════════")
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "To get your collector URL:")
+	fmt.Fprintln(os.Stderr, "  1. Log into Tugboat Logic")
+	fmt.Fprintln(os.Stderr, "  2. Navigate to: Custom Integrations > Evidence Services")
+	fmt.Fprintln(os.Stderr, "  3. Find your evidence task and click 'Copy URL'")
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprint(os.Stderr, "Enter collector URL: ")
 
 	url, err := reader.ReadString('\n')
 	if err != nil {
@@ -240,10 +240,10 @@ func promptForCollectorURL(reader *bufio.Reader) (string, error) {
 
 // confirmOverwrite prompts the user to confirm overwriting an existing URL
 func confirmOverwrite(reader *bufio.Reader, taskRef, oldURL, newURL string) (bool, error) {
-	fmt.Printf("\n⚠️  Task %s already has a collector URL configured\n", taskRef)
-	fmt.Printf("   Current: %s\n", oldURL)
-	fmt.Printf("   New:     %s\n", newURL)
-	fmt.Print("\nOverwrite? [y/N]: ")
+	fmt.Fprintf(os.Stderr, "\n⚠️  Task %s already has a collector URL configured\n", taskRef)
+	fmt.Fprintf(os.Stderr, "   Current: %s\n", oldURL)
+	fmt.Fprintf(os.Stderr, "   New:     %s\n", newURL)
+	fmt.Fprint(os.Stderr, "\nOverwrite? [y/N]: ")
 
 	response, err := reader.ReadString('\n')
 	if err != nil {

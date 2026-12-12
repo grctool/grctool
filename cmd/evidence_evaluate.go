@@ -158,11 +158,11 @@ func runEvidenceEvaluate(cmd *cobra.Command, args []string) error {
 func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorService, storage *storage.Storage,
 	dataDir, taskRef, window, subfolder string, saveValidation, verbose bool, outputFile string) error {
 
-	fmt.Printf("Evaluating evidence for %s / %s", taskRef, window)
+	fmt.Fprintf(os.Stderr, "Evaluating evidence for %s / %s", taskRef, window)
 	if subfolder != "" {
-		fmt.Printf(" / %s", subfolder)
+		fmt.Fprintf(os.Stderr, " / %s", subfolder)
 	}
-	fmt.Println()
+	fmt.Fprintln(os.Stderr)
 
 	var result *models.EvaluationResult
 	var err error
@@ -187,7 +187,7 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	// A whole-window evaluation is stored where evidence review reads it.
 	if saveValidation && subfolder == "" {
 		if err := storeEvaluation(storage, dataDir, result); err != nil {
-			fmt.Printf("\n⚠ Warning: Failed to save the evaluation: %v\n", err)
+			fmt.Fprintf(os.Stderr, "\n⚠ Warning: Failed to save the evaluation: %v\n", err)
 		} else {
 			fmt.Printf("\n✓ Evaluation saved; see: grctool evidence review %s --window %s\n", result.TaskRef, result.Window)
 		}
@@ -196,7 +196,7 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	// Save validation metadata if requested
 	if saveValidation && subfolder != "" {
 		if err := saveValidationMetadata(storage, result); err != nil {
-			fmt.Printf("\n⚠ Warning: Failed to save validation metadata: %v\n", err)
+			fmt.Fprintf(os.Stderr, "\n⚠ Warning: Failed to save validation metadata: %v\n", err)
 		} else {
 			fmt.Printf("\n✓ Validation metadata saved to %s/%s/.validation/validation.yaml\n",
 				result.Window, result.Subfolder)
@@ -217,7 +217,7 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, evaluator *services.EvidenceEvaluatorService,
 	storage *storage.Storage, dataDir string, saveValidation, verbose bool, outputFile string) error {
 
-	fmt.Println("Evaluating all evidence tasks...")
+	fmt.Fprintln(os.Stderr, "Evaluating all evidence tasks...")
 
 	// Scan all evidence
 	taskStates, err := scanner.ScanAll(ctx)
@@ -246,7 +246,7 @@ func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, eva
 			if err != nil {
 				errMsg := fmt.Sprintf("%s/%s: %v", taskRef, window, err)
 				failures = append(failures, errMsg)
-				fmt.Printf("  ✗ Failed: %v\n\n", err)
+				fmt.Fprintf(os.Stderr, "  ✗ Failed: %v\n\n", err)
 				continue
 			}
 
@@ -383,9 +383,9 @@ func displayEvaluationSummary(results []*models.EvaluationResult, errors []strin
 	fmt.Printf("  ✗ Fail: %d\n", statusCounts[models.EvaluationFail])
 
 	if len(errors) > 0 {
-		fmt.Printf("\nErrors: %d\n", len(errors))
+		fmt.Fprintf(os.Stderr, "\nErrors: %d\n", len(errors))
 		for _, err := range errors {
-			fmt.Printf("  ✗ %s\n", err)
+			fmt.Fprintf(os.Stderr, "  ✗ %s\n", err)
 		}
 	}
 }

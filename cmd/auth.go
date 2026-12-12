@@ -118,8 +118,8 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	browserAuth := auth.NewBrowserAuth(cfg.Tugboat.BaseURL)
 	browserAuth.Timeout = authTimeout
 
-	cmd.Println("🚀 Starting Safari authentication flow...")
-	cmd.Printf("⏱️  Timeout: %v\n\n", authTimeout)
+	cmd.PrintErrln("🚀 Starting Safari authentication flow...")
+	cmd.PrintErrf("⏱️  Timeout: %v\n\n", authTimeout)
 
 	// Perform browser authentication
 	ctx := context.Background()
@@ -129,24 +129,24 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	}
 
 	cmd.Println("\n✅ Authentication successful!")
-	cmd.Println("🔍 Validating credentials...")
+	cmd.PrintErrln("🔍 Validating credentials...")
 
 	// Validate the captured credentials
 	if err := auth.ValidateCredentials(ctx, cfg.Tugboat.BaseURL, creds); err != nil {
 		// Check if this is a bearer token issue vs other validation issues
 		if strings.Contains(err.Error(), "credentials are invalid or expired") && creds.BearerToken == "" {
-			cmd.Printf("❌ Authentication failed: No valid bearer token found in cookies\n")
-			cmd.Printf("💡 This often happens on the first login attempt after token expiry\n")
-			cmd.Printf("🔄 Try running 'grctool auth login' again - it usually works on the second attempt\n")
-			cmd.Printf("📋 If the problem persists:\n")
-			cmd.Printf("   1. Refresh the Tugboat Logic page in Safari\n")
-			cmd.Printf("   2. Log out and log back in to Tugboat Logic\n")
-			cmd.Printf("   3. Clear Safari cookies for tugboatlogic.com and try again\n")
+			cmd.PrintErrf("❌ Authentication failed: No valid bearer token found in cookies\n")
+			cmd.PrintErrf("💡 This often happens on the first login attempt after token expiry\n")
+			cmd.PrintErrf("🔄 Try running 'grctool auth login' again - it usually works on the second attempt\n")
+			cmd.PrintErrf("📋 If the problem persists:\n")
+			cmd.PrintErrf("   1. Refresh the Tugboat Logic page in Safari\n")
+			cmd.PrintErrf("   2. Log out and log back in to Tugboat Logic\n")
+			cmd.PrintErrf("   3. Clear Safari cookies for tugboatlogic.com and try again\n")
 			return fmt.Errorf("authentication failed due to missing bearer token")
 		} else {
 			// Other validation errors - still save credentials but warn
-			cmd.Printf("⚠️  Warning: %v\n", err)
-			cmd.Println("💡 Credentials saved anyway - try 'grctool sync' to verify they work")
+			cmd.PrintErrf("⚠️  Warning: %v\n", err)
+			cmd.PrintErrln("💡 Credentials saved anyway - try 'grctool sync' to verify they work")
 		}
 	} else {
 		cmd.Println("✅ Credentials validated successfully!")
@@ -408,7 +408,7 @@ func runAuthStatusLegacy(cmd *cobra.Command, ctx context.Context) error {
 		return nil
 	}
 
-	cmd.Println("Checking authentication status...")
+	cmd.PrintErrln("Checking authentication status...")
 
 	creds := &auth.AuthCredentials{
 		CookieHeader: cfg.Tugboat.CookieHeader,

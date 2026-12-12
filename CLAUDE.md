@@ -1,3 +1,4 @@
+<!-- grctool-claude-md-start -->
 # CLAUDE.md - AI Assistant Guide for GRCTool Users
 
 ## 🎯 PROJECT OVERVIEW
@@ -17,13 +18,12 @@ Help users navigate their compliance program, generate evidence, and understand 
 
 This project is organized as follows:
 
-**Data Directory**: /Users/erik/Projects/7thsense-ops/isms
+**Data Directory**: data
 - **docs/** - Synced data from Tugboat Logic
   - **policies/** - Policy documents and metadata (JSON/Markdown)
   - **controls/** - Security controls and requirements (JSON/Markdown)
   - **evidence_tasks/** - Evidence collection tasks (JSON)
 - **evidence/** - Generated evidence files organized by task
-- **.cache/** - Performance cache (can be safely deleted)
 
 ## 🔧 COMMON COMMANDS
 
@@ -61,75 +61,64 @@ grctool tool evidence-task-details --task-ref ET-0001
 # 3. Generate evidence for a task
 grctool evidence generate ET-0001
 
-# 4. Evaluate generated evidence
-grctool evidence evaluate ET-0001
-
-# 5. Review generated evidence (human-readable assessment)
+# 4. Review generated evidence
 grctool evidence review ET-0001
-
-# 6. Setup collector URL for submission (one-time per task)
-grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com/..."
-
-# 7. Submit evidence to Tugboat
-grctool evidence submit ET-0001
 ```
 
 ### Tool Discovery
 ```bash
-# List all 30 available evidence collection tools
+# List all 25 available evidence collection tools
 grctool tool --help
 
 # Examples of available tools:
-grctool tool terraform-scanner  # Indexes and queries Terraform infrastructure re...
+grctool tool terraform-scanner  # Enhanced Terraform configuration scanner with f...
 grctool tool github-permissions  # Extract comprehensive repository access control...
 grctool tool github-workflow-analyzer  # Analyze GitHub Actions workflows for CI/CD secu...
+grctool tool atmos-stack-analyzer  # Analyzes Atmos stack configurations and multi-e...
 ```
 
 ### Available Tools by Category
 
+Each tool is listed with the command that runs it. Add `--help` for its flags.
+
 **Evidence Analysis Tools:**
-- `control-summary-generator` - Generate focused control summaries for evidence tasks using template-based approach (prompt as data pattern)
-- `evidence-relationships` - Maps relationships between evidence tasks, controls, and policies with configurable depth analysis
-- `evidence-task-details` - Retrieves detailed information about evidence tasks including requirements, status, and metadata
-- `evidence-task-list` - List evidence tasks with filtering capabilities for programmatic access
-- `policy-summary-generator` - Generate focused policy summaries for evidence tasks using template-based approach (prompt as data pattern)
-- `prompt-assembler` - Generates comprehensive prompts for evidence collection with context and examples (template-based, no AI API calls)
+- `grctool tool control-summary-generator` - Generate focused control summaries for evidence tasks using template-based approach (prompt as data pattern)
+- `grctool tool evidence-relationships` - Maps relationships between evidence tasks, controls, and policies with configurable depth analysis
+- `grctool tool evidence-task-details` - Retrieves detailed information about evidence tasks including requirements, status, and metadata
+- `grctool tool evidence-task-list` - List evidence tasks with filtering capabilities for programmatic access
+- `grctool tool policy-summary-generator` - Generate focused policy summaries for evidence tasks using template-based approach (prompt as data pattern)
+- `grctool tool prompt-assembler` - Generates comprehensive prompts for evidence collection with context and examples (template-based, no AI API calls)
 
 
 **Data Source Tools:**
-- `docs-reader` - Search and analyze documentation files with keyword relevance scoring and section extraction
-- `github-deployment-access` - Extract deployment environment access controls and protection rules for SOC2 audit evidence
-- `github-enhanced` - Enhanced GitHub repository searcher with multiple search types, date filtering, and caching
-- `github-permissions` - Extract comprehensive repository access controls and permissions for SOC2 audit evidence
-- `github-review-analyzer` - Analyze GitHub pull request reviews, approval processes, and code review compliance for SOC2 evidence
-- `github-searcher` - Search GitHub repository for security-related issues, pull requests, and discussions
-- `github-security-features` - Extract repository security feature configuration for SOC2 audit evidence
-- `github-workflow-analyzer` - Analyze GitHub Actions workflows for CI/CD security evidence, deployment controls, and approval processes
-- `google-workspace` - Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms
-- `terraform-evidence-query` - Intelligent query interface for Claude to find and retrieve Terraform infrastructure evidence for compliance frameworks
-- `terraform-hcl-parser` - Comprehensive HCL parser for Terraform configurations with deep structural analysis
-- `terraform-security-analyzer` - Comprehensive security configuration analyzer for Terraform manifests with SOC2 control mapping
-- `terraform-security-indexer` - Indexes and queries Terraform infrastructure resources by security attributes for compliance evidence collection
-- `terraform_analyzer` - Analyzes Terraform configuration files for security, modules, data sources, and compliance
-- `terraform_snippets` - Suggests Terraform configuration snippets based on existing patterns and security controls
+- `grctool tool docs-reader` - Search and analyze documentation files with keyword relevance scoring and section extraction
+- `grctool tool github-deployment-access` - Extract deployment environment access controls and protection rules for SOC2 audit evidence
+- `grctool tool github-permissions` - Extract comprehensive repository access controls and permissions for SOC2 audit evidence
+- `grctool tool github-review-analyzer` - Analyze GitHub pull request reviews, approval processes, and code review compliance for SOC2 evidence
+- `grctool tool github-searcher` - Search GitHub repository for security-related issues, pull requests, and discussions
+- `grctool tool github-security-features` - Extract repository security feature configuration for SOC2 audit evidence
+- `grctool tool github-workflow-analyzer` - Analyze GitHub Actions workflows for CI/CD security evidence, deployment controls, and approval processes
+- `grctool tool google-workspace` - Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms
+- `grctool tool terraform-hcl-parser` - Comprehensive HCL parser for Terraform configurations with deep structural analysis
+- `grctool tool terraform-scanner` - Enhanced Terraform configuration scanner with filtering and pattern matching
 
 
 **Evidence Management Tools:**
-- `evidence-generator` - Generate compliance evidence using AI coordination with sub-tools
-- `evidence-validator` - Validate evidence completeness and quality with scoring and recommendations
-- `evidence-writer` - Write evidence files with window management and collection planning
-- `grctool-run` - Execute allowlisted grctool commands with safe flag parsing and structured output capture
-- `storage-read` - Path-safe file reading with format auto-detection and metadata preservation
-- `storage-write` - Path-safe file writing with format handling and directory management
-- `tugboat-sync-wrapper` - Wrapper for tugboat sync with structured output and selective resource syncing
+- `grctool tool evidence-writer` - Write evidence files with window management and collection planning
+- `grctool tool-management evidence-generator` - Generate compliance evidence using AI coordination with sub-tools
+- `grctool tool-management evidence-validator` - Validate evidence completeness and quality with scoring and recommendations
+- `grctool tool-management grctool-run` - Execute allowlisted grctool commands with safe flag parsing and structured output capture
+- `grctool tool-management storage-read` - Path-safe file reading with format auto-detection and metadata preservation
+- `grctool tool-management storage-write` - Path-safe file writing with format handling and directory management
+- `grctool tool-management tugboat-sync` - Wrapper for tugboat sync with structured output and selective resource syncing
 
 
 **Utility Tools:**
-- `name-generator` - Generates concise, filesystem-friendly names for evidence tasks, controls, and policies using Claude AI
+- `grctool tool name-generator` - Generates concise, filesystem-friendly names for evidence tasks, controls, and policies by fixed rules, without a model
 
 
 **Other Tools:**
-- `atmos-stack-analyzer` - Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance
+- `grctool tool atmos-stack-analyzer` - Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance
 
 
 
@@ -158,8 +147,8 @@ Example: "ET-0047 - GitHub Repository Access Controls - Show team permissions"
 
 ### Tools
 Automated scanners and analyzers that collect evidence from infrastructure:
-- **Terraform Tools** (7 tools) - Infrastructure as Code security
-- **GitHub Tools** (6 tools) - Repository access, workflows, security features
+- **Terraform Tools** - Infrastructure as Code security
+- **GitHub Tools** - Repository access, workflows, security features
 - **Google Workspace Tools** - User access, groups, drive permissions
 - **Atmos Tools** - Multi-environment stack analysis
 
@@ -174,7 +163,7 @@ This shows all pending evidence tasks with status and assignees.
 ### "What controls apply to [some system]?"
 ```bash
 # Search through synced controls
-grep -r "keyword" /Users/erik/Projects/7thsense-ops/isms/docs/controls/
+grep -r "keyword" data/docs/controls/
 
 # Or ask me - I can read the control files and explain them
 ```
@@ -187,11 +176,11 @@ grctool tool github-permissions --repository owner/repo
 
 ### "What Terraform security evidence can be collected?"
 ```bash
-# Use the comprehensive indexer for fast queries
+# Scan Terraform configuration
 grctool tool terraform-scanner
 
-# Or use the security analyzer for deep analysis
-grctool tool terraform-hcl-parser security
+# Or parse HCL for a security summary
+grctool tool terraform-hcl-parser security ./terraform/
 ```
 
 ## 🔐 AUTHENTICATION
@@ -210,6 +199,201 @@ grctool auth logout
 ```
 
 **Note**: Credentials are stored in /auth/ and are automatically refreshed.
+
+## 🎯 HELPING USERS WITH EVIDENCE
+
+When a user asks for help with evidence collection:
+
+1. **Understand the task**: Read the evidence task JSON file
+2. **Identify applicable tools**: Suggest which grctool tools can collect this evidence
+3. **Review existing evidence**: Check if evidence already exists
+4. **Guide evidence generation**: Walk through tool usage
+5. **Help with formatting**: Ensure evidence meets auditor requirements
+
+### Example: Helping with ET-0047 (GitHub Repository Access)
+
+```bash
+# 1. Get task details
+grctool tool evidence-task-details --task-ref ET-0047
+
+# 2. Check what controls it maps to
+# I can read: data/docs/evidence_tasks/ET-0047-*.json
+
+# 3. Run the appropriate tool
+grctool tool github-permissions --repository org/repo --output-format matrix
+
+# 4. Review and format the output for compliance
+```
+
+## 📚 GETTING MORE HELP
+
+```bash
+# General help
+grctool --help
+
+# Command-specific help
+grctool sync --help
+grctool tool evidence-task-list --help
+
+# Tool-specific help
+grctool tool github-permissions --help
+```
+
+## ✅ CHECKLIST FOR AI ASSISTANTS
+
+When helping users:
+- [ ] Confirm data is synced (`grctool sync`)
+- [ ] Verify authentication is valid (`grctool auth status`)
+- [ ] Read evidence task files to understand requirements
+- [ ] Suggest appropriate tools for evidence collection
+- [ ] Help interpret tool output for compliance purposes
+- [ ] Ensure evidence is properly documented and formatted
+- [ ] Never commit secrets, tokens, or credentials
+
+---
+
+**Configuration Details**
+
+- Data Directory: data
+- Authentication: Browser-based (Safari)
+- Tools Available: 25 evidence collection tools
+
+**Last Updated**: Generated by `grctool init`
+**Regenerate**: Run `grctool init` anytime to update this file with current configuration
+
+<!-- command-tree -->
+
+## Command tree
+
+- `grctool agent-context` — Display detailed documentation for AI agents
+- `grctool auth` — Manage Tugboat Logic authentication
+- `grctool auth login` — Authenticate with Tugboat Logic via Safari
+- `grctool auth logout` — Remove stored Tugboat Logic credentials
+- `grctool auth status` — Check authentication status for all providers
+- `grctool completion` — Generate the autocompletion script for the specified shell
+- `grctool completion bash` — Generate the autocompletion script for bash
+- `grctool completion fish` — Generate the autocompletion script for fish
+- `grctool completion powershell` — Generate the autocompletion script for powershell
+- `grctool completion zsh` — Generate the autocompletion script for zsh
+- `grctool config` — Configuration management commands
+- `grctool config init` — Initialize configuration file
+- `grctool config show` — Show the current configuration with secrets redacted
+- `grctool config validate` — Validate configuration file
+- `grctool control` — Manage and view controls
+- `grctool control add` — Create a control locally with a framework reference
+- `grctool control import` — Import controls from a JSON file (one object or an array; - reads stdin)
+- `grctool control link` — Link a control to evidence tasks and policies
+- `grctool control list` — List all controls
+- `grctool control unlink` — Remove links between a control and evidence tasks or policies
+- `grctool control view` — View a control in markdown format
+- `grctool evidence` — Evidence generation and management tools
+- `grctool evidence collections` — List stored collections for a request or a task
+- `grctool evidence download` — Download evidence submissions from a configured provider
+- `grctool evidence evaluate` — Evaluate evidence against task requirements
+- `grctool evidence generate` — Generate evidence using coordinated tools
+- `grctool evidence list` — List evidence tasks
+- `grctool evidence map` — Map relationships between evidence tasks, controls, and policies
+- `grctool evidence migrate` — Migrate evidence directories from old naming format to new format
+- `grctool evidence package` — Answer an auditor request list with an annotated list and a zip
+- `grctool evidence review` — Review generated evidence
+- `grctool evidence setup` — Configure collector URL for evidence submission
+- `grctool evidence submit` — Submit evidence to Tugboat Logic
+- `grctool evidence update` — Capture and evaluate evidence missing from the current window
+- `grctool evidence verify-downloads` — Verify checksums for retrieved evidence
+- `grctool evidence view` — View an evidence task in markdown format
+- `grctool index` — Query the master index of compliance entities
+- `grctool index list` — List entities in the master index with external IDs and sync state
+- `grctool index lookup` — Resolve a provider external ID to its master-index entity
+- `grctool init` — Initialize configuration file
+- `grctool lifecycle` — Manage compliance entity lifecycles
+- `grctool lifecycle status` — Show lifecycle status of entities
+- `grctool lifecycle transition` — Transition an entity to a new lifecycle state
+- `grctool migrate` — Migrate on-disk JSON files to use string IDs
+- `grctool policy` — Manage and view policies
+- `grctool policy add` — Create a policy locally; the reference is allocated through the ledger
+- `grctool policy import` — Import policies from a JSON file (one object or an array; - reads stdin)
+- `grctool policy list` — List available policies
+- `grctool policy view` — View a policy in markdown format
+- `grctool provider` — Manage compliance data providers
+- `grctool provider status` — Show registered providers with capabilities and health
+- `grctool request` — Maintain auditor requests and the local evidence-task set
+- `grctool request add` — Add an auditor request without creating an evidence task
+- `grctool request coverage` — Show uncovered requests, covered requests, and unused tasks
+- `grctool request edit` — Correct a request statement or notes
+- `grctool request list` — List auditor requests for a period
+- `grctool request map` — Map an existing evidence task onto a request
+- `grctool request remove` — Drop a request and its mappings without deleting tasks
+- `grctool request suggest` — Suggest task matches without recording them
+- `grctool request task` — Add or edit a local evidence task
+- `grctool request task add` — Allocate a local evidence task and map it to a request
+- `grctool request task edit` — Change a task's local name, collection interval or framework
+- `grctool request unmap` — Remove one mapping
+- `grctool schedule` — Manage evidence collection schedules
+- `grctool schedule list` — List all configured schedules
+- `grctool schedule run` — Execute due schedules
+- `grctool schedule status` — Show schedule status and what's due
+- `grctool status` — Show evidence generation status
+- `grctool status scan` — Force rescan of evidence directories
+- `grctool status task` — Show detailed status for a specific evidence task
+- `grctool sync` — Synchronize data from Tugboat Logic
+- `grctool sync audit-log` — Query the provider sync audit trail
+- `grctool sync provider` — Run a bidirectional sync cycle for a registered provider
+- `grctool sync status` — Show entity-level sync freshness, conflicts, and staleness
+- `grctool sync summary` — Show sync summary and statistics
+- `grctool sync validate` — Validate synchronized data integrity
+- `grctool terraform-index` — Manage Terraform security indices for fast evidence collection
+- `grctool terraform-index build` — Build or rebuild the Terraform security index
+- `grctool terraform-index clear` — Clear the Terraform security index
+- `grctool terraform-index query` — Query the Terraform security index
+- `grctool terraform-index status` — Show Terraform index status and health
+- `grctool terraform-index validate` — Validate Terraform index integrity
+- `grctool tool` — Evidence assembly tools with standardized JSON output
+- `grctool tool atmos-stack-analyzer` — Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance
+- `grctool tool atmos-stack-analyzer compliance` — Analyze Atmos stacks for compliance framework alignment
+- `grctool tool atmos-stack-analyzer drift` — Analyze configuration drift between Atmos environments
+- `grctool tool atmos-stack-analyzer security` — Security-focused analysis of Atmos stack configurations
+- `grctool tool context` — AI context generation tools
+- `grctool tool context all` — Generate all context types
+- `grctool tool context deps` — Generate dependency relationship graph
+- `grctool tool context interfaces` — Map all Go interfaces and implementations
+- `grctool tool context summary` — Generate codebase summary for AI agents
+- `grctool tool control-summary-generator` — Generate focused control summaries for evidence tasks
+- `grctool tool docs-reader` — Search and analyze documentation files
+- `grctool tool evidence-relationships` — Map evidence task relationships
+- `grctool tool evidence-task-details` — Retrieve detailed evidence task information
+- `grctool tool evidence-task-list` — List evidence tasks with filtering capabilities
+- `grctool tool evidence-writer` — Write evidence files with window management and collection planning
+- `grctool tool github-deployment-access` — Extract deployment environment access controls and protection rules for SOC2 audit evidence
+- `grctool tool github-permissions` — Extract comprehensive repository access controls and permissions for SOC2 audit evidence
+- `grctool tool github-review-analyzer` — Analyze GitHub pull request reviews and approval processes for change management evidence
+- `grctool tool github-searcher` — Search GitHub repositories for security evidence
+- `grctool tool github-security-features` — Extract repository security feature configuration for SOC2 audit evidence
+- `grctool tool github-workflow-analyzer` — Analyze GitHub Actions workflows for CI/CD security evidence and deployment controls
+- `grctool tool google-workspace` — Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms
+- `grctool tool list` — List available evidence assembly tools
+- `grctool tool name-generator` — Generate concise, filesystem-friendly names for documents
+- `grctool tool policy-summary-generator` — Generate focused policy summaries for evidence tasks
+- `grctool tool prompt-assembler` — Generate comprehensive evidence collection prompts
+- `grctool tool stats` — Show tool registry statistics
+- `grctool tool terraform-hcl-parser` — Comprehensive HCL parser for Terraform manifests with infrastructure topology analysis
+- `grctool tool terraform-hcl-parser analyze` — Quick Terraform HCL analysis with smart defaults
+- `grctool tool terraform-hcl-parser security` — Security-focused analysis of Terraform configurations
+- `grctool tool terraform-hcl-parser topology` — Analyze infrastructure topology and high availability patterns
+- `grctool tool terraform-hcl-parser validate` — Validate Terraform HCL syntax and report parsing issues
+- `grctool tool terraform-scanner` — Enhanced Terraform configuration scanner with filtering and pattern matching
+- `grctool tool-management` — Evidence generation and management tools
+- `grctool tool-management evidence-generator` — Generate evidence from multiple data sources
+- `grctool tool-management evidence-validator` — Validate evidence completeness and quality
+- `grctool tool-management grctool-run` — Execute allowlisted grctool commands
+- `grctool tool-management storage-read` — Safe file read operations
+- `grctool tool-management storage-write` — Safe file write operations
+- `grctool tool-management tugboat-sync` — Wrapper for tugboat sync with JSON output
+- `grctool update` — Check for and install grctool updates
+- `grctool update check` — Check for available updates
+- `grctool update install` — Install the latest version
+- `grctool validate-data` — Validate the completeness and quality of synchronized data
+- `grctool version` — Display version information
+<!-- grctool-claude-md-end -->
 
 ## 🔗 EVIDENCE SUBMISSION SETUP
 
@@ -298,64 +482,3 @@ interpolation:
 Then use them in custom evidence prompts: `{{organization.security_team}}`
 
 **Note**: Template substitution is enabled by default. All synced policy and control documents will automatically use your configured values when generating evidence or documentation.
-
-## 🎯 HELPING USERS WITH EVIDENCE
-
-When a user asks for help with evidence collection:
-
-1. **Understand the task**: Read the evidence task JSON file
-2. **Identify applicable tools**: Suggest which grctool tools can collect this evidence
-3. **Review existing evidence**: Check if evidence already exists
-4. **Guide evidence generation**: Walk through tool usage
-5. **Help with formatting**: Ensure evidence meets auditor requirements
-
-### Example: Helping with ET-0047 (GitHub Repository Access)
-
-```bash
-# 1. Get task details
-grctool tool evidence-task-details --task-ref ET-0047
-
-# 2. Check what controls it maps to
-# I can read: /Users/erik/Projects/7thsense-ops/isms/docs/evidence_tasks/ET-0047-*.json
-
-# 3. Run the appropriate tool
-grctool tool github-permissions --repository org/repo --output-format matrix
-
-# 4. Review and format the output for compliance
-```
-
-## 📚 GETTING MORE HELP
-
-```bash
-# General help
-grctool --help
-
-# Command-specific help
-grctool sync --help
-grctool tool evidence-task-list --help
-
-# Tool-specific help
-grctool tool github-permissions --help
-```
-
-## ✅ CHECKLIST FOR AI ASSISTANTS
-
-When helping users:
-- [ ] Confirm data is synced (`grctool sync`)
-- [ ] Verify authentication is valid (`grctool auth status`)
-- [ ] Read evidence task files to understand requirements
-- [ ] Suggest appropriate tools for evidence collection
-- [ ] Help interpret tool output for compliance purposes
-- [ ] Ensure evidence is properly documented and formatted
-- [ ] Never commit secrets, tokens, or credentials
-
----
-
-**Configuration Details**
-- Organization ID: test
-- Data Directory: /Users/erik/Projects/7thsense-ops/isms
-- Authentication: Browser-based (Safari)
-- Tools Available: 30 evidence collection tools
-
-**Last Updated**: Generated by `grctool init`
-**Regenerate**: Run `grctool init` anytime to update this file with current configuration

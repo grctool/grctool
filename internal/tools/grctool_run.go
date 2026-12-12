@@ -350,7 +350,7 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 	// Find grctool executable
 	grctoolPath, err := g.findGrctoolExecutable()
 	if err != nil {
-		return nil, fmt.Errorf("failed to find grctool executable: %w", err)
+		return nil, fmt.Errorf("failed to start grctool-run: %w", err)
 	}
 
 	// Build command arguments
@@ -362,7 +362,7 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 	defer cancel()
 
 	// Create command
-	cmd := exec.CommandContext(timeoutCtx, grctoolPath, cmdArgs...) // #nosec G204 -- The executable is resolved from trusted absolute locations and the command, subcommand and flags are allowlisted.
+	cmd := exec.CommandContext(timeoutCtx, grctoolPath, cmdArgs...) // #nosec G204 -- The executable is this program's own file and the command, subcommand and flags are allowlisted.
 
 	// Set working directory to current directory
 	cmd.Dir, _ = os.Getwd()
@@ -416,33 +416,21 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 	return result, nil
 }
 
-// findGrctoolExecutable finds the grctool executable
+// executablePath says where this program's own file is; a test replaces it.
+var executablePath = os.Executable
+
+// findGrctoolExecutable returns this program's own file, symlinks resolved.
+// No other grctool will do, from PATH or anywhere else: another version could
+// work on the user's data.
 func (g *GrctoolRunTool) findGrctoolExecutable() (string, error) {
-	// First, check if grctool is in PATH
-	if grctoolPath, err := exec.LookPath("grctool"); err == nil && filepath.IsAbs(grctoolPath) {
-		return grctoolPath, nil
+	self, err := executablePath()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
 	}
-
-	// Check if we're running as part of grctool (self-execution)
-	if currentExe, err := os.Executable(); err == nil {
-		if strings.Contains(filepath.Base(currentExe), "grctool") {
-			return currentExe, nil
-		}
+	if err != nil {
+		return "", fmt.Errorf("cannot find this program's own file, and grctool-run runs no other grctool: %w", err)
 	}
-
-	// Check common locations
-	possiblePaths := []string{
-		"/usr/local/bin/grctool",
-		"/usr/bin/grctool",
-	}
-
-	for _, path := range possiblePaths {
-		if _, err := os.Stat(path); err == nil {
-			return path, nil
-		}
-	}
-
-	return "", fmt.Errorf("grctool executable not found")
+	return self, nil
 }
 
 // GetAllowedCommands returns the list of allowed commands with their configurations

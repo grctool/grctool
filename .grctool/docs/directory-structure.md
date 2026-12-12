@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2025-10-28 10:33:19 EDT
+**Generated**: 2026-12-12 06:35:01 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -16,16 +16,16 @@ GRCTool organizes all data in a structured directory hierarchy. Understanding th
 
 ## Root Data Directory
 
-**Base Path**: `/Users/erik/Projects/7thsense-ops/isms` (configurable in `.grctool.yaml`)
+**Base Path**: `data` (configurable in `.grctool.yaml`)
 
 ```
-/Users/erik/Projects/7thsense-ops/isms/
+data/
 ├── docs/                  # Synced data from Tugboat Logic
 │   ├── policies/          # Policy documents and metadata
 │   ├── controls/          # Security controls and requirements
 │   └── evidence_tasks/    # Evidence collection task definitions
 ├── evidence/              # Generated evidence files
-│   └── TaskName_ET-XXXX_TugboatID/  # One directory per evidence task
+│   └── ET-XXXX_TaskName/  # One directory per evidence task
 │       └── {window}/      # One directory per collection window
 └── .cache/                # Performance cache (safe to delete)
 ```
@@ -38,15 +38,13 @@ Each evidence task has its own directory under `evidence/`, organized by collect
 
 Evidence task directories follow this pattern:
 ```
-{TaskName}_ET-{ref}_{TugboatID}/
+ET-{ref}_{TaskName}/
 ```
 
 Examples:
-- `GitHub_Access_Controls_ET-0001_328031/`
-- `Repository_Permissions_ET-0047_328047/`
-- `Infrastructure_Security_ET-0104_328104/`
-
-**Format**: The directory name starts with a human-readable task name, followed by the ET reference (for easy lookup), and ends with the Tugboat ID (the canonical identifier).
+- `ET-0001_GitHub_Access_Controls/`
+- `ET-0047_Repository_Permissions/`
+- `ET-0104_Infrastructure_Security/`
 
 ### Window-Based Organization
 
@@ -62,66 +60,47 @@ Evidence is organized into collection windows based on the task's collection int
 ### Complete Evidence Task Directory Layout
 
 ```
-evidence/GitHub_Access_ET-0001_328001/
+evidence/ET-0001_GitHub_Access/
 ├── 2025-Q4/                           # Current collection window
+│   ├── 01_github_permissions.csv      # Evidence file 1
+│   ├── 02_team_memberships.json       # Evidence file 2
+│   ├── 03_access_summary.md           # Evidence file 3
 │   │
-│   ├── 01_github_permissions_analysis.md  # Working evidence (root = working area)
-│   ├── 02_deploy_workflow.yml             # Original source files for auditor review
-│   ├── 03_access_control_policy.md        # Control documentation
+│   ├── .context/                      # Generation context (created by 'grctool evidence generate')
+│   │   └── generation-context.md      # Task details, applicable tools, existing evidence
 │   │
 │   ├── .generation/                   # Generation metadata (created by 'grctool tool evidence-writer')
 │   │   └── metadata.yaml              # How evidence was generated, checksums, timestamps
 │   │
-│   ├── .validation/                   # Validation results (created by 'grctool evidence evaluate')
-│   │   └── validation.yaml            # Quality scores and recommendations
-│   │
-│   ├── .submitted/                    # Submitted evidence (hidden, moved after upload)
-│   │   ├── 01_github_permissions_analysis.md  # Files automatically moved here after submit
-│   │   ├── 02_deploy_workflow.yml
-│   │   └── .submission/               # Submission tracking
-│   │       └── submission.yaml        # Submission status, Tugboat IDs, timestamps
-│   │
-│   ├── archive/                       # Evidence synced FROM Tugboat Logic
-│   │   ├── 01_auditor_approved_evidence.pdf
-│   │   └── .submission/
-│   │       └── submission.yaml        # Tugboat metadata
-│   │
-│   └── collection_plan.md             # Collection plan for this window
+│   └── .submission/                   # Submission tracking (created by 'grctool evidence submit')
+│       └── submission.yaml            # Submission status, Tugboat IDs, timestamps
 │
 ├── 2025-Q3/                           # Previous window (reference)
-│   ├── 01_github_permissions.csv      # Working files from last window
+│   ├── 01_github_permissions.csv
 │   ├── .generation/
 │   │   └── metadata.yaml
-│   └── .submitted/
-│       ├── 01_github_permissions.csv  # Previously submitted files
-│       └── .submission/
-│           └── submission.yaml
+│   └── .submission/
+│       └── submission.yaml
 │
-└── README.md                          # Task overview and collection notes
+└── collection_plan.md                 # Overall collection plan (deprecated)
 ```
 
 ## Special Directories
 
-### Root Directory (Working Area)
+### `.context/` Directory
 
-**Purpose**: Active working directory for evidence generation and review
+**Purpose**: Contains context for Claude Code assisted evidence generation
 
-**Created by**: `grctool tool evidence-writer` (automatic)
+**Created by**: `grctool evidence generate ET-XXXX --window {window}`
 
 **Contents**:
-- Evidence files numbered with prefixes (01_, 02_, etc.)
-- Files remain here during drafting, evaluation, and review
-- Files are evaluated before submission
-- Files automatically move to `.submitted/` after successful upload
-
-**Workflow**:
-1. Evidence files are written to root directory during generation
-2. Files are reviewed and refined in place
-3. Files are evaluated using `grctool evidence evaluate`
-4. Files are reviewed by humans using `grctool evidence review`
-5. Files automatically move to `.submitted/` after successful submission
-
-**Note**: The root directory is your working area. It's safe to regenerate or modify files here without affecting submitted evidence.
+- `generation-context.md` - Comprehensive context document including:
+  - Task details and requirements
+  - Applicable tools auto-detected from task description
+  - Related controls and policies
+  - Existing evidence from previous windows
+  - Source locations from config
+  - Next steps for evidence generation
 
 ### `.generation/` Directory
 
@@ -153,76 +132,32 @@ evidence/GitHub_Access_ET-0001_328001/
 - `grctool-cli` - Direct CLI tool execution
 - `manual` - Manually created/uploaded file
 
-### `.validation/` Directory
+### `.submission/` Directory
 
-**Purpose**: Tracks automated evidence quality evaluation
+**Purpose**: Tracks submission to Tugboat Logic
 
-**Created by**: `grctool evidence evaluate ET-XXXX --window {window}`
-
-**Contents**:
-- `validation.yaml` - Automated quality scores and recommendations:
-  ```yaml
-  evaluated_at: 2025-10-27T12:00:00Z
-  quality_score: 85
-  completeness_score: 90
-  recommendations:
-    - Add more specific examples
-    - Include control mapping
-  status: ready
-  ```
-
-**Note**: Use `grctool evidence evaluate` for automated scoring. This is different from `grctool evidence review` which is for human assessment.
-
-### `.submitted/` Directory (Hidden)
-
-**Purpose**: Stores evidence after successful submission to prevent resubmission
-
-**Created by**: `grctool evidence submit ET-XXXX --window {window}` (automatic)
+**Created by**: `grctool evidence submit ET-XXXX --window {window}`
 
 **Contents**:
-- Submitted evidence files (automatically moved from root after upload)
-- `.submission/submission.yaml` - Submission tracking:
+- `submission.yaml` - Submission tracking:
   ```yaml
   submitted_at: 2025-10-27T14:00:00Z
   submission_id: sub_abc123
   submission_status: submitted
   files_submitted:
-    - 01_github_permissions_analysis.md
-    - 02_deploy_workflow.yml
+    - 01_github_permissions.csv
+    - 02_team_memberships.json
   tugboat_response:
     status: accepted
     message: Evidence received successfully
   ```
 
-**Workflow**:
-1. Evidence exists in root directory
-2. `grctool evidence submit` uploads files to Tugboat
-3. Files automatically move from root to `.submitted/`
-4. Root directory is now empty and ready for next collection
-
-**Resubmission**: To resubmit, move files back from `.submitted/` to root directory
-
 **Submission Statuses**:
 - `draft` - Evidence prepared but not submitted
-- `validated` - Evidence evaluated and ready
+- `validated` - Evidence validated and ready
 - `submitted` - Sent to Tugboat Logic
 - `accepted` - Accepted by auditors
 - `rejected` - Rejected, needs rework
-
-### `archive/` Directory
-
-**Purpose**: Stores evidence synced FROM Tugboat Logic
-
-**Created by**: `grctool sync` (automatic)
-
-**Contents**:
-- Evidence files downloaded from Tugboat (auditor-approved versions)
-- `.submission/submission.yaml` - Tugboat metadata about the synced evidence
-
-**Important**:
-- `archive/` = evidence FROM Tugboat (read-only reference)
-- `.submitted/` = evidence TO Tugboat (locally uploaded)
-- These are separate directories to avoid confusion
 
 ## File Naming Conventions
 
@@ -231,9 +166,9 @@ evidence/GitHub_Access_ET-0001_328001/
 Evidence files are automatically numbered with zero-padded prefixes:
 
 ```
-01_github_permissions_summary.md
-02_terraform_main.tf
-03_deploy_workflow.yml
+01_descriptive_name.csv
+02_another_file.json
+03_summary_report.md
 ```
 
 **Naming Guidelines**:
@@ -242,12 +177,11 @@ Evidence files are automatically numbered with zero-padded prefixes:
 - Include the tool name or data type
 - Use appropriate file extensions
 
-**Auditor-Friendly File Types**:
-- **Evidence Narratives**: `.md` (markdown documents with findings and analysis)
-- **Infrastructure Source**: `.tf`, `.yml`, `.yaml`, `.toml`, `.hcl` (original config files)
-- **Application Configs**: `.env.example`, `.config`, configuration files
-- **Documents**: `.pdf`, `.doc`, `.docx` (when needed)
-- **NOT Included**: `.json` files (tool outputs are for analysis only, not auditor submission)
+**Supported File Types**:
+- **Data**: `.csv`, `.json`, `.yaml`, `.txt`
+- **Documents**: `.md`, `.pdf`, `.doc`, `.docx`
+- **Spreadsheets**: `.xls`, `.xlsx`, `.ods`
+- **Images**: `.png`, `.jpg`, `.jpeg`, `.gif`
 
 ## Synced Data Structure
 
@@ -307,43 +241,34 @@ docs/evidence_tasks/
 ### Finding Evidence Tasks
 ```bash
 # List all evidence tasks
-ls /Users/erik/Projects/7thsense-ops/isms/docs/evidence_tasks/
+ls data/docs/evidence_tasks/
 
 # Find a specific task by reference
-ls /Users/erik/Projects/7thsense-ops/isms/docs/evidence_tasks/ET-0047-*
+ls data/docs/evidence_tasks/ET-0047-*
 ```
 
 ### Checking Existing Evidence
 ```bash
 # List evidence for a task
-ls /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/
+ls data/evidence/ET-0047_*/
 
 # List windows for a task
-ls /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/*/
+ls data/evidence/ET-0047_*/*/
 
-# Check working evidence files (root directory)
-ls /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/
-
-# Check submitted evidence (hidden folder)
-ls /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/.submitted/
-
-# Check synced evidence from Tugboat
-ls /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/archive/
+# Check if generation context exists
+ls data/evidence/ET-0047_*/2025-Q4/.context/
 ```
 
-### Reading Metadata Files
+### Reading Context Files
 ```bash
-# Check generation metadata
-cat /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/.generation/metadata.yaml
+# Read generation context
+cat data/evidence/ET-0047_*/2025-Q4/.context/generation-context.md
 
-# Check validation results
-cat /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/.validation/validation.yaml
+# Check generation metadata
+cat data/evidence/ET-0047_*/2025-Q4/.generation/metadata.yaml
 
 # Check submission status
-cat /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/.submitted/.submission/submission.yaml
-
-# Check Tugboat sync metadata
-cat /Users/erik/Projects/7thsense-ops/isms/evidence/*_ET-0047_*/2025-Q4/archive/.submission/submission.yaml
+cat data/evidence/ET-0047_*/2025-Q4/.submission/submission.yaml
 ```
 
 ## State Tracking
@@ -352,18 +277,12 @@ Evidence state is tracked through the presence and content of metadata files:
 
 | State | Indicators |
 |-------|------------|
-| **No Evidence** | No window directory exists OR window directory is empty |
-| **Generated** | Evidence files exist in root directory, `.generation/metadata.yaml` present |
-| **Evaluated** | `.validation/validation.yaml` exists with quality scores |
-| **Submitted** | Files moved to `.submitted/`, `.submitted/.submission/submission.yaml` exists |
-| **Accepted** | `.submitted/.submission/submission.yaml` has `status: accepted` |
-| **Rejected** | `.submitted/.submission/submission.yaml` has `status: rejected` |
-| **Synced** | `archive/` directory contains evidence downloaded from Tugboat |
-
-**Key Workflow States**:
-- **Working**: Files in root directory (actively being created/refined)
-- **Submitted**: Files in `.submitted/` directory (uploaded to Tugboat)
-- **Archived**: Files in `archive/` directory (synced from Tugboat)
+| **No Evidence** | No window directory exists |
+| **Generated** | Evidence files exist, `.generation/metadata.yaml` present |
+| **Validated** | `.generation/metadata.yaml` has `status: validated` |
+| **Submitted** | `.submission/submission.yaml` exists with `status: submitted` |
+| **Accepted** | `.submission/submission.yaml` has `status: accepted` |
+| **Rejected** | `.submission/submission.yaml` has `status: rejected` |
 
 Use `grctool status` to see aggregated state across all tasks.
 

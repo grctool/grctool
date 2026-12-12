@@ -62,6 +62,9 @@ type SyncOrchestrator struct {
 	preview bool
 	// retryCreate names entities for which one new create is allowed.
 	retryCreate []string
+	// accept and keep are set by SetAcceptance and SetKeepLocal.
+	accept map[string]string
+	keep   map[string]string
 }
 
 // NewSyncOrchestrator creates an orchestrator with the given registry,
@@ -197,6 +200,8 @@ type OrchestratorResult struct {
 	UnchangedCount int `json:"unchanged_count,omitempty"`
 	// ManualConflicts shows both versions of every conflict left unresolved.
 	ManualConflicts []ManualConflict `json:"manual_conflicts,omitempty"`
+	// Waiting lists changes to local policy text that nobody has accepted.
+	Waiting []WaitingChange `json:"waiting,omitempty"`
 	// Notes are things the operator should know that are not failures.
 	Notes []string `json:"notes,omitempty"`
 	// Failures are the causes behind Errors, for classification.

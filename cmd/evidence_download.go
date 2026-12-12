@@ -197,6 +197,7 @@ type downloadStats struct {
 	URLReferences   int
 	TextSubmissions int
 	Errors          int
+	Withdrawn       int // marked deleted at the provider; not retrieved
 	TotalBytes      int64
 }
 
@@ -277,7 +278,11 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	}
 	if providerFlag == "" && allTasksLackProviderID(tasks) {
 		for _, task := range tasks {
-			cmd.Printf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
+			if outputFormat == "json" {
+				cmd.PrintErrf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
+			} else {
+				cmd.Printf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
+			}
 		}
 		return nil
 	}
@@ -305,7 +310,12 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		from, through, _ = windowToDateRange(window)
 	}
 	listOptions := interfaces.ListOptions{CollectedFrom: from, CollectedThrough: through}
-
+	// With one task named, --window also places the submissions that carry no
+	// readable date.
+	placeIn := ""
+	if len(args) == 1 && !listOnly {
+		placeIn = window
+	}
 	// Process each task
 	for _, task := range tasks {
 		ref := task.ReferenceID
@@ -318,7 +328,11 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 
 		providerTaskID := providerEvidenceTaskID(task, providerName)
 		if providerTaskID == "" {
-			if outputFormat != "quiet" {
+			switch outputFormat {
+			case "quiet":
+			case "json":
+				cmd.PrintErrf("  No %s task ID is linked for %s; nothing to download\n", providerName, ref)
+			default:
 				cmd.Printf("  No %s task ID is linked for %s; nothing to download\n", providerName, ref)
 			}
 			continue
@@ -341,11 +355,27 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		attachments, _, err := submitter.ListAttachments(ctx, providerTaskID, listOptions)
 
 		if err != nil {
-			cmd.Printf("  ⚠️  Failed to query: %v\n", err)
+			cmd.PrintErrf("  ⚠️  Failed to query: %v\n", err)
 			stats.Errors++
 			continue
 		}
 		attachments = filterAttachmentsByDateRange(attachments, window, startDate, endDate)
+		if placeIn != "" {
+			// A period query cannot be relied on to return them, so ask again
+			// without one.
+			all, _, err := submitter.ListAttachments(ctx, providerTaskID, interfaces.ListOptions{})
+			if err != nil {
+				cmd.PrintErrf("  ⚠️  Failed to query: %v\n", err)
+				stats.Errors++
+				continue
+			}
+			for _, attachment := range all {
+				listed := slices.ContainsFunc(attachments, func(a interfaces.Attachment) bool { return a.ID == attachment.ID })
+				if _, dated := getWindowFromDate(attachment.CollectedDate); !dated && !listed {
+					attachments = append(attachments, attachment)
+				}
+			}
+		}
 		selected := attachments[:0]
 		for _, attachment := range attachments {
 			if typeFilter == "" || evidenceAttachmentKind(attachment) == typeFilter {
@@ -372,12 +402,13 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 			displaySubmissions(cmd, ref, task.Name, rows, outputFormat)
 		} else {
 			// Download mode
-			taskStats := downloadAttachmentsWithSubmitter(ctx, cmd, cfg, stor, submitter, providerName, &task, ref, selected, force, outputFormat)
+			taskStats := downloadAttachmentsWithSubmitter(ctx, cmd, cfg, stor, submitter, providerName, &task, ref, selected, placeIn, force, outputFormat)
 			stats.Downloaded += taskStats.Downloaded
 			stats.Skipped += taskStats.Skipped
 			stats.URLReferences += taskStats.URLReferences
 			stats.TextSubmissions += taskStats.TextSubmissions
 			stats.Errors += taskStats.Errors
+			stats.Withdrawn += taskStats.Withdrawn
 			stats.TotalBytes += taskStats.TotalBytes
 		}
 	}
@@ -410,6 +441,9 @@ func displayDownloadSummary(cmd *cobra.Command, stats *downloadStats, listOnly b
 	}
 	if stats.TextSubmissions > 0 {
 		cmd.Printf("Text submissions saved: %d\n", stats.TextSubmissions)
+	}
+	if stats.Withdrawn > 0 {
+		cmd.Printf("Withdrawn at the provider (not retrieved): %d\n", stats.Withdrawn)
 	}
 	if stats.Errors > 0 {
 		cmd.Printf("Errors: %d\n", stats.Errors)
@@ -658,11 +692,39 @@ func evidenceAttachmentKind(att interfaces.Attachment) string {
 	}
 }
 
-func downloadAttachmentsWithSubmitter(ctx context.Context, cmd *cobra.Command, cfg *config.Config, stor *storage.Storage, submitter interfaces.EvidenceSubmitter, providerName string, task *domain.EvidenceTask, ref string, attachments []interfaces.Attachment, force bool, format string) *downloadStats {
+func downloadAttachmentsWithSubmitter(ctx context.Context, cmd *cobra.Command, cfg *config.Config, stor *storage.Storage, submitter interfaces.EvidenceSubmitter, providerName string, task *domain.EvidenceTask, ref string, attachments []interfaces.Attachment, placeIn string, force bool, format string) *downloadStats {
 	stats := &downloadStats{}
 	windows := make(map[string][]interfaces.Attachment)
 	for _, att := range attachments {
-		window := getWindowFromDate(att.CollectedDate)
+		if att.Deleted {
+			// Withdrawn at the provider. It is not retrieved, and a copy
+			// retrieved earlier is left as it is.
+			cmd.PrintErrf("  %s: %s is withdrawn at %s; not retrieved, and any earlier copy is kept\n", ref, attachmentLabel(att), providerName)
+			stats.Withdrawn++
+			continue
+		}
+		if evidenceAttachmentKind(att) == "" {
+			continue // nothing to save
+		}
+		window, ok := getWindowFromDate(att.CollectedDate)
+		if !ok {
+			// A file the user has placed stays where it was put.
+			window, ok = stor.RetrievedWindow(ref, providerName, att.ID)
+			switch {
+			case ok && placeIn != "" && placeIn != window:
+				cmd.PrintErrf("%s: %s is already filed under %s and stays there\n", ref, attachmentLabel(att), window)
+			case !ok && placeIn != "":
+				window, ok = placeIn, true
+				cmd.PrintErrf("%s: %s has no readable collected date; filing it under %s as asked\n", ref, attachmentLabel(att), window)
+			}
+		}
+		if !ok {
+			cmd.PrintErrf("%s: %s not saved: its collected date %q cannot be read, so its period is unknown.\n"+
+				"  To file it in the period it belongs to: grctool evidence download %s --window <period, such as 2025-Q3>\n",
+				ref, attachmentLabel(att), att.CollectedDate, ref)
+			stats.Errors++
+			continue
+		}
 		windows[window] = append(windows[window], att)
 	}
 	for window, items := range windows {
@@ -689,7 +751,7 @@ func downloadAttachmentsWithSubmitter(ctx context.Context, cmd *cobra.Command, c
 			}
 			record, size, skipped, err := retrieveEvidenceAttachment(ctx, stor, submitter, providerName, task.ID, ref, window, cfg.Storage.DataDir, dir, att, kind, reserved, force)
 			if err != nil {
-				cmd.PrintErrf("Attachment %s: %v\n", att.ID, err)
+				cmd.PrintErrf("%s: %s not saved: %v\n", ref, attachmentLabel(att), err)
 				stats.Errors++
 				continue
 			}
@@ -1456,11 +1518,27 @@ func verifyRecordedFile(dataDir, relativePath, filename, expected string) string
 	return ""
 }
 
-// getWindowFromDate converts a date string (YYYY-MM-DD) to a window identifier (YYYY-Qn)
-func getWindowFromDate(dateStr string) string {
+// attachmentLabel names a submission in a message. The provider chose the
+// file name, so it is quoted.
+func attachmentLabel(att interfaces.Attachment) string {
+	switch {
+	case att.Filename != "":
+		return fmt.Sprintf("attachment %s (%q)", att.ID, att.Filename)
+	default:
+		return "attachment " + att.ID
+	}
+}
+
+// getWindowFromDate converts a collected date (YYYY-MM-DD, or a timestamp that
+// starts with one) to a window identifier (YYYY-Qn). It reports false for a
+// date it cannot read: the period is then unknown, not the current one.
+func getWindowFromDate(dateStr string) (string, bool) {
+	if len(dateStr) > 10 && dateStr[10] == 'T' {
+		dateStr = dateStr[:10]
+	}
 	t, err := time.Parse("2006-01-02", dateStr)
 	if err != nil {
-		t = time.Now()
+		return "", false
 	}
 
 	year := t.Year()
@@ -1478,7 +1556,7 @@ func getWindowFromDate(dateStr string) string {
 		quarter = 4
 	}
 
-	return fmt.Sprintf("%d-Q%d", year, quarter)
+	return fmt.Sprintf("%d-Q%d", year, quarter), true
 }
 
 // provenanceSidecarSuffix is appended to a downloaded file's name to derive its provenance sidecar path.

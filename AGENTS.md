@@ -3,7 +3,7 @@
 This document consolidates our coding, testing, security, and operational best practices for contributors and AI coding agents working in this repository.
 
 Scope
-- Language: Go 1.24+
+- Language: Go 1.26+
 - App: grctool — the local system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are providers. An audit is answered by `grctool request`, `grctool evidence update`, and `grctool evidence package`. Prompt assembly ships; the CLI does not call a model API. A human or external agent writes the narrative.
 - Domains: provider adapters, local master index, CLI commands (Cobra), prompt assembly, infrastructure evidence (Terraform, GitHub, Google Workspace)
 

@@ -214,7 +214,7 @@ This document defines the security requirements for GRCTool, an agentic complian
 - **Acceptance Criteria**:
   - [ ] `govulncheck ./...` runs as part of the CI/CD pipeline
   - [ ] All direct dependencies are pinned to specific versions in `go.mod`
-  - [ ] Go toolchain version is pinned (`go 1.24.0`, `toolchain go1.24.12`)
+  - [ ] Go toolchain version is pinned (`go 1.26.0`, `toolchain go1.27.5`)
   - [ ] Indirect dependencies are tracked in `go.sum` for integrity verification
   - [ ] Dependency updates are reviewed for security implications
 

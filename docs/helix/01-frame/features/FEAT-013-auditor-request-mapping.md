@@ -7,7 +7,7 @@ related: ["FEAT-003", "FEAT-005", "FEAT-007", "FEAT-008", "FEAT-009", "FEAT-010"
 status: "Implemented"
 priority: "P0"
 created: 2026-09-21
-updated: 2026-09-21
+updated: 2026-12-12
 ---
 
 # FEAT-013: Auditor Request Mapping and Evidence Packages
@@ -137,8 +137,8 @@ request` does not run a collection tool.
 | `grctool request unmap AR-0001 ET-0047` | Removes that one link. The task stays in the master index. |
 | `grctool request coverage --period Q1-2026` | Uncovered requests, covered requests with their task refs, and tasks that support no request in that period. |
 | `grctool request suggest --period Q1-2026` | Title-similarity candidates. Writes no mapping. |
-| `grctool request task add --for AR-0001 --name "..." --interval quarterly` | Allocates a new `ET-NNNN` through the evidence-task ledger, maps it to that request, stores no provider external id, and does not write a provider document. |
-| `grctool request task edit ET-0047` | Changes the local `--name` or `--interval` only. No provider document write. |
+| `grctool request task add --for AR-0001 --name "..." --interval quarterly` | Allocates a new `ET-NNNN` through the evidence-task ledger, maps it to that request, stores no provider external id, and does not write a provider document. `--control` (repeatable) and `--framework` set the task's links and framework (FEAT-012). |
+| `grctool request task edit ET-0047` | Changes the local `--name`, `--interval` or `--framework` only. No provider document write. |
 
 Period labels are the ones FEAT-003 already uses (`Q1-2026`, `Annual-2026`).
 A request belongs to one period. The same wording in a later period is a new
@@ -190,9 +190,12 @@ calendar year. If exactly one audit period contains today, it is the default.
 If more than one does, or none does, `--period` is required and the command
 writes nothing.
 
-`--task ET-0047` limits the run to that task. Without `--all-tasks` the task
-must be in the mapped set; otherwise the command fails instead of doing
-nothing.
+The period only selects tasks, so it is not needed when `--task` or
+`--all-tasks` names them.
+
+`--task ET-0047` limits the run to that task. When `--period` is also given
+without `--all-tasks`, the task must be mapped in that period; otherwise the
+command fails instead of doing nothing.
 
 ### Current window
 
@@ -305,6 +308,10 @@ writing. The column says what was included for that row:
 
 The same bytes are written twice: `<output-basename>.csv` next to the zip,
 and `request.csv` at the root of the zip.
+
+Each summary names the tool and source of the collection. Where the collection
+record has none, as for files added with `evidence-writer`, it names what was
+recorded when the files were written (for example `manual`).
 
 ### Zip
 

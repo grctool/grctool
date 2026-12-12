@@ -471,12 +471,14 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 		})
 	}
 
+	reasons := map[string]string{}
 	policies, complete, err := listAll(ctx, "policies", p.client.ListPolicies, func(a AHQPolicy) string { return a.ID })
 	if err != nil {
 		return nil, fmt.Errorf("detect changes: %w", err)
 	}
 	if !complete {
 		partial = append(partial, "policy")
+		reasons["policy"] = "accountablehq ignores paging and gives no total"
 	}
 	for _, ap := range policies {
 		if wanted(ap.UpdatedAt) {
@@ -492,6 +494,7 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 	}
 	if !complete {
 		partial = append(partial, "control")
+		reasons["control"] = "accountablehq ignores paging and gives no total"
 	}
 	for _, ac := range controls {
 		if wanted(ac.UpdatedAt) {
@@ -507,6 +510,7 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 	}
 	if !complete {
 		partial = append(partial, "evidence_task")
+		reasons["evidence_task"] = "accountablehq ignores paging and gives no total"
 	}
 	for _, at := range tasks {
 		if wanted(at.UpdatedAt) {
@@ -522,6 +526,8 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 		DetectedAt: time.Now(),
 		Changes:    changes,
 		Partial:    partial,
+
+		PartialReasons: reasons,
 	}, nil
 }
 

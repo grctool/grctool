@@ -155,6 +155,11 @@ func runPolicyView(cmd *cobra.Command, args []string) error {
 	} else {
 		markdown = formatter.ToMarkdown(policy)
 	}
+	controls, err := storage.GetAllControls()
+	if err != nil {
+		return fmt.Errorf("failed to list controls: %w", err)
+	}
+	markdown += linkedControlsSection(policy, controls)
 
 	// Output markdown
 	if outputFile != "" {

@@ -1,5 +1,10 @@
 # Evidence Submission System Design
 
+> **Status:** this is an early design proposal, not a description of the
+> program. Parts of it were never built, among them a separate validation
+> command, batches and submission history. For the commands that exist, see the
+> [CLI reference](../reference/cli-commands.md).
+
 ## Executive Summary
 
 This document outlines the design for GRCTool's evidence submission system, enabling automated upload of generated compliance evidence back to Tugboat Logic. The design extends the existing evidence generation workflow with submission tracking, validation, and batch operations.
@@ -444,104 +449,14 @@ DELETE /api/org_evidence/{task_id}/submissions/{sub_id}/ Delete submission
 
 ## 7. Command-Line Interface
 
-### New Commands
+The commands that were built:
 
 ```bash
-# Validation commands
-grctool evidence validate ET-0001              # Validate single task
-grctool evidence validate ET-0001 --strict     # Use strict validation mode
-grctool evidence validate --all                # Validate all ready evidence
-grctool evidence validate --window 2025-Q4     # Validate all Q4 evidence
-
-# Submission commands
-grctool evidence submit ET-0001                # Submit single task
-grctool evidence submit ET-0001 --skip-validation  # Skip validation (logs warning)
-grctool evidence submit --batch "Q4 Tasks" ET-0001 ET-0047 ET-0103  # Batch submit
-grctool evidence submit --batch-file batch.yaml    # Submit from batch file
-grctool evidence submit --all --window 2025-Q4     # Submit all Q4 evidence
-
-# Status commands
-grctool evidence status ET-0001                # Check submission status
-grctool evidence status --all                  # Show all submission statuses
-grctool evidence status --batch batch-2025-10-22-143052  # Batch status
-grctool evidence submissions ET-0001           # List all submissions for task
-
-# History commands
-grctool evidence history ET-0001               # View submission history
-grctool evidence history --window 2025-Q4      # History for window
-
-# Batch management
-grctool batch create "Q4 2025" ET-0001 ET-0047  # Create submission batch
-grctool batch list                              # List all batches
-grctool batch show batch-2025-10-22-143052      # Show batch details
-grctool batch submit batch-2025-10-22-143052    # Submit batch
-grctool batch status batch-2025-10-22-143052    # Check batch status
-```
-
-### Example Workflows
-
-**Single Task Submission:**
-```bash
-# 1. Generate evidence
-grctool evidence generate ET-0001
-
-# 2. Validate
-grctool evidence validate ET-0001
-# Output: ✓ All checks passed (15/15)
-#         Completeness: 100%
-#         Ready for submission
-
-# 3. Submit
-grctool evidence submit ET-0001
-# Output: Submitting evidence for ET-0001...
-#         ✓ Uploaded 3 files (2.4 MB)
-#         ✓ Submission accepted (ID: sub-12345)
-#         Status: accepted
-
-# 4. Check status
-grctool evidence status ET-0001
-# Output: Status: accepted
-#         Submitted: 2025-10-22 14:30:52
-#         Reviewed: 2025-10-22 14:31:15
-#         Reviewer: auditor@example.com
-```
-
-**Batch Submission:**
-```bash
-# 1. Create batch
-grctool batch create "Q4 2025 Submissions" \
-    ET-0001 ET-0047 ET-0103 \
-    --window 2025-Q4 \
-    --notes "End of quarter compliance submission"
-
-# Output: Created batch: batch-2025-10-22-143052
-#         Tasks: 3
-#         Window: 2025-Q4
-
-# 2. Validate batch
-grctool evidence validate --batch batch-2025-10-22-143052
-
-# Output: Validating batch: batch-2025-10-22-143052
-#         ✓ ET-0001: 15/15 checks passed
-#         ✓ ET-0047: 15/15 checks passed
-#         ✗ ET-0103: 2 errors, 1 warning
-#           - ERROR: CONTROLS_COVERAGE: Missing evidence for CC6.8
-#           - ERROR: REQUIRED_FILES_PRESENT: File 02_github_perms.md not found
-#           - WARNING: MINIMUM_FILE_COUNT: Only 1 file (recommend 2+)
-
-# 3. Fix issues and re-validate
-grctool evidence generate ET-0103
-grctool evidence validate ET-0103
-
-# 4. Submit batch
-grctool batch submit batch-2025-10-22-143052
-
-# Output: Submitting batch: batch-2025-10-22-143052
-#         [1/3] ET-0001... ✓ accepted (sub-12345)
-#         [2/3] ET-0047... ✓ accepted (sub-12346)
-#         [3/3] ET-0103... ✓ accepted (sub-12347)
-#
-#         Batch complete: 3/3 successful
+grctool evidence evaluate ET-0001 --window 2026-Q4   # Score the evidence
+grctool evidence review ET-0001                      # Read the assessment
+grctool evidence submit ET-0001 --window 2026-Q4 --dry-run   # Show what would be sent
+grctool evidence submit ET-0001 --window 2026-Q4     # Send it to Tugboat Logic
+grctool status task ET-0001                          # See where a task stands
 ```
 
 ## 8. Implementation Plan
@@ -575,7 +490,7 @@ grctool batch submit batch-2025-10-22-143052
 - [ ] Implement retry and error handling
 
 ### Phase 5: CLI Integration (Week 3)
-- [ ] Add `evidence validate` command
+- [ ] Add a validation command (built as `evidence evaluate`)
 - [ ] Add `evidence submit` command
 - [ ] Add `evidence status` command
 - [ ] Add `batch` command group

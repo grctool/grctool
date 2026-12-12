@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2025-10-28 10:33:19 EDT
+**Generated**: 2026-12-12 06:35:01 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -146,50 +146,40 @@ grctool tool github-permissions \
   --repository org/main-repo \
   --output-format csv > /tmp/github-permissions.csv
 
-# Run github-security-features once (for analysis)
+# Run github-security-features once
 grctool tool github-security-features \
   --repository org/main-repo > /tmp/github-security.json
 
-# Run github-workflow-analyzer once (for analysis)
+# Run github-workflow-analyzer once
 grctool tool github-workflow-analyzer \
   --repository org/main-repo > /tmp/github-workflows.json
-
-# Note: JSON outputs are for Claude's analysis only
-# Claude will analyze these and write markdown evidence
 ```
 
-**With Claude Code assistance, save markdown evidence to multiple tasks (root directory)**:
+**Now save to multiple tasks**:
 ```bash
-# Claude analyzes JSON and writes markdown summaries
-# Evidence is saved to root directory of each task
-
-# ET-0047 needs permissions analysis
+# ET-0047 needs permissions
 grctool tool evidence-writer \
   --task-ref ET-0047 \
-  --title "Repository Permissions Analysis" \
-  --file /tmp/permissions_summary.md
-# Saved to: evidence/ET-0047_*/2025-Q4/01_permissions_summary.md
+  --title "Repository Permissions" \
+  --file /tmp/github-permissions.csv
 
-# ET-0048 needs workflow analysis
+# ET-0048 needs workflows
 grctool tool evidence-writer \
   --task-ref ET-0048 \
-  --title "CI/CD Workflows Analysis" \
-  --file /tmp/workflows_summary.md
-# Saved to: evidence/ET-0048_*/2025-Q4/01_workflows_summary.md
+  --title "CI/CD Workflows" \
+  --file /tmp/github-workflows.json
 
-# ET-0049 needs security features analysis
+# ET-0049 needs security features
 grctool tool evidence-writer \
   --task-ref ET-0049 \
-  --title "Security Features Analysis" \
-  --file /tmp/security_summary.md
-# Saved to: evidence/ET-0049_*/2025-Q4/01_security_summary.md
+  --title "Security Features" \
+  --file /tmp/github-security.json
 
-# Also include original source files
+# Multiple tasks can use the same file!
 grctool tool evidence-writer \
-  --task-ref ET-0048 \
-  --title "Deploy Workflow" \
-  --file /path/to/.github/workflows/deploy.yml
-# Saved to: evidence/ET-0048_*/2025-Q4/02_deploy_workflow.yml
+  --task-ref ET-0047 \
+  --title "Security Features" \
+  --file /tmp/github-security.json
 ```
 
 ### Step 5: Handle Terraform Tasks
@@ -200,48 +190,32 @@ grctool tool evidence-writer \
 grctool tool terraform-scanner \
   > /tmp/tf-security-index.csv
 
-# Deep security analysis (for Claude's analysis)
+# Deep security analysis
 grctool tool terraform-hcl-parser \
-  security > /tmp/tf-security-analysis.json
+  security ./terraform/ > /tmp/tf-security-analysis.json
 
-# If using Atmos (for Claude's analysis)
+# If using Atmos
 grctool tool atmos-stack-analyzer \
   > /tmp/tf-atmos-stacks.json
-
-# Note: JSON outputs are analyzed by Claude to write markdown evidence
 ```
 
-**With Claude Code assistance, save evidence to all relevant tasks (root directory)**:
+**Save to all relevant tasks**:
 ```bash
-# Claude analyzes JSON and writes markdown summaries
-# Evidence is saved to root directory of each task
-
 # ET-0023: Infrastructure Security
 grctool tool evidence-writer --task-ref ET-0023 \
-  --title "Security Analysis Summary" --file /tmp/security_summary.md
-# Saved to: evidence/ET-0023_*/2025-Q4/01_security_summary.md
-
+  --title "Security Index" --file /tmp/tf-security-index.csv
 grctool tool evidence-writer --task-ref ET-0023 \
-  --title "Main Terraform Config" --file /path/to/terraform/main.tf
-# Saved to: evidence/ET-0023_*/2025-Q4/02_main.tf
+  --title "Security Analysis" --file /tmp/tf-security-analysis.json
 
 # ET-0024: Configuration Management
 grctool tool evidence-writer --task-ref ET-0024 \
-  --title "Infrastructure Security Summary" --file /tmp/infra_security.md
-# Saved to: evidence/ET-0024_*/2025-Q4/01_infra_security.md
-
+  --title "Security Index" --file /tmp/tf-security-index.csv
 grctool tool evidence-writer --task-ref ET-0024 \
-  --title "Variables Config" --file /path/to/terraform/variables.tf
-# Saved to: evidence/ET-0024_*/2025-Q4/02_variables.tf
+  --title "Atmos Stacks" --file /tmp/tf-atmos-stacks.json
 
 # ET-0025: Encryption Controls
 grctool tool evidence-writer --task-ref ET-0025 \
-  --title "Encryption Controls Analysis" --file /tmp/encryption_analysis.md
-# Saved to: evidence/ET-0025_*/2025-Q4/01_encryption_analysis.md
-
-grctool tool evidence-writer --task-ref ET-0025 \
-  --title "Encryption Config" --file /path/to/terraform/encryption.tf
-# Saved to: evidence/ET-0025_*/2025-Q4/02_encryption.tf
+  --title "Security Analysis" --file /tmp/tf-security-analysis.json
 ```
 
 ### Step 6: Progress Tracking
@@ -253,25 +227,17 @@ grctool status
 
 # Focus on specific task
 grctool status task ET-0047
-
-# Check files in root directory (working area)
-ls evidence/ET-0047_*/2025-Q4/*.md
 ```
 
 **Report to User**:
 > "I've completed evidence generation for 8 tasks:
-> - GitHub Access (ET-0047): ✅ 2 files in root directory
-> - GitHub Workflows (ET-0048): ✅ 2 files in root directory
-> - GitHub Security (ET-0049): ✅ 2 files in root directory
-> - Infrastructure Security (ET-0023): ✅ 3 files in root directory
+> - GitHub Access (ET-0047): ✅ 2 files
+> - GitHub Workflows (ET-0048): ✅ 2 files
+> - GitHub Security (ET-0049): ✅ 2 files
+> - Infrastructure Security (ET-0023): ✅ 3 files
 > ...
 >
-> **Files Location**: All evidence saved to root directory (ready for evaluation/submission)
->
-> **Next Steps**:
-> 1. Evaluate: `grctool evidence evaluate ET-XXXX` (optional)
-> 2. Review: `grctool evidence review ET-XXXX` (optional)
-> 3. Submit: `grctool evidence submit ET-XXXX` (files auto-move to .submitted/)"
+> Next: Run `grctool status` to see updated progress."
 
 ---
 
@@ -334,31 +300,27 @@ grctool evidence generate ET-0049 --window 2025-Q4  # GitHub Security
 grctool evidence generate ET-0023 --window 2025-Q4  # Infrastructure
 grctool evidence generate ET-0024 --window 2025-Q4  # Config Mgmt
 
-# Step 3: Execute GitHub tools (run once, for analysis)
-grctool tool github-permissions --repository org/repo > /tmp/gh-perms.json
+# Step 3: Execute GitHub tools (run once)
+grctool tool github-permissions --repository org/repo > /tmp/gh-perms.csv
 grctool tool github-workflow-analyzer --repository org/repo > /tmp/gh-workflows.json
 grctool tool github-security-features --repository org/repo > /tmp/gh-security.json
 
-# Step 4: Execute Terraform tools (run once, for analysis)
-grctool tool terraform-scanner > /tmp/tf-index.json
-grctool tool terraform-hcl-parser security > /tmp/tf-analysis.json
+# Step 4: Execute Terraform tools (run once)
+grctool tool terraform-scanner > /tmp/tf-index.csv
+grctool tool terraform-hcl-parser security ./terraform/ > /tmp/tf-analysis.json
 
-# Step 5: Analyze JSON outputs and write markdown evidence
-# Claude reads JSON outputs and creates human-readable markdown summaries
-
-# Step 6: Save markdown evidence and source files to applicable tasks
+# Step 5: Save evidence to all applicable tasks
 # GitHub tasks
-grctool tool evidence-writer --task-ref ET-0047 --title "Permissions Analysis" --file /tmp/permissions_summary.md
-grctool tool evidence-writer --task-ref ET-0047 --title "Security Features" --file /tmp/security_summary.md
+grctool tool evidence-writer --task-ref ET-0047 --title "Permissions" --file /tmp/gh-perms.csv
+grctool tool evidence-writer --task-ref ET-0047 --title "Security" --file /tmp/gh-security.json
 
-grctool tool evidence-writer --task-ref ET-0048 --title "Workflows Analysis" --file /tmp/workflows_summary.md
-grctool tool evidence-writer --task-ref ET-0048 --title "Deploy Workflow" --file .github/workflows/deploy.yml
+grctool tool evidence-writer --task-ref ET-0048 --title "Workflows" --file /tmp/gh-workflows.json
 
-grctool tool evidence-writer --task-ref ET-0049 --title "Security Analysis" --file /tmp/security_features.md
+grctool tool evidence-writer --task-ref ET-0049 --title "Security" --file /tmp/gh-security.json
 
 # Terraform tasks
-grctool tool evidence-writer --task-ref ET-0023 --title "Security Summary" --file /tmp/tf_security_summary.md
-grctool tool evidence-writer --task-ref ET-0023 --title "Main Config" --file terraform/main.tf
+grctool tool evidence-writer --task-ref ET-0023 --title "Security" --file /tmp/tf-index.csv
+grctool tool evidence-writer --task-ref ET-0023 --title "Analysis" --file /tmp/tf-analysis.json
 
 grctool tool evidence-writer --task-ref ET-0024 --title "Security" --file /tmp/tf-index.csv
 
@@ -425,11 +387,10 @@ grctool tool github-permissions ... > ET-0002.csv
 # Run once
 grctool tool github-permissions ... > /tmp/permissions.csv
 
-# Save to all 10 tasks (root directory)
+# Save to all 10 tasks
 for task in ET-0001 ET-0002 ... ET-0010; do
   grctool tool evidence-writer --task-ref $task \
     --title "Permissions" --file /tmp/permissions.csv
-  # Each saved to: evidence/ET-XXXX_*/2025-Q4/01_permissions.csv
 done
 ```
 

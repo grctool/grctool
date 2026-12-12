@@ -420,25 +420,17 @@ tools:
 
 ### Environment Variables
 
-**Format**: UPPERCASE with underscores, prefixed with `GRCTOOL_`
+**Format**: UPPERCASE with underscores. grctool reads these:
 
 ```bash
-# Authentication
-GRCTOOL_TUGBOAT_ORG_ID=12345
-GRCTOOL_TUGBOAT_COOKIE="session_cookie_value"
-
-# Storage
-GRCTOOL_DATA_DIR="/custom/data/path"
-GRCTOOL_CACHE_DIR="/custom/cache/path"
-
-# Logging
-GRCTOOL_LOG_LEVEL=debug
-GRCTOOL_LOG_FILE="/var/log/grctool.log"
-
-# Tool-specific
-GRCTOOL_TERRAFORM_TIMEOUT=600
-GRCTOOL_GITHUB_TOKEN="github_pat_..."
+TUGBOAT_BASE_URL          # Tugboat Logic address
+TUGBOAT_ORG_ID            # Tugboat Logic organization
+TUGBOAT_API_KEY           # Tugboat Logic API key
+LOG_LEVEL                 # trace, debug, info, warn or error
+GOOGLE_APPLICATION_CREDENTIALS  # Google service account key file
 ```
+
+Set the data folder in `.grctool.yaml` with `storage.data_dir`.
 
 ## JSON Field Naming
 
@@ -566,7 +558,7 @@ grctool config validate
 # Evidence commands (noun-verb)
 grctool evidence list
 grctool evidence generate
-grctool evidence validate
+grctool evidence evaluate
 
 # Tool commands (descriptive-noun)
 grctool tool terraform-scanner

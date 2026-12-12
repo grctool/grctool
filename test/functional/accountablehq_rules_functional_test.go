@@ -385,7 +385,7 @@ func TestAHQRules_AServerThatIgnoresPagingDeletesNothing(t *testing.T) {
 
 	out := mustAHQSync(t, dir)
 
-	assert.Contains(t, out, "may be incomplete")
+	assert.Contains(t, out, "the policy listing may be incomplete: accountablehq ignores paging and gives no total")
 	assert.False(t, strings.Contains(out, "deleted in"), out)
 }
 

@@ -55,6 +55,8 @@ type ChangeSet struct {
 	// Partial names the entity types whose listing may be incomplete, so an
 	// absent record says nothing about them.
 	Partial []string `json:"partial,omitempty"`
+	// PartialReasons says, by entity type, why a listing may be incomplete.
+	PartialReasons map[string]string `json:"partial_reasons,omitempty"`
 }
 
 // ProviderInfo summarizes a registered provider's state for operator display.

@@ -39,14 +39,14 @@ type EvidenceTaskListOptions struct {
 
 // EvidenceTaskListResponse represents the response structure from Tugboat Logic API
 type EvidenceTaskListResponse struct {
-	MaxPageSize int                   `json:"max_page_size"`
-	PageSize    int                   `json:"page_size"`
-	NumPages    int                   `json:"num_pages"`
-	PageNumber  int                   `json:"page_number"`
-	Count       int                   `json:"count"`
-	Next        *int                  `json:"next"`     // Can be null or integer
-	Previous    *int                  `json:"previous"` // Can be null or integer
-	Results     []models.EvidenceTask `json:"results"`
+	MaxPageSize int                                                `json:"max_page_size"`
+	PageSize    int                                                `json:"page_size"`
+	NumPages    int                                                `json:"num_pages"`
+	PageNumber  int                                                `json:"page_number"`
+	Count       int                                                `json:"count"`
+	Next        *int                                               `json:"next"`     // Can be null or integer
+	Previous    *int                                               `json:"previous"` // Can be null or integer
+	Results     rawList[models.EvidenceTask, *models.EvidenceTask] `json:"results"`
 }
 
 // GetEvidenceTasks retrieves evidence tasks from Tugboat Logic with options

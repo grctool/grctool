@@ -167,7 +167,7 @@ func selectTasks(req UpdateRequest) ([]Task, error) {
 		if !ok {
 			return nil, fmt.Errorf("task %s not found", req.TaskRef)
 		}
-		if !req.AllTasks && !mapped[task.Reference] {
+		if req.Period != "" && !req.AllTasks && !mapped[task.Reference] {
 			return nil, fmt.Errorf("task %s is not mapped to a request in %s", task.Reference, req.Period)
 		}
 		return []Task{task}, nil

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -271,10 +272,15 @@ func (pat *PromptAssemblerTool) buildBasicEvidenceContext(ctx context.Context, t
 	// Convert domain task to models task
 	modelsTask := pat.convertDomainTaskToModels(&interpolatedTask)
 
+	controls, policies, err := pat.linkedDocuments(task, interp)
+	if err != nil {
+		return nil, err
+	}
+
 	evidenceContext := &models.EvidenceContext{
 		Task:             *modelsTask,
-		Controls:         []models.Control{}, // Simplified - not loading related controls
-		Policies:         []models.Policy{},  // Simplified - not loading related policies
+		Controls:         controls,
+		Policies:         policies,
 		ControlSummaries: make(map[string]models.AIControlSummary),
 		PolicySummaries:  make(map[string]models.AIPolicySummary),
 		FrameworkReqs:    pat.extractBasicFrameworkRequirements(task),
@@ -588,4 +594,74 @@ func (pat *PromptAssemblerTool) convertDomainTaskToModels(task *domain.EvidenceT
 			ReferenceID:        task.ReferenceID,
 		},
 	}
+}
+
+// linkedDocuments returns the controls linked to the task and the policies
+// linked to those controls. The prompt names each by its reference, so the
+// reference is what goes in ID.
+func (pat *PromptAssemblerTool) linkedDocuments(task *domain.EvidenceTask, interp interpolation.Interpolator) ([]models.Control, []models.Policy, error) {
+	allControls, err := pat.storage.GetAllControls()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list controls: %w", err)
+	}
+	allPolicies, err := pat.storage.GetAllPolicies()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list policies: %w", err)
+	}
+	text := func(value string) string {
+		if rendered, err := interp.Interpolate(value); err == nil {
+			value = rendered
+		}
+		return strings.Join(strings.Fields(value), " ")
+	}
+	reference := func(ref, id string) string {
+		if ref != "" {
+			return ref
+		}
+		return id
+	}
+
+	var linked []domain.Control
+	for _, control := range allControls {
+		if slices.ContainsFunc(task.Controls, func(v string) bool { return storage.ControlMatches(control, v) }) ||
+			slices.ContainsFunc(task.RelatedControls, func(c domain.Control) bool { return storage.EmbeddedControlMatches(control, c) }) ||
+			slices.ContainsFunc(control.RelatedEvidenceTasks, func(t domain.EvidenceTask) bool { return t.ID == task.ID }) {
+			linked = append(linked, control)
+		}
+	}
+	// A provider may send a link to a control it has not sent.
+	for _, embedded := range task.RelatedControls {
+		if !slices.ContainsFunc(linked, func(c domain.Control) bool { return storage.EmbeddedControlMatches(c, embedded) }) {
+			linked = append(linked, embedded)
+		}
+	}
+	slices.SortFunc(linked, func(a, b domain.Control) int {
+		return strings.Compare(reference(a.ReferenceID, a.ID), reference(b.ReferenceID, b.ID))
+	})
+
+	controls := []models.Control{}
+	for _, control := range linked {
+		controls = append(controls, models.Control{
+			ID: reference(control.ReferenceID, control.ID), Name: text(control.Name), Body: text(control.Description),
+			Category: control.Category, Status: control.Status,
+		})
+	}
+	policies := []models.Policy{}
+	for _, policy := range allPolicies {
+		isLinked := slices.ContainsFunc(policy.Controls, func(c domain.Control) bool {
+			return slices.ContainsFunc(linked, func(l domain.Control) bool { return storage.EmbeddedControlMatches(l, c) })
+		})
+		if !isLinked {
+			continue
+		}
+		description := policy.Description
+		if description == "" {
+			description = policy.Summary
+		}
+		policies = append(policies, models.Policy{
+			ID: models.IntOrString(reference(policy.ReferenceID, policy.ID)), Name: text(policy.Name), Description: text(description),
+		})
+	}
+	slices.SortFunc(policies, func(a, b models.Policy) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	return controls, policies, nil
 }

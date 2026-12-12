@@ -18,6 +18,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -51,9 +52,23 @@ extracting relevant configuration snippets from your infrastructure code.`,
 // Execute adds all child commands to the root command and sets flags appropriately.
 // This is called by main.main(). It only needs to happen once to the rootCmd.
 func Execute() error {
+	writeResultsToStdout(rootCmd)
 	err := rootCmd.Execute()
 	raisePendingEvents()
 	return err
+}
+
+// writeResultsToStdout gives every subcommand stdout as its output: cobra's
+// Print functions otherwise write to stderr, and results belong on stdout. The
+// root is left without one, so that cobra still prints usage after an error to
+// stderr. An output already set, on a command or above it, stands.
+func writeResultsToStdout(parent *cobra.Command) {
+	for _, command := range parent.Commands() {
+		if command.OutOrStderr() == io.Writer(os.Stderr) {
+			command.SetOut(os.Stdout)
+		}
+		writeResultsToStdout(command)
+	}
 }
 
 func init() {

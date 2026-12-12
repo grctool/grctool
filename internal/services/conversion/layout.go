@@ -40,7 +40,7 @@ func (pl *PageLayout) RenderTitlePage(pdf *gopdf.GoPdf) (float64, error) {
 		imageY, err := pl.renderHeaderImage(pdf)
 		if err != nil {
 			// Log warning but continue
-			fmt.Printf("Warning: failed to render header image: %v\n", err)
+			fmt.Fprintf(os.Stderr, "Warning: failed to render header image: %v\n", err)
 		} else {
 			currentY = imageY + 20 // Add spacing after image
 		}

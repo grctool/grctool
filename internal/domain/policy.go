@@ -77,6 +77,10 @@ type Policy struct {
 	ExternalIDs map[string]string `json:"external_ids,omitempty"`
 	// SyncMetadata tracks multi-provider sync state.
 	SyncMetadata *SyncMetadata `json:"sync_metadata,omitempty"`
+	// Answered names the fields a provider's answer carried. It is set only on a
+	// fetched record, never stored: a sync keeps the local value of every field
+	// that is not named. Nil means only non-empty fields were carried.
+	Answered map[string]bool `json:"-" yaml:"-"`
 }
 
 // PolicyVersion represents a version of a policy document

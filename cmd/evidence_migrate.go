@@ -115,8 +115,8 @@ func planMigration(cmd *cobra.Command, store *storage.Storage, dataDir string) e
 	var records []migrationRecord
 	var oldFormatCount int
 
-	cmd.Println("Scanning for directories using old naming format...")
-	cmd.Println()
+	cmd.PrintErrln("Scanning for directories using old naming format...")
+	cmd.PrintErrln()
 
 	var refused []string // folders migrate reports and leaves alone
 	for _, entry := range entries {
@@ -127,7 +127,7 @@ func planMigration(cmd *cobra.Command, store *storage.Storage, dataDir string) e
 		taskRef, form := naming.TaskFolder(evidenceDir, dirName)
 		if form == naming.UnclearFolder {
 			unclear, _ := naming.UnclearFolderReason(evidenceDir, dirName)
-			cmd.Printf("⚠️  Cannot tell which task %s belongs to (%s): %s. Left untouched. %s\n",
+			cmd.PrintErrf("⚠️  Cannot tell which task %s belongs to (%s): %s. Left untouched. %s\n",
 				dirName, strings.Join(unclear.Candidates, " or "), unclear.Reason, unclear.Remedy)
 			refused = append(refused, dirName)
 			continue
@@ -151,7 +151,7 @@ func planMigration(cmd *cobra.Command, store *storage.Storage, dataDir string) e
 			}
 			records = append(records, record)
 
-			cmd.Printf("  ⚠️  Warning: Could not resolve task %s: %v\n", taskRef, err)
+			cmd.PrintErrf("  ⚠️  Warning: Could not resolve task %s: %v\n", taskRef, err)
 
 			if !migrateForce {
 				continue
@@ -300,7 +300,7 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 					return false, err
 				}
 				if link != "" {
-					cmd.Printf("⚠️  %s is a symbolic link; refusing to move through it\n", link)
+					cmd.PrintErrf("⚠️  %s is a symbolic link; refusing to move through it\n", link)
 					refused = append(refused, link)
 					return true, nil
 				}
@@ -314,7 +314,7 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 				return
 			}
 			if err := log.move(evidenceDir, from, to); err != nil {
-				cmd.Printf("❌ Failed to move %s: %v\n", from, err)
+				cmd.PrintErrf("❌ Failed to move %s: %v\n", from, err)
 				failed++
 				return
 			}
@@ -332,7 +332,7 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 			}
 			// Nothing goes into a folder that is another task's, or unclear.
 			if unclear, is := naming.UnclearFolderReason(evidenceDir, newName); is {
-				cmd.Printf("⚠️  Not moving %s into evidence/%s, which is not clearly %s's: %s. %s Left untouched.\n",
+				cmd.PrintErrf("⚠️  Not moving %s into evidence/%s, which is not clearly %s's: %s. %s Left untouched.\n",
 					oldName, newName, record.TaskRef, unclear.Reason, unclear.Remedy)
 				refused = append(refused, oldName+" into "+newName)
 				continue
@@ -400,7 +400,7 @@ func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationR
 		}
 
 		for _, from := range conflicts {
-			cmd.Printf("⚠️  Left untouched, exists in both: %s\n", from)
+			cmd.PrintErrf("⚠️  Left untouched, exists in both: %s\n", from)
 		}
 		if dryRun {
 			cmd.Println("\n**Dry-run mode** - no changes were made.")

@@ -96,16 +96,19 @@ It is not "grctool evidence map" and it is not a collection tool.`,
 	taskAdd.Flags().String("for", "", "request id the new task answers")
 	taskAdd.Flags().String("name", "", "task name")
 	taskAdd.Flags().String("interval", "quarterly", "collection interval")
+	taskAdd.Flags().StringArray("control", nil, "control reference the task supports (repeatable)")
+	taskAdd.Flags().String("framework", "", "framework (SOC2, ISO27001, ...)")
 	_ = taskAdd.MarkFlagRequired("for")
 	_ = taskAdd.MarkFlagRequired("name")
 	taskEdit := &cobra.Command{
 		Use:   "edit <task-ref>",
-		Short: "Change a task's local name or collection interval",
+		Short: "Change a task's local name, collection interval or framework",
 		Args:  cobra.ExactArgs(1),
 		RunE:  runRequestTaskEdit,
 	}
 	taskEdit.Flags().String("name", "", "replacement name")
 	taskEdit.Flags().String("interval", "", "replacement collection interval")
+	taskEdit.Flags().String("framework", "", "set or correct the framework")
 	task.AddCommand(taskAdd, taskEdit)
 
 	cmd.AddCommand(list, add, edit, remove, mapCmd, unmap, coverage, suggest, task)
@@ -284,6 +287,13 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 	if _, findErr := cat.Find(requestID); findErr != nil {
 		return findErr
 	}
+	controlRefs, _ := cmd.Flags().GetStringArray("control")
+	controls, err := resolveControls(store, controlRefs)
+	if err != nil {
+		cmd.SilenceUsage = true
+		return err
+	}
+	framework, _ := cmd.Flags().GetString("framework")
 	for _, w := range alloc.Warnings {
 		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w)
 	}
@@ -292,6 +302,7 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 		ID:                 fmt.Sprintf("local-%d", time.Now().UTC().UnixNano()),
 		Name:               name,
 		CollectionInterval: interval,
+		Framework:          framework,
 	}
 	task.ReferenceID = reg.RegisterTask(task)
 	if saveErr := alloc.Save(); saveErr != nil {
@@ -300,6 +311,11 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 	task.ExternalIDs = nil
 	if saveTaskErr := store.SaveEvidenceTask(task); saveTaskErr != nil {
 		return saveTaskErr
+	}
+	for _, control := range controls {
+		if _, linkErr := changeLinks(store, control, []*domain.EvidenceTask{task}, nil, true); linkErr != nil {
+			return fmt.Errorf("task %s was created, but linking it failed: %w", task.ReferenceID, linkErr)
+		}
 	}
 	req, err := cat.Map(requestID, task.ReferenceID)
 	if err != nil {
@@ -336,10 +352,13 @@ func runRequestTaskEdit(cmd *cobra.Command, args []string) error {
 		if interval, _ := cmd.Flags().GetString("interval"); interval != "" {
 			task.CollectionInterval = interval
 		}
+		if framework, _ := cmd.Flags().GetString("framework"); framework != "" {
+			task.Framework = framework
+		}
 		if saveErr := store.SaveEvidenceTask(task); saveErr != nil {
 			return saveErr
 		}
-		out = map[string]string{"task_ref": task.ReferenceID, "name": task.Name, "interval": task.CollectionInterval}
+		out = map[string]string{"task_ref": task.ReferenceID, "name": task.Name, "interval": task.CollectionInterval, "framework": task.Framework}
 		return nil
 	})
 	if err != nil {

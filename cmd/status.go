@@ -129,7 +129,7 @@ func runStatusDashboard(cmd *cobra.Command, args []string) error {
 	}
 
 	// Perform scan
-	cmd.Println("Scanning evidence directories...")
+	cmd.PrintErrln("Scanning evidence directories...")
 	taskStates, err := scanner.ScanAll(ctx)
 	if err != nil {
 		return fmt.Errorf("scan failed: %w", err)
@@ -251,7 +251,7 @@ func runStatusTask(cmd *cobra.Command, args []string) error {
 	}
 
 	// Scan the specific task
-	cmd.Printf("Scanning task %s...\n", taskRef)
+	cmd.PrintErrf("Scanning task %s...\n", taskRef)
 	taskState, err := scanner.ScanTask(ctx, taskRef)
 	if err != nil {
 		return fmt.Errorf("failed to scan task: %w", err)
@@ -301,7 +301,7 @@ func runStatusTask(cmd *cobra.Command, args []string) error {
 func runStatusScan(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
-	cmd.Println("Scanning evidence directories...")
+	cmd.PrintErrln("Scanning evidence directories...")
 
 	// Initialize scanner
 	scanner, cfg, err := initializeScanner()
@@ -647,10 +647,10 @@ func displayNextSteps(cmd *cobra.Command, taskRef string, task *models.EvidenceT
 		case "validated":
 			cmd.Printf("  - Submit via: grctool evidence submit %s --window %s\n", taskRef, newestWindowName)
 		default:
-			cmd.Printf("  - Validate evidence: grctool evidence validate %s --window %s\n", taskRef, newestWindowName)
+			cmd.Printf("  - Evaluate evidence: grctool evidence evaluate %s --window %s\n", taskRef, newestWindowName)
 		}
 	} else if newestWindow.HasGenerationMeta {
-		cmd.Printf("  - Validate evidence: grctool evidence validate %s --window %s\n", taskRef, newestWindowName)
+		cmd.Printf("  - Evaluate evidence: grctool evidence evaluate %s --window %s\n", taskRef, newestWindowName)
 		cmd.Printf("  - Submit via: grctool evidence submit %s --window %s\n", taskRef, newestWindowName)
 	} else {
 		cmd.Printf("  - Review evidence files in %s\n", newestWindowName)

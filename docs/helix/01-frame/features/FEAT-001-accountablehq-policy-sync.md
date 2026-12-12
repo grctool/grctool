@@ -27,7 +27,7 @@ updated: 2026-12-12
 
 Organizations using AccountableHQ for policy management need their policies synchronized with GRCTool's master index without manual import/export. Today, compliance teams maintain policies in AccountableHQ and separately manage compliance artifacts in GRCTool, leading to drift between systems, duplicated effort, and ambiguous source-of-truth ownership. As GRCTool transitions to system of record (ADR-010), AccountableHQ must become a bidirectional integration target -- policies flow in both directions with conflict detection, audit trails, and configurable automation.
 
-**Implementation status (2026-12-04):** The AccountableHQ `SyncProvider` in
+**Implementation status (2026-12-12):** The AccountableHQ `SyncProvider` in
 `internal/providers/accountablehq/` lists and pushes policies, controls, and
 evidence tasks (`ListControls`, `PushControl`, `ListEvidenceTasks`, and
 `PushEvidenceTask` in `provider.go`, with the same methods on the REST client
@@ -35,7 +35,8 @@ in `http_client.go` and coverage in `provider_test.go`). Conflict detection
 and in-cycle audit logging are in that provider. Remaining scope is
 live-tenant validation, blocked by bead hx-c9966d70 because live AccountableHQ
 credentials are not in this environment. That is not a missing entity-method
-gap.
+gap. The endpoints are assumed from common REST patterns and have only been
+tested against fake servers.
 
 ---
 
@@ -227,6 +228,13 @@ edit made on one side is kept, and edits on both sides are a conflict.
 its file before applying a remote change to it or sending it, so an edit made
 during the run is not written over.
 
+**Fields and links.** A pull changes only the fields the provider holds; every
+other field of the local record, its links included, stays. AccountableHQ holds
+no links between records.
+
+**Unreadable records.** While a local file of a record type cannot be read, no
+remote record of that type is imported.
+
 **Deletion** is not propagated. A record deleted locally is imported again only
 when it changes remotely.
 
@@ -253,12 +261,12 @@ provider syncs it.
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
-| AccountableHQ API changes or deprecation | Medium | High | Version-pin API calls; adapter abstraction isolates changes; VCR tests capture API behavior |
-| Data model mismatches between AccountableHQ and GRCTool | Medium | Medium | Map AccountableHQ fields to GRCTool's policy model with explicit transformation layer; unmappable fields stored as extension metadata |
-| Conflict resolution complexity overwhelms users | Medium | Medium | Default to `newest_wins` for automated sync; surface conflicts clearly in CLI; provide `--dry-run` for all sync operations |
-| AccountableHQ rate limits block bulk import | Low | Medium | Implement exponential backoff and batch chunking; respect rate limit headers; allow configurable concurrency |
+| AccountableHQ API changes or deprecation | Medium | High | Adapter abstraction isolates changes; fake-server tests describe the assumed API |
+| Data model mismatches between AccountableHQ and GRCTool | Medium | Medium | Map AccountableHQ fields to GRCTool's policy model; a pull leaves fields AccountableHQ does not hold as they are |
+| Conflict resolution complexity overwhelms users | Medium | Medium | Default to `manual`; surface conflicts clearly in CLI; provide `--dry-run` for all sync operations |
+| AccountableHQ rate limits block bulk import | Low | Medium | Retry with backoff and honor `Retry-After` |
 | Policy content drift during migration period | Medium | Medium | Phased rollout: import-only first, then enable bidirectional; shadow mode validates sync before going live |
-| Authentication token expiry during long sync | Low | Low | Token refresh logic in adapter; clear error message on auth failure with re-auth instructions |
+| Authentication token expiry during long sync | Low | Low | Authentication is a static API key; an authentication failure fails the run |
 
 ---
 

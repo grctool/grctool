@@ -4,7 +4,7 @@
 
 ---
 
-**Generated**: 2025-10-28 10:33:19 EDT
+**Generated**: 2026-12-12 06:35:01 EST
 **GRCTool Version**: dev
 **Documentation Version**: dev
 
@@ -37,22 +37,6 @@ For each evidence task:
 
 ### 3. Configure GRCTool
 
-**Option A: Use the setup command (recommended)**
-
-```bash
-# Configure collector URL for each task
-grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/"
-grctool evidence setup ET-0047 --collector-url "https://openapi.tugboatlogic.com/api/v0/evidence/collector/806/"
-
-# Interactive mode (prompts for URL)
-grctool evidence setup ET-0001
-
-# Using Tugboat task ID (as displayed in Tugboat UI)
-grctool evidence setup 327992 --collector-url "https://..."
-```
-
-**Option B: Manual configuration**
-
 Add to `.grctool.yaml`:
 ```yaml
 tugboat:
@@ -81,72 +65,38 @@ op run --env-file=".env.tugboat" -- grctool evidence submit ET-0001
 ### Submit Evidence for Single Task
 
 ```bash
-# 1. (Optional) Evaluate first
+# 1. Validate first
 grctool evidence evaluate ET-0047 --window 2025-Q4
 
 # 2. Preview submission (dry-run)
 grctool evidence submit ET-0047 --window 2025-Q4 --dry-run
 
-# 3. Submit (files auto-move from root to .submitted/)
+# 3. Submit
 grctool evidence submit ET-0047 \
   --window 2025-Q4 \
   --notes "Q4 quarterly review"
 ```
 
-**What Happens**:
-1. Command reads files from root directory (e.g., `2025-Q4/01_evidence.md`)
-2. Files are uploaded to Tugboat Logic
-3. **Files automatically move from root to `.submitted/`**
-4. Submission metadata is saved to `.submitted/.submission/submission.yaml`
-5. Root directory is now empty and ready for next collection
-
 ### Submit Manual Evidence
 
-GRCTool can submit ANY files in the root directory:
+GRCTool can submit ANY files in the evidence folder:
 
 ```bash
-# Place files in root directory (NOT in subdirectories)
+# Place files in folder
 cp ~/Documents/policy.pdf data/evidence/ET-0001_Policy/2025-Q4/
 cp ~/Documents/training.xlsx data/evidence/ET-0001_Policy/2025-Q4/
 
-# Submit (evaluates if needed, or skip evaluation)
-grctool evidence submit ET-0001 --window 2025-Q4 --skip-evaluation
+# Submit
+grctool evidence submit ET-0001 --window 2025-Q4 --skip-validation
 ```
-
-**Important**: Only files in the root directory are submitted. Files in `.submitted/`, `archive/`, or other subdirectories are NOT submitted.
 
 ### Bulk Submission
 
 ```bash
-# Submit all evaluated evidence
+# Submit all validated evidence
 for task in ET-0047 ET-0048 ET-0049; do
   grctool evidence submit $task --window 2025-Q4
 done
-```
-
-### Checking Already-Submitted Files
-
-```bash
-# Check if files are already submitted (prevents resubmission)
-ls data/evidence/ET-0047_*/2025-Q4/.submitted/
-
-# Check submission status
-cat data/evidence/ET-0047_*/2025-Q4/.submitted/.submission/submission.yaml
-```
-
-### Resubmitting Evidence
-
-If you need to resubmit evidence:
-
-```bash
-# 1. Move files back from .submitted/ to root
-mv data/evidence/ET-0047_*/2025-Q4/.submitted/*.md data/evidence/ET-0047_*/2025-Q4/
-
-# 2. Make necessary changes
-# Edit files in root directory
-
-# 3. Resubmit (files move back to .submitted/)
-grctool evidence submit ET-0047 --window 2025-Q4
 ```
 
 ---
@@ -158,50 +108,6 @@ grctool evidence submit ET-0047 --window 2025-Q4
 **Not Supported**: html, htm, js, exe, php
 
 ---
-
-## Understanding Evidence Directories
-
-### Root Directory (Working Area)
-
-**Location**: `evidence/ET-XXXX_TaskName/2025-Q4/`
-
-**Purpose**: Active working directory for evidence generation and review
-
-**What Gets Submitted**: ALL files in root directory (excluding subdirectories)
-
-**After Submission**: Files automatically move to `.submitted/`
-
-### .submitted/ Directory (Hidden)
-
-**Location**: `evidence/ET-XXXX_TaskName/2025-Q4/.submitted/`
-
-**Purpose**: Stores evidence after successful submission to prevent resubmission
-
-**Contents**:
-- Evidence files that were uploaded
-- `.submission/submission.yaml` with tracking metadata
-
-**Important**: Files here are NOT submitted again when you run submit command
-
-### archive/ Directory
-
-**Location**: `evidence/ET-XXXX_TaskName/2025-Q4/archive/`
-
-**Purpose**: Evidence synced FROM Tugboat Logic (auditor-approved versions)
-
-**Contents**:
-- Evidence files downloaded from Tugboat
-- `.submission/submission.yaml` with Tugboat metadata
-
-**Important**: This is read-only reference material, NOT uploaded by submit command
-
-### Key Differences
-
-| Directory | Purpose | Submitted? | Source |
-|-----------|---------|------------|--------|
-| **Root** | Working area | YES (then moved) | You create |
-| **.submitted/** | Uploaded files | NO (already submitted) | Moved from root after upload |
-| **archive/** | Synced evidence | NO (from Tugboat) | Downloaded via sync |
 
 ## Troubleshooting
 
@@ -217,17 +123,6 @@ export TUGBOAT_API_KEY="your-key"
 ### Error: collector URL not configured
 **Solution**: Add task mapping to tugboat.collector_urls
 
-### Error: no files found in root directory
-**Solution**: Evidence files must be in root directory, not in subdirectories
-```bash
-# Check for files in root
-ls data/evidence/ET-0047_*/2025-Q4/*.md
-
-# NOT in subdirectories
-ls data/evidence/ET-0047_*/2025-Q4/.submitted/  # Already submitted
-ls data/evidence/ET-0047_*/2025-Q4/archive/     # Synced from Tugboat
-```
-
 ### Error: file extension not supported
 **Solution**: Check file type is in supported list
 
@@ -240,16 +135,6 @@ ls data/evidence/ET-0047_*/2025-Q4/archive/     # Synced from Tugboat
 ### Error: 403 Forbidden
 **Solution**: Verify API key is correct and has permissions
 
-### Warning: Files already submitted
-**Solution**: Files are already in `.submitted/` directory. To resubmit:
-```bash
-# Move files back to root
-mv data/evidence/ET-XXXX_*/2025-Q4/.submitted/*.md data/evidence/ET-XXXX_*/2025-Q4/
-```
-
 ---
 
-**Next Steps**:
-- After submission, files are in `.submitted/` directory
-- Monitor status with `grctool status`
-- Sync approved evidence from Tugboat with `grctool sync` (appears in `archive/`)
+**Next Steps**: After submission, monitor status with `grctool status` and wait for auditor review.

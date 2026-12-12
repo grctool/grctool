@@ -98,11 +98,11 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 **Acceptance Criteria:**
 
-- [x] `grctool evidence generate ET-0001` generates evidence for the specified task
-- [x] Generated evidence addresses the task's requirements and guidance
-- [x] Evidence references related controls and policies by name and ID
-- [x] Output includes a reasoning section explaining how evidence supports the control
-- [x] Evidence is saved to `evidence/ET-0001/<window>/` in the configured format
+- [ ] `grctool evidence generate ET-0001` generates evidence for the specified task (not by itself: it writes the prompt, instructions and template; a person or agent writes the evidence and saves it with `grctool tool evidence-writer`)
+- [ ] Generated evidence addresses the task's requirements and guidance (depends on the person or agent who writes it; not checked by a test)
+- [ ] Evidence references related controls and policies by name and ID (depends on the person or agent who writes it)
+- [ ] Output includes a reasoning section explaining how evidence supports the control (depends on the person or agent who writes it)
+- [x] Evidence is saved to `evidence/ET-0001/<window>/` in the configured format (`TestFEAT009_GenerateAndUpdateShareOneLayout`)
 
 ### US-092: Bulk Evidence Generation [FEAT-009]
 
@@ -112,10 +112,10 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 **Acceptance Criteria:**
 
-- [x] `grctool evidence generate --all` processes all evidence tasks
-- [x] Progress reporting shows which tasks are being processed
-- [x] Individual task failures do not block remaining tasks
-- [x] Summary report shows success/failure counts and any errors
+- [x] `grctool evidence generate --all` processes all evidence tasks (run by hand on two tasks; `TestProcessBulkEvidenceGeneration` is skipped)
+- [x] Progress reporting shows which tasks are being processed (run by hand)
+- [ ] Individual task failures do not block remaining tasks (not tested: `TestProcessBulkEvidenceGeneration` is skipped)
+- [x] Summary report shows success/failure counts and any errors (successful tasks only, run by hand)
 
 ### US-093: Evidence with Tool Data [FEAT-009]
 
@@ -125,10 +125,10 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 **Acceptance Criteria:**
 
-- [x] `--with-tool-data` flag triggers relevant tool execution before AI generation
-- [x] Tool outputs are included in the prompt context
-- [x] Evidence cites specific tool findings (e.g., "Terraform security analyzer found...")
-- [x] Multiple tool outputs are aggregated into a coherent evidence package
+- [x] `--with-tool-data` flag triggers relevant tool execution before AI generation (run by hand on a Terraform task)
+- [x] Tool outputs are included in the prompt context (saved in `.context/tool_outputs/` beside the prompt, not copied into it; run by hand)
+- [ ] Evidence cites specific tool findings (e.g., "Terraform security analyzer found...") (depends on the person or agent who writes it)
+- [ ] Multiple tool outputs are aggregated into a coherent evidence package (each tool writes its own file; combining them is left to the writer)
 
 ### US-094: Window-Based Evidence Management [FEAT-009]
 
@@ -139,7 +139,7 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 **Acceptance Criteria:**
 
 - [x] Evidence is organized in `evidence/<task-id>/<window>/` directories
-- [x] Multiple windows can coexist for the same task
+- [x] Multiple windows can coexist for the same task (run by hand)
 - [x] Each window tracks: collection date, format, validation status
 - [x] Previous windows are preserved when generating new evidence
 
@@ -175,11 +175,11 @@ Even with automated tool data, converting raw infrastructure outputs into audito
 
 | Metric | Target | Status |
 |--------|--------|--------|
-| Generation success rate | ≥80% without manual intervention | Met |
-| Evidence acceptance rate | ≥90% after single review | Met |
-| Generation time (single task) | < 60 seconds | Met |
-| Source attribution | 100% of evidence includes sources | Met |
-| Reasoning transparency | 100% of evidence includes reasoning | Met |
+| Generation success rate | ≥80% without manual intervention | Not measured |
+| Evidence acceptance rate | ≥90% after single review | Not measured |
+| Generation time (single task) | < 60 seconds | Not measured |
+| Source attribution | 100% of evidence includes sources | Not measured |
+| Reasoning transparency | 100% of evidence includes reasoning | Not measured |
 
 ---
 

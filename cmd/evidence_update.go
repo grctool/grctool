@@ -36,7 +36,7 @@ Files in .submitted/ and archive/ count as evidence.
 This command does not submit evidence and it does not call a model.`,
 		RunE: runEvidenceUpdate,
 	}
-	cmd.Flags().String("period", "", "audit period whose mapped tasks are in scope")
+	cmd.Flags().String("period", "", "audit period whose mapped tasks are in scope (not needed with --task or --all-tasks)")
 	cmd.Flags().String("window", "", "override the current window for every selected task")
 	cmd.Flags().String("task", "", "limit the run to one task reference")
 	cmd.Flags().Bool("all-tasks", false, "include tasks that are not mapped to a request")
@@ -50,13 +50,16 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
-	period, err := resolvePeriod(cmd, cfg)
-	if err != nil {
-		return exitCoded(cmd, 2, err)
-	}
 	window, _ := cmd.Flags().GetString("window")
 	taskRef, _ := cmd.Flags().GetString("task")
 	all, _ := cmd.Flags().GetBool("all-tasks")
+	// The period says which tasks are in scope. A run that names them needs none.
+	period := ""
+	if cmd.Flags().Changed("period") || (taskRef == "" && !all) {
+		if period, err = resolvePeriod(cmd, cfg); err != nil {
+			return exitCoded(cmd, 2, err)
+		}
+	}
 	dry, _ := cmd.Flags().GetBool("dry-run")
 	rows, code, err := requests.RunUpdate(cmd.Context(), requests.UpdateRequest{
 		DataDir:  cfg.Storage.DataDir,

@@ -15,6 +15,8 @@
 
 package models
 
+import "encoding/json"
+
 // Policy represents a security policy from Tugboat Logic API
 type Policy struct {
 	ID          IntOrString  `json:"id"`
@@ -25,6 +27,9 @@ type Policy struct {
 	Status      string       `json:"status"`
 	CreatedAt   FlexibleTime `json:"created_at"`
 	UpdatedAt   FlexibleTime `json:"updated_at"`
+
+	// Raw is the list item as the server sent it.
+	Raw json.RawMessage `json:"-"`
 }
 
 // PolicyDetails represents detailed policy information with embeds from Tugboat Logic API
@@ -63,9 +68,9 @@ type PolicyVersion struct {
 
 // PolicyTag represents a tag associated with a policy
 type PolicyTag struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color,omitempty"`
+	ID    IntOrString `json:"id"`
+	Name  string      `json:"name"`
+	Color string      `json:"color,omitempty"`
 }
 
 // AssociationCounts represents various association counts for a policy
@@ -87,21 +92,27 @@ type PolicyUsage struct {
 
 // PolicyAssignee represents a user assigned to a policy
 type PolicyAssignee struct {
-	ID         string       `json:"id"`
-	Name       string       `json:"name"`
-	Email      string       `json:"email"`
-	Role       string       `json:"role"`
-	AssignedAt FlexibleTime `json:"assigned_at"`
+	ID          IntOrString  `json:"id"`
+	Name        string       `json:"name"`
+	Email       string       `json:"email"`
+	Role        string       `json:"role"`
+	AssignedAt  FlexibleTime `json:"assigned_at"`
+	FirstName   string       `json:"first_name,omitempty"`
+	LastName    string       `json:"last_name,omitempty"`
+	DisplayName string       `json:"display_name,omitempty"`
 }
 
 // PolicyReviewer represents a user who reviews a policy
 type PolicyReviewer struct {
-	ID         string       `json:"id"`
-	Name       string       `json:"name"`
-	Email      string       `json:"email"`
-	ReviewedAt FlexibleTime `json:"reviewed_at"`
-	Status     string       `json:"status"`
-	Comments   string       `json:"comments"`
+	ID          IntOrString  `json:"id"`
+	Name        string       `json:"name"`
+	Email       string       `json:"email"`
+	ReviewedAt  FlexibleTime `json:"reviewed_at"`
+	Status      string       `json:"status"`
+	Comments    string       `json:"comments"`
+	FirstName   string       `json:"first_name,omitempty"`
+	LastName    string       `json:"last_name,omitempty"`
+	DisplayName string       `json:"display_name,omitempty"`
 }
 
 // PolicySummary represents a summary view of policies
@@ -111,3 +122,6 @@ type PolicySummary struct {
 	ByStatus    map[string]int `json:"by_status"`
 	LastSync    FlexibleTime   `json:"last_sync"`
 }
+
+// SetRaw keeps the list item as the server sent it.
+func (v *Policy) SetRaw(raw json.RawMessage) { v.Raw = raw }

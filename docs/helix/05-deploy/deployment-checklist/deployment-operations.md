@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-go@v4
         with:
-          go-version: '1.24.12'
+          go-version: '1.27.5'
 
       - name: Run tests
         run: make test-ci
@@ -170,7 +170,7 @@ sudo yum install -y https://packagecloud.io/yourorg/grctool/packages/el/7/grctoo
 #### Container Distribution
 ```dockerfile
 # Dockerfile for containerized distribution
-FROM golang:1.24.12-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 WORKDIR /app
 COPY . .
@@ -265,21 +265,12 @@ performance:
 ```
 
 #### Environment-Specific Configurations
+grctool has no setting for the environment name. Keep one configuration file
+per environment, with its own `storage.data_dir`, and name it on each command.
+
 ```bash
-# Development environment
-export GRCTOOL_ENV=development
-export GRCTOOL_LOG_LEVEL=debug
-export GRCTOOL_DATA_DIR=./dev-data
-
-# Staging environment
-export GRCTOOL_ENV=staging
-export GRCTOOL_LOG_LEVEL=info
-export GRCTOOL_DATA_DIR=/opt/grctool/staging-data
-
-# Production environment
-export GRCTOOL_ENV=production
-export GRCTOOL_LOG_LEVEL=warn
-export GRCTOOL_DATA_DIR=/opt/grctool/data
+grctool --config dev.grctool.yaml config validate
+grctool --config production.grctool.yaml --log-level warn config validate
 ```
 
 ### Configuration Validation
@@ -767,15 +758,8 @@ echo "✅ Maintenance completed"
 
 2. **Performance Issues**
    ```bash
-   # Enable debug logging
-   export GRCTOOL_LOG_LEVEL=debug
-
-   # Run with profiling
-   grctool --profile-cpu=cpu.prof --profile-mem=mem.prof evidence generate ET-0001
-
-   # Analyze profiles
-   go tool pprof cpu.prof
-   go tool pprof mem.prof
+   # Run one command with debug logging
+   grctool --log-level debug evidence generate ET-0001 --window 2026-Q4 --context-only
    ```
 
 3. **Storage Issues**
@@ -931,8 +915,8 @@ echo "✅ Restoration completed"
   ```bash
   # Test evidence generation pipeline
   grctool sync
-  grctool evidence generate ET-0001
-  grctool evidence validate --strict
+  grctool evidence generate ET-0001 --window 2026-Q4 --context-only
+  grctool evidence evaluate ET-0001 --window 2026-Q4
   ```
   - Evidence generation successful
   - Data quality meets standards
@@ -1356,7 +1340,7 @@ if [ $EVIDENCE_FAILURES -gt $ERROR_THRESHOLD ]; then
 fi
 
 # Check data integrity
-if ! grctool evidence validate --all --quiet; then
+if ! grctool sync validate > /dev/null; then
     echo "$(date): CRITICAL - Data integrity check failed" >> $COMPLIANCE_LOG
     # Send critical alert
     curl -X POST "$PAGERDUTY_WEBHOOK" -d "{\"message\": \"GRCTool: Data integrity check failed\"}" || true

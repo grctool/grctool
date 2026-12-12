@@ -37,14 +37,14 @@ type ControlListOptions struct {
 
 // ControlListResponse represents the response structure from Tugboat Logic API
 type ControlListResponse struct {
-	MaxPageSize int              `json:"max_page_size"`
-	PageSize    int              `json:"page_size"`
-	NumPages    int              `json:"num_pages"`
-	PageNumber  int              `json:"page_number"`
-	Count       int              `json:"count"`
-	Next        *int             `json:"next"`     // Can be null or integer
-	Previous    *int             `json:"previous"` // Can be null or integer
-	Results     []models.Control `json:"results"`  // The actual controls are in 'results'
+	MaxPageSize int                                      `json:"max_page_size"`
+	PageSize    int                                      `json:"page_size"`
+	NumPages    int                                      `json:"num_pages"`
+	PageNumber  int                                      `json:"page_number"`
+	Count       int                                      `json:"count"`
+	Next        *int                                     `json:"next"`     // Can be null or integer
+	Previous    *int                                     `json:"previous"` // Can be null or integer
+	Results     rawList[models.Control, *models.Control] `json:"results"`  // The actual controls are in 'results'
 }
 
 // GetControls retrieves controls from Tugboat Logic with options

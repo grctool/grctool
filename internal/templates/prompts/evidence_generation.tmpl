@@ -60,12 +60,8 @@ Provide ONLY the evidence artifacts listed below. Do NOT include analysis, inter
 {{- end}}
 {{- else if .Controls}}
 **Target Controls**:
-{{- range $i, $control := .Controls}}
-{{- if ge $i 5}}
-... and {{len $.Controls | add -5}} more controls (see task details)
-{{- break}}
-{{- end}}
-- **[{{.ID}}] {{.Name}}** - {{.Body | truncate 200}}
+{{- range .Controls}}
+- **[{{.ID}}] {{.Name}}**{{if .Body}} - {{.Body | truncate 500}}{{end}}
 {{- end}}
 {{- end}}
 
@@ -81,12 +77,8 @@ Provide ONLY the evidence artifacts listed below. Do NOT include analysis, inter
 {{- end}}
 {{- else if .Policies}}
 **Relevant Policies**:
-{{- range $i, $policy := .Policies}}
-{{- if ge $i 3}}
-... and {{len $.Policies | add -3}} more policies (see task details)
-{{- break}}
-{{- end}}
-- **[{{.ID.String}}] {{.Name}}** - {{.Description | truncate 150}}
+{{- range .Policies}}
+- **[{{.ID.String}}] {{.Name}}**{{if .Description}} - {{.Description | truncate 300}}{{end}}
 {{- end}}
 {{- end}}
 

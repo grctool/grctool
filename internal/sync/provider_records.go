@@ -109,9 +109,12 @@ func (c *cycle) reportMissing(ctx context.Context, changes *interfaces.ChangeSet
 	}
 	entries := changes.Changes
 	for _, kind := range changes.Partial {
+		reason := changes.PartialReasons[kind]
+		if reason == "" {
+			reason = c.name + " did not confirm the full inventory"
+		}
 		c.result.Notes = append(c.result.Notes, fmt.Sprintf(
-			"the %s listing may be incomplete: %s did not confirm the full inventory; no %s is reported as deleted from it",
-			kind, c.name, kind))
+			"the %s listing may be incomplete: %s; no %s is reported as deleted from it", kind, reason, kind))
 	}
 	seen := make(map[string]bool, len(entries))
 	for _, entry := range entries {

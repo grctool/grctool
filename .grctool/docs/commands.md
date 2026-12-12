@@ -1,0 +1,132 @@
+# Commands
+
+Generated from the grctool command tree. Each line is a command `grctool <path> --help` accepts.
+
+- `grctool agent-context` — Display detailed documentation for AI agents
+- `grctool auth` — Manage Tugboat Logic authentication
+- `grctool auth login` — Authenticate with Tugboat Logic via Safari
+- `grctool auth logout` — Remove stored Tugboat Logic credentials
+- `grctool auth status` — Check authentication status for all providers
+- `grctool completion` — Generate the autocompletion script for the specified shell
+- `grctool completion bash` — Generate the autocompletion script for bash
+- `grctool completion fish` — Generate the autocompletion script for fish
+- `grctool completion powershell` — Generate the autocompletion script for powershell
+- `grctool completion zsh` — Generate the autocompletion script for zsh
+- `grctool config` — Configuration management commands
+- `grctool config init` — Initialize configuration file
+- `grctool config show` — Show the current configuration with secrets redacted
+- `grctool config validate` — Validate configuration file
+- `grctool control` — Manage and view controls
+- `grctool control add` — Create a control locally with a framework reference
+- `grctool control import` — Import controls from a JSON file (one object or an array; - reads stdin)
+- `grctool control link` — Link a control to evidence tasks and policies
+- `grctool control list` — List all controls
+- `grctool control unlink` — Remove links between a control and evidence tasks or policies
+- `grctool control view` — View a control in markdown format
+- `grctool evidence` — Evidence generation and management tools
+- `grctool evidence collections` — List stored collections for a request or a task
+- `grctool evidence download` — Download evidence submissions from a configured provider
+- `grctool evidence evaluate` — Evaluate evidence against task requirements
+- `grctool evidence generate` — Generate evidence using coordinated tools
+- `grctool evidence list` — List evidence tasks
+- `grctool evidence map` — Map relationships between evidence tasks, controls, and policies
+- `grctool evidence migrate` — Migrate evidence directories from old naming format to new format
+- `grctool evidence package` — Answer an auditor request list with an annotated list and a zip
+- `grctool evidence review` — Review generated evidence
+- `grctool evidence setup` — Configure collector URL for evidence submission
+- `grctool evidence submit` — Submit evidence to Tugboat Logic
+- `grctool evidence update` — Capture and evaluate evidence missing from the current window
+- `grctool evidence verify-downloads` — Verify checksums for retrieved evidence
+- `grctool evidence view` — View an evidence task in markdown format
+- `grctool index` — Query the master index of compliance entities
+- `grctool index list` — List entities in the master index with external IDs and sync state
+- `grctool index lookup` — Resolve a provider external ID to its master-index entity
+- `grctool init` — Initialize configuration file
+- `grctool lifecycle` — Manage compliance entity lifecycles
+- `grctool lifecycle status` — Show lifecycle status of entities
+- `grctool lifecycle transition` — Transition an entity to a new lifecycle state
+- `grctool migrate` — Migrate on-disk JSON files to use string IDs
+- `grctool policy` — Manage and view policies
+- `grctool policy add` — Create a policy locally; the reference is allocated through the ledger
+- `grctool policy import` — Import policies from a JSON file (one object or an array; - reads stdin)
+- `grctool policy list` — List available policies
+- `grctool policy view` — View a policy in markdown format
+- `grctool provider` — Manage compliance data providers
+- `grctool provider status` — Show registered providers with capabilities and health
+- `grctool request` — Maintain auditor requests and the local evidence-task set
+- `grctool request add` — Add an auditor request without creating an evidence task
+- `grctool request coverage` — Show uncovered requests, covered requests, and unused tasks
+- `grctool request edit` — Correct a request statement or notes
+- `grctool request list` — List auditor requests for a period
+- `grctool request map` — Map an existing evidence task onto a request
+- `grctool request remove` — Drop a request and its mappings without deleting tasks
+- `grctool request suggest` — Suggest task matches without recording them
+- `grctool request task` — Add or edit a local evidence task
+- `grctool request task add` — Allocate a local evidence task and map it to a request
+- `grctool request task edit` — Change a task's local name, collection interval or framework
+- `grctool request unmap` — Remove one mapping
+- `grctool schedule` — Manage evidence collection schedules
+- `grctool schedule list` — List all configured schedules
+- `grctool schedule run` — Execute due schedules
+- `grctool schedule status` — Show schedule status and what's due
+- `grctool status` — Show evidence generation status
+- `grctool status scan` — Force rescan of evidence directories
+- `grctool status task` — Show detailed status for a specific evidence task
+- `grctool sync` — Synchronize data from Tugboat Logic
+- `grctool sync audit-log` — Query the provider sync audit trail
+- `grctool sync provider` — Run a bidirectional sync cycle for a registered provider
+- `grctool sync status` — Show entity-level sync freshness, conflicts, and staleness
+- `grctool sync summary` — Show sync summary and statistics
+- `grctool sync validate` — Validate synchronized data integrity
+- `grctool terraform-index` — Manage Terraform security indices for fast evidence collection
+- `grctool terraform-index build` — Build or rebuild the Terraform security index
+- `grctool terraform-index clear` — Clear the Terraform security index
+- `grctool terraform-index query` — Query the Terraform security index
+- `grctool terraform-index status` — Show Terraform index status and health
+- `grctool terraform-index validate` — Validate Terraform index integrity
+- `grctool tool` — Evidence assembly tools with standardized JSON output
+- `grctool tool atmos-stack-analyzer` — Analyzes Atmos stack configurations and multi-environment Terraform deployments for security compliance
+- `grctool tool atmos-stack-analyzer compliance` — Analyze Atmos stacks for compliance framework alignment
+- `grctool tool atmos-stack-analyzer drift` — Analyze configuration drift between Atmos environments
+- `grctool tool atmos-stack-analyzer security` — Security-focused analysis of Atmos stack configurations
+- `grctool tool context` — AI context generation tools
+- `grctool tool context all` — Generate all context types
+- `grctool tool context deps` — Generate dependency relationship graph
+- `grctool tool context interfaces` — Map all Go interfaces and implementations
+- `grctool tool context summary` — Generate codebase summary for AI agents
+- `grctool tool control-summary-generator` — Generate focused control summaries for evidence tasks
+- `grctool tool docs-reader` — Search and analyze documentation files
+- `grctool tool evidence-relationships` — Map evidence task relationships
+- `grctool tool evidence-task-details` — Retrieve detailed evidence task information
+- `grctool tool evidence-task-list` — List evidence tasks with filtering capabilities
+- `grctool tool evidence-writer` — Write evidence files with window management and collection planning
+- `grctool tool github-deployment-access` — Extract deployment environment access controls and protection rules for SOC2 audit evidence
+- `grctool tool github-permissions` — Extract comprehensive repository access controls and permissions for SOC2 audit evidence
+- `grctool tool github-review-analyzer` — Analyze GitHub pull request reviews and approval processes for change management evidence
+- `grctool tool github-searcher` — Search GitHub repositories for security evidence
+- `grctool tool github-security-features` — Extract repository security feature configuration for SOC2 audit evidence
+- `grctool tool github-workflow-analyzer` — Analyze GitHub Actions workflows for CI/CD security evidence and deployment controls
+- `grctool tool google-workspace` — Extract evidence from Google Workspace documents including Drive, Docs, Sheets, and Forms
+- `grctool tool list` — List available evidence assembly tools
+- `grctool tool name-generator` — Generate concise, filesystem-friendly names for documents
+- `grctool tool policy-summary-generator` — Generate focused policy summaries for evidence tasks
+- `grctool tool prompt-assembler` — Generate comprehensive evidence collection prompts
+- `grctool tool stats` — Show tool registry statistics
+- `grctool tool terraform-hcl-parser` — Comprehensive HCL parser for Terraform manifests with infrastructure topology analysis
+- `grctool tool terraform-hcl-parser analyze` — Quick Terraform HCL analysis with smart defaults
+- `grctool tool terraform-hcl-parser security` — Security-focused analysis of Terraform configurations
+- `grctool tool terraform-hcl-parser topology` — Analyze infrastructure topology and high availability patterns
+- `grctool tool terraform-hcl-parser validate` — Validate Terraform HCL syntax and report parsing issues
+- `grctool tool terraform-scanner` — Enhanced Terraform configuration scanner with filtering and pattern matching
+- `grctool tool-management` — Evidence generation and management tools
+- `grctool tool-management evidence-generator` — Generate evidence from multiple data sources
+- `grctool tool-management evidence-validator` — Validate evidence completeness and quality
+- `grctool tool-management grctool-run` — Execute allowlisted grctool commands
+- `grctool tool-management storage-read` — Safe file read operations
+- `grctool tool-management storage-write` — Safe file write operations
+- `grctool tool-management tugboat-sync` — Wrapper for tugboat sync with JSON output
+- `grctool update` — Check for and install grctool updates
+- `grctool update check` — Check for available updates
+- `grctool update install` — Install the latest version
+- `grctool validate-data` — Validate the completeness and quality of synchronized data
+- `grctool version` — Display version information

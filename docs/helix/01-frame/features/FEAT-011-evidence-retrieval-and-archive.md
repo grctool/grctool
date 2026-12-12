@@ -7,7 +7,7 @@ related: ["FEAT-007", "FEAT-009", "FEAT-010", "FEAT-004", "prd"]
 status: "Implemented"
 priority: "P1"
 created: 2026-08-27
-updated: 2026-08-27
+updated: 2026-12-12
 backfill: true
 ---
 
@@ -285,7 +285,7 @@ Retrieval now rejects malformed windows, supports configurable category keywords
 
 - Pushing evidence to a provider (see FEAT-010)
 - Live tenant validation for non-Tugboat providers
-- Bulk archive of submissions across all tasks as part of `grctool sync` — that path exists in `SyncService.syncSubmissions` and belongs to FEAT-007
+- Bulk archive of submissions across all tasks as part of `grctool sync`, which belongs to FEAT-007 (FR-012). It saves through this feature's retrieval code, so the rules here apply: a submission marked deleted at the provider is not retrieved, and one with an unreadable collected date is counted as not saved, not filed under the current quarter
 - Deduplicating an artifact that appears under several tasks or windows
 - Redaction or classification of retrieved artifacts
 - Deleting or pruning archived evidence

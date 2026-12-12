@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -162,7 +163,7 @@ func init() {
 	// Build command flags
 	buildCmd.Flags().BoolVar(&buildForce, "force", false, "Force rebuild even if index is fresh")
 	buildCmd.Flags().StringSliceVar(&buildPaths, "paths", nil, "Additional paths to scan (supplements config)")
-	buildCmd.Flags().StringVar(&buildOutputPath, "output", "", "Custom output path for index file")
+	buildCmd.Flags().StringVar(&buildOutputPath, "output", "", "also write a copy of the index to this path")
 
 	// Query command flags
 	queryCmd.Flags().StringVar(&queryControl, "control", "", "Query by SOC2 control code (e.g., CC6.8)")
@@ -178,7 +179,10 @@ func init() {
 // runBuild builds the Terraform security index
 func runBuild(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	cfg := getConfigFromContext(ctx)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load configuration: %w", err)
+	}
 	log := getLoggerFromContext(ctx)
 
 	log.Info("Building Terraform security index...")
@@ -195,15 +199,12 @@ func runBuild(cmd *cobra.Command, args []string) error {
 
 	log.Debug("Scan paths", logger.Field{Key: "paths", Value: scanPaths})
 
-	// Determine index path
-	indexPath := buildOutputPath
-	if indexPath == "" {
-		cacheDir := cfg.Storage.CacheDir
-		if cacheDir == "" {
-			cacheDir = ".cache"
-		}
-		indexPath = filepath.Join(cacheDir, "terraform", terraform.IndexFileName)
+	// The indexer scans what the configuration names, --paths included.
+	cfg.Evidence.Tools.Terraform.ScanPaths = scanPaths
+	if cfg.Storage.CacheDir == "" {
+		cfg.Storage.CacheDir = ".cache"
 	}
+	indexPath := filepath.Join(cfg.Storage.CacheDir, "terraform", terraform.IndexFileName)
 
 	// Create indexer
 	indexer := terraform.NewSecurityAttributeIndexer(cfg, log)
@@ -215,6 +216,13 @@ func runBuild(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to build index: %w", err)
 	}
 	duration := time.Since(start)
+	// The other subcommands read the index in the cache directory; --output
+	// asks for a copy as well.
+	if buildOutputPath != "" {
+		if err := terraform.NewIndexStorage(buildOutputPath, log).SaveIndex(persistedIndex); err != nil {
+			return fmt.Errorf("failed to write %s: %w", buildOutputPath, err)
+		}
+	}
 
 	// Display results
 	fmt.Printf("\n✅ Index built successfully\n\n")
@@ -223,6 +231,9 @@ func runBuild(cmd *cobra.Command, args []string) error {
 	fmt.Printf("  Total Files:     %d\n", persistedIndex.Metadata.TotalFiles)
 	fmt.Printf("  Build Duration:  %v\n", duration.Round(time.Millisecond))
 	fmt.Printf("  Index Path:      %s\n", indexPath)
+	if buildOutputPath != "" {
+		fmt.Printf("  Copy:            %s\n", buildOutputPath)
+	}
 	fmt.Printf("  Index Version:   %s\n", persistedIndex.Version)
 
 	if persistedIndex.Statistics != nil {
@@ -249,7 +260,10 @@ func runBuild(cmd *cobra.Command, args []string) error {
 // runStatus shows index status
 func runStatus(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	cfg := getConfigFromContext(ctx)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load configuration: %w", err)
+	}
 	log := getLoggerFromContext(ctx)
 
 	// Determine index path
@@ -306,7 +320,10 @@ func runStatus(cmd *cobra.Command, args []string) error {
 // runQuery queries the index
 func runQuery(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	cfg := getConfigFromContext(ctx)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load configuration: %w", err)
+	}
 	log := getLoggerFromContext(ctx)
 
 	// Validate that at least one query parameter is provided
@@ -430,7 +447,10 @@ func runQuery(cmd *cobra.Command, args []string) error {
 // runClear clears the index
 func runClear(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	cfg := getConfigFromContext(ctx)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load configuration: %w", err)
+	}
 	log := getLoggerFromContext(ctx)
 
 	// Determine index path
@@ -450,7 +470,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 
 	// Confirm deletion
 	if !clearYes {
-		fmt.Printf("Are you sure you want to delete the index at %s? [y/N] ", indexPath)
+		fmt.Fprintf(os.Stderr, "Are you sure you want to delete the index at %s? [y/N] ", indexPath)
 		var response string
 		_, _ = fmt.Scanln(&response) // #nosec G104 -- With no reply the empty response cancels deletion.
 		if strings.ToLower(response) != "y" && strings.ToLower(response) != "yes" {
@@ -471,7 +491,10 @@ func runClear(cmd *cobra.Command, args []string) error {
 // runValidate validates the index
 func runValidate(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	cfg := getConfigFromContext(ctx)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load configuration: %w", err)
+	}
 	log := getLoggerFromContext(ctx)
 
 	// Determine index path
@@ -489,7 +512,7 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("index does not exist")
 	}
 
-	fmt.Println("Validating index...")
+	fmt.Fprintln(os.Stderr, "Validating index...")
 
 	// Try to load index
 	index, err := storage.LoadIndex()
@@ -539,16 +562,6 @@ func runValidate(cmd *cobra.Command, args []string) error {
 
 	fmt.Println("\n✅ Index validation passed")
 	return nil
-}
-
-// Helper functions to get config and logger from context
-func getConfigFromContext(ctx context.Context) *config.Config {
-	cfg := appcontext.GetConfig(ctx)
-	if cfg == nil {
-		// Return default config if not in context
-		return &config.Config{}
-	}
-	return cfg.(*config.Config)
 }
 
 func getLoggerFromContext(ctx context.Context) logger.Logger {

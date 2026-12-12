@@ -11,6 +11,11 @@ updated: 2026-03-17
 
 # SD-002: Google Drive Sync Adapter
 
+**Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.**
+
 ## Overview
 
 This solution design extends GRCTool's Google Workspace integration with write-back capability, enabling bidirectional synchronization between GRCTool's master index and Google Drive. The existing `GoogleWorkspaceTool` (`internal/tools/google_workspace.go`) remains unchanged as a read-only evidence extraction tool. A new `GDriveSyncAdapter` implements the standard adapter interface (ADR-006) to handle outbound publishing, inbound change detection, and bidirectional reconciliation.
@@ -239,7 +244,7 @@ For each tracked artifact, the sync algorithm determines one of four states:
 |---------------|----------------|-------|--------|
 | No | No | `in_sync` | No action |
 | Yes | No | `local_ahead` | Export local changes to Drive |
-| No | Yes | `remote_ahead` | Import remote changes to local |
+| No | Yes | `remote_ahead` | Import remote changes to local. The name or content of an existing policy only once accepted (`--accept`). An edited Doc is overwritten only by `--keep-local`. |
 | Yes | Yes | `conflict` | Apply conflict resolution policy |
 
 ### Sync Cycle

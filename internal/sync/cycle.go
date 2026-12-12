@@ -51,6 +51,8 @@ type cycle struct {
 	// waiting the entities not created because of it.
 	partial []string
 	waiting map[string][]string
+	// usedAccept names the acceptances that matched a change.
+	usedAccept []string
 }
 
 // pullItem pairs a change to apply with the local content hash it replaces,
@@ -59,6 +61,8 @@ type pullItem struct {
 	entry      interfaces.ChangeEntry
 	beforeHash string
 	replayed   bool
+	note       string // why a change waits, for its report
+	conflict   bool   // both sides differ, whatever applying would change
 	// compared is the revision of the local entity the decision was made
 	// about, empty when there was none.
 	compared string
@@ -137,6 +141,13 @@ func (o *SyncOrchestrator) syncProvider(ctx context.Context, providerName string
 		}
 	}
 
+	if len(o.keep) > 0 {
+		c.indexLinks()
+		c.keepLocal(ctx)
+		c.result.Duration = time.Since(start)
+		return c.result, nil
+	}
+
 	// With a last synced copy to compare against, every record is looked at: a
 	// time window can hide a change made in the same second as the last run, or
 	// by a server with a slower clock.
@@ -164,6 +175,7 @@ func (o *SyncOrchestrator) syncProvider(ctx context.Context, providerName string
 	pulls = c.resolve(ctx, conflicts, pulls)
 	c.applyPulls(ctx, pulls)
 	c.reportCreates(lost, changeSet.Changes)
+	c.unusedAcceptances()
 
 	// Detect only reports remote changes, so a locally created entity is never
 	// pushed unless we walk local storage. Bidirectional (the default) must do
@@ -388,6 +400,12 @@ func (c *cycle) classifyTracked(ctx context.Context, change interfaces.ChangeEnt
 		c.withdraw(key, local) // only the local side can have changed
 		return
 	}
+	// Without a local edit, a change that waits for the operator is no
+	// conflict, however badly it merges.
+	if c.confirms(local) && len(ChangedFields(base, localFields)) == 0 {
+		*pulls = append(*pulls, pull)
+		return
+	}
 	if _, lost, err := c.mergePull(change, local, record.Entity); len(lost) > 0 || err != nil {
 		*conflicts = append(*conflicts, c.both(change, local, record))
 		return
@@ -516,6 +534,9 @@ func (c *cycle) resolve(ctx context.Context, conflicts []pendingConflict, pulls 
 			}
 		}
 		res := NewConflictResolver(policy).Resolve(conflict)
+		if !c.resolveConfirmed(p, policy, res.Winner, &pulls) {
+			continue
+		}
 		var lost []string
 		if p.record != nil {
 			var mergeErr error
@@ -703,6 +724,7 @@ func (c *cycle) manual(ctx context.Context, p pendingConflict, localFields map[s
 		c.runLog.Entries[len(c.runLog.Entries)-1].Resolution = string(ConflictPolicyManual)
 	}
 	c.runLog.annotate(fieldChanges(names, localFields, remote), note)
+	c.offerAccept(p)
 
 	c.setPending(p.change)
 	if p.local != nil && c.tracking() {
@@ -725,6 +747,10 @@ func (c *cycle) applyPulls(ctx context.Context, pulls []pullItem) {
 	created := map[int]*newRecord{}
 	for i, item := range pulls {
 		entry := item.entry
+		// What a batch of this run has just stored is nobody's earlier text.
+		if created[i] == nil && c.holdForAccept(ctx, &item) {
+			continue
+		}
 		if !c.o.direction.AllowsPull() {
 			c.result.SkippedCount++
 			if c.tracking() {

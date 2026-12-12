@@ -1,631 +1,249 @@
 # GRCTool
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8?logo=go)](go.mod)
-[![Go Report Card](https://goreportcard.com/badge/github.com/grctool/grctool)](https://goreportcard.com/report/github.com/grctool/grctool)
-[![GitHub Release](https://img.shields.io/github/v/release/grctool/grctool)](https://github.com/grctool/grctool/releases)
-[![codecov](https://codecov.io/gh/grctool/grctool/branch/main/graph/badge.svg)](https://codecov.io/gh/grctool/grctool)
+[![Go Version](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go)](go.mod)
 [![CI Status](https://github.com/grctool/grctool/workflows/Continuous%20Integration/badge.svg)](https://github.com/grctool/grctool/actions?query=workflow%3A%22Continuous+Integration%22)
 
-GRCTool is the local system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are providers. The local master index is authoritative: GRCTool-native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys, and provider-native identifiers are external IDs. Compliance platforms are providers the CLI syncs with, not the authority it mirrors.
+GRCTool is a command line manager for your security documents: policies,
+controls, evidence tasks and auditor requests, and the links between them. It
+keeps them as files in a directory you own.
 
-An audit is answered by `grctool request`, `grctool evidence update`, and `grctool evidence package`. Prompt assembly ships. GRCTool does not call a model API. A human or external agent writes the narrative.
+**You need no compliance platform, account or API key to use it.** Tugboat
+Logic, AccountableHQ and Google Drive are optional providers.
 
-## Table of Contents
+GRCTool calls no AI model. It builds the prompt and the context for a task. You,
+or your agent, write the narrative.
 
-- [Documentation](#-documentation)
-- [Features](#features)
-- [Demo](#-demo)
-- [Quick Start](#quick-start)
-- [Configuration](#configuration)
-- [Usage](#usage)
-- [Development](#development)
-- [Contributing](#contributing)
-- [Security](#security)
-- [Community](#community)
-- [License](#license)
+## Install
 
-## 📚 Documentation
-
-**Complete documentation is available in the [`docs/`](docs/index.md) directory**
-
-### User Documentation
-- **Quick Start** - See [Installation](#installation) and [Initial Setup](#initial-setup) sections below
-- **[User Guide](docs/)** - Full documentation for configuration and usage
-- **[Product Requirements (PRD)](docs/helix/01-frame/prd/requirements.md)** - Vision, goals, and success metrics
-- **[Feature Documentation](docs/features/)** - Evidence collection, integrations, and prompt assembly
-
-### Developer Documentation
-- **[Architecture Guide](docs/ARCHITECTURE.md)** - System design, patterns, and data flow
-- **[Development Guide](docs/04-Development/)** - Development setup, coding standards, and testing
-- **[Contributing Guide](CONTRIBUTING.md)** - How to contribute to the project
-- **[Changelog](CHANGELOG.md)** - Release history and changes
-
-### Project Policies
-- **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community guidelines
-- **[Security Policy](SECURITY.md)** - Vulnerability reporting and security practices
-- **[License](LICENSE)** - Apache 2.0 license terms
-
-## Features
-
-- **Local system of record**: Policies, controls, and evidence live in a local master index. Native reference IDs (`POL-NNNN`, `ET-NNNN`) are the primary keys. Provider-native identifiers are external IDs. Reference ledgers allocate those IDs append-only, and ledger persistence is atomic.
-- **Providers**: Tugboat Logic, AccountableHQ, and Google Drive are registered providers. Tugboat is read-only. AccountableHQ and Google Drive are bidirectional. What a sync may do follows the capability the provider declares, not its name.
-- **Auditor requests**: `grctool request` keeps the auditor's list, maps provider-prepopulated tasks onto it, and adds local tasks where the ask is not covered.
-- **Evidence in the current window**: `grctool evidence update` captures evidence for mapped tasks that have none in the current collection window, summarizes it, and evaluates it.
-- **Evidence package**: `grctool evidence package` answers the list with a summary of what was included and a zip with one folder of description and raw data per requested item. Each collection is recorded against that evidence's collection schedule.
-- **Prompt assembly**: The CLI assembles prompts, tool outputs, and source attribution. It does not call a model API. A human or external agent writes the narrative.
-- **Not in this boundary**: Interactive conflict adjudication, multi-framework expansion, first-party LLM synthesis, bidirectional Tugboat document sync, a web UI, and an integration marketplace.
-
-## 🎬 Demo
-
-See GRCTool in action! This screencast demonstrates the complete evidence assembly workflow from policies to infrastructure:
-
-### What's Demonstrated
-
-1. 📋 **Evidence Discovery** - List and examine evidence tasks
-2. 🔗 **Relationship Mapping** - Connect tasks, controls, and policies
-3. 📝 **Context Generation** - Create control summaries with actual file previews
-4. 🐙 **GitHub Evidence** - Extract repository permissions, workflows, and security features
-5. 🏗️ **Terraform Scanning** - Analyze infrastructure configurations and security controls
-6. 📂 **Evidence Review** - View generated markdown evidence with previews
-
-### Watch the Demo
-
-**Option 1: Play locally** (recommended for best experience)
+The commands below are for v0.1.0. It is not released yet, so build from source.
+You need Go 1.26 or newer.
 
 ```bash
-# Clone the repository
 git clone https://github.com/grctool/grctool.git
 cd grctool
-
-# Install asciinema (if needed)
-brew install asciinema  # macOS
-# or: apt install asciinema  # Ubuntu/Debian
-
-# Play the demo
-asciinema play grctool-evidence-demo.cast
-```
-
-**Option 2: View on the web**
-
-Upload the demo to view online:
-```bash
-asciinema upload grctool-evidence-demo.cast
-```
-This generates a shareable URL with an embedded player.
-
-**Learn More:** See [SCREENCAST.md](SCREENCAST.md) for complete documentation, including how to:
-- Convert the demo to GIF or SVG
-- Recreate the recording
-- Understand each step in detail
-
-## Quick Start
-
-### Prerequisites
-
-- Go 1.24 or later
-- No model API key. Prompt assembly ships; GRCTool does not call a model API
-- Optional provider access. Tugboat Logic browser authentication uses macOS. AccountableHQ and Google Drive use their own credentials. Google Workspace evidence collection can use a Google Cloud service account (`GOOGLE_APPLICATION_CREDENTIALS`). The local master index works with every provider disconnected
-
-### Installation
-
-#### Option 1: Automated Installer (Recommended)
-
-Install the latest release with a single command:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash
-```
-
-This installs grctool to `~/.local/bin` and updates your PATH automatically.
-
-**Custom installation options:**
-
-```bash
-# Install specific version
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --version v0.1.0
-
-# Install to custom directory
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --install-dir /usr/local/bin
-
-# Install system-wide (requires sudo)
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --system
-
-# Preview without installing
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --dry-run
-
-# Uninstall
-curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --uninstall
-```
-
-**Verify installation:**
-```bash
+make build
+export PATH="$PWD/build:$PATH"
 grctool version
 ```
 
-### Updating
+Released versions can be installed with the
+[install script](scripts/install.sh), and updated with `grctool update check` and
+`grctool update install`.
 
-Keep grctool up to date with the latest features and bug fixes:
+## Quick start without a provider
+
+This goes from a policy to a package for your auditor. Paste it line by line.
 
 ```bash
-# Check for available updates
-grctool update check
+mkdir grc-demo && cd grc-demo
+grctool init
 
-# Install the latest version
-grctool update install
+echo "Access is granted by role and reviewed every quarter." > access-policy.md
+grctool policy add --name "Access Control Policy" --framework SOC2 --content-file access-policy.md
+grctool control add --ref CC6.1 --name "Logical access" --framework SOC2
 
-# Install system-wide (requires sudo)
-grctool update install --system
+grctool request add --period first-audit --statement "Show the current access list"
+grctool request task add --for AR-0001 --name "Access list" --control CC6.1
+# The control also answers to the policy. Both links show in `control view CC6.1`.
+grctool control link CC6.1 --policy POL-0001
 
-# Skip confirmation prompt
-grctool update install --yes
+printf 'user,role\nana,admin\nben,read-only\n' > access-list.csv
+grctool tool evidence-writer --task-ref ET-0001 --title "Access list" --file access-list.csv --format csv --source-type manual
+
+grctool evidence update --period first-audit
+grctool evidence review ET-0001
+grctool evidence package --period first-audit --output auditor-package.zip --strict
 ```
 
-#### Option 2: Manual Build from Source
+You now have `auditor-package.zip`: the request list with a summary column, and
+one folder for each request with a description and a copy of the raw evidence.
+The same list is also written to `auditor-package.csv`.
 
-1. **Clone and build:**
-   ```bash
-   cd isms/grctool
-   make build
-   # Binary will be created at bin/grctool
-   ```
+With Tugboat Logic set up, `evidence review` suggests `evidence submit` instead
+of `evidence package`.
 
-2. **Optionally install to PATH:**
-   ```bash
-   cp bin/grctool ~/.local/bin/
-   # or
-   sudo cp bin/grctool /usr/local/bin/
-   ```
+## What it does
 
-### Initial Setup
+**Ready** features are covered by tests that run the built program. **Preview**
+features have only been tested against fake servers, or not end to end. Check
+their results before you rely on them.
 
-After installation, initialize the local configuration. Provider login is optional. The master index is usable with every provider disconnected.
+| Feature | Commands | Status |
+|---|---|---|
+| Policies and controls, added by hand or imported from JSON | `policy`, `control` | Ready |
+| Auditor requests, mapped to evidence tasks | `request` | Ready |
+| Links between controls, evidence tasks and policies | `control link`, `control unlink`, `control view` | Ready |
+| Evidence files, evaluation and review | `tool evidence-writer`, `evidence evaluate`, `evidence review` | Ready |
+| Auditor package | `evidence package` | Ready |
+| Lifecycle states and audit periods | `lifecycle` | Ready |
+| Scheduled evidence collection | `schedule` | Ready |
+| Context and prompt for a task (no model is called) | `evidence generate` | Ready |
+| Local data checks | `sync validate`, `validate-data` | Ready |
+| Terraform evidence tools | `tool terraform-scanner`, `tool terraform-hcl-parser` | Ready |
+| GitHub evidence tools (need a GitHub token) | `tool github-permissions` and others | Ready |
+| Google Workspace evidence tool | `tool google-workspace` | Preview |
+| Tugboat Logic: download policies, controls and tasks | `auth`, `sync` | Ready |
+| Tugboat Logic: upload and download evidence, save submitted files | `evidence submit`, `evidence download`, `sync` | Preview |
+| AccountableHQ sync | `sync provider accountablehq` | Preview |
+| Google Drive sync and auditor folder | `sync provider gdrive` | Preview |
 
-1. **Initialize configuration:**
-   ```bash
-   grctool config init
-   ```
+Known gaps:
 
-2. **Authenticate a provider when you need one.** Tugboat Logic uses browser login:
-   ```bash
-   grctool auth login
-   ```
+- Tugboat sends no links between policies and controls. Make them with
+  `control link`.
+- A link changed by hand and differently in Tugboat is not reported as a
+  conflict: your change is kept and `sync` says so.
+- Editing the link columns of a Google Drive sheet changes no local link.
+- `tool name-generator --batch-mode` is not implemented, and control and policy
+  names come from the reference only.
+- `control view`, `policy view` and `evidence view` have no JSON output. Use
+  `tool evidence-task-details` or `tool evidence-relationships`.
 
-3. **Test that provider connection:**
-   ```bash
-   grctool auth status
-   ```
+## Providers
 
-## Configuration
+The local files are the record. A provider is a place to copy from or to.
 
-The application uses a YAML configuration file (`.grctool.yaml`). See `configs/example.yaml` for a complete example.
+Tugboat uploads, AccountableHQ and Google Drive **have only been tested against
+fake servers**. Try them on a copy of your data first.
 
-### Basic Configuration
+### Tugboat Logic
+
+Add to `.grctool.yaml`, then sign in. Browser sign-in uses Safari on macOS.
 
 ```yaml
 tugboat:
-  base_url: "https://api-my.tugboatlogic.com"
-  org_id: "13888"  # Your organization ID
-  timeout: "30s"
-  rate_limit: 10
-  auth_mode: "browser"  # Uses Safari for authentication
+  base_url: https://app.tugboatlogic.com
+  auth_mode: browser
+```
 
+```bash
+grctool auth login
+grctool sync
+```
+
+To upload evidence, set a collector URL for each task with
+`grctool evidence setup`, and set `TUGBOAT_API_KEY`. See
+[Submitting evidence](docs/reference/cli-commands.md#evidence-submit).
+
+### AccountableHQ (Preview)
+
+The API endpoints GRCTool calls are assumed from common REST patterns. They have
+not been checked against AccountableHQ.
+
+```yaml
+providers:
+  providers:
+    - name: accountablehq
+      type: accountablehq
+      enabled: true
+      settings:
+        base_url: https://your-accountablehq-api.example
+        api_key: ${ACCOUNTABLEHQ_API_KEY}
+```
+
+```bash
+grctool provider status
+grctool sync provider accountablehq --dry-run
+grctool sync provider accountablehq
+```
+
+### Google Drive (Preview)
+
+**Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.**
+
+Policies become Google Docs. Controls and evidence tasks become rows in Google
+Sheets. You need a Google Cloud service account that can edit one Drive folder.
+
+**Nothing is sent until you switch a record type on.**
+
+```yaml
+providers:
+  providers:
+    - name: gdrive
+      type: gdrive
+      enabled: true
+      settings:
+        credentials_file: /path/to/service-account.json
+        root_folder_id: your-folder-id
+        scope_policies_enabled: "true"
+        scope_controls_enabled: "true"
+```
+
+```bash
+grctool sync provider gdrive --dry-run
+grctool sync provider gdrive --direction outbound
+```
+
+A plain `sync provider gdrive` never changes the name or text of a policy you
+already have, and no run overwrites a Doc that was edited. When a Doc differs,
+the run shows the lines that would change and two commands:
+
+```bash
+grctool sync provider gdrive --accept POL-0001=3f9a1c2b4d5e      # take the Doc's text
+grctool sync provider gdrive --keep-local POL-0001=3f9a1c2b4d5e  # send yours over it
+```
+
+Copy the whole command from the report. The part after `=` stands for the
+change that was shown: if the Doc or your policy has changed since, nothing
+happens and the new difference is shown. `--keep-local` does nothing but send
+the named policies. No `conflict_policy`, direction or schedule does either for
+you.
+
+New Docs still become new policies, and changed Sheet rows still update
+controls and evidence tasks. A plain sync reports your local edits to linked
+records and does not send them; `--direction outbound` does. A pull keeps your
+file's line endings.
+
+Conflicts, lost creates, incomplete listings and missing records are explained in
+[Provider sync](docs/reference/cli-commands.md#sync-provider).
+
+## Configuration
+
+`grctool init` writes `.grctool.yaml` with every section present as a commented
+example. GRCTool looks for it in the current directory, then your home
+directory. `--config` names another file.
+
+```yaml
 storage:
-  data_dir: "../docs"
-  cache_dir: "../docs/.cache"
-  data_format: "json"
-
+  data_dir: ./data      # policies, controls, evidence and state live here
 logging:
-  level: "info"
-  format: "text"
+  level: info
+  format: text
 ```
 
-### Environment Variables
+| Environment variable | Use |
+|---|---|
+| `TUGBOAT_BASE_URL`, `TUGBOAT_ORG_ID` | Override the Tugboat settings |
+| `TUGBOAT_API_KEY` | Upload evidence to Tugboat |
+| `LOG_LEVEL` | Override the log level |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Service account file for Google tools and Drive |
 
-- `TUGBOAT_BASE_URL`: Override the base URL
-- `TUGBOAT_ORG_ID`: Your organization ID (find in URL: /org/{org_id}/policies)
-- `LOG_LEVEL`: Override the log level (debug, info, warn, error)
-- `GOOGLE_APPLICATION_CREDENTIALS`: Path to Google service account credentials JSON (required for Google Workspace integration)
-
-## Usage
-
-### Authentication
-
-#### Tugboat Logic Authentication
+Any provider setting can name an environment variable as `${NAME}`.
 
 ```bash
-# Login using Safari browser (macOS only)
-./bin/grctool auth login
-
-# Check authentication status
-./bin/grctool auth status
-
-# Logout and remove credentials
-./bin/grctool auth logout
+grctool config validate
+grctool config show
 ```
 
-#### Google Workspace Authentication (Optional)
-
-For collecting evidence from Google Workspace documents (Drive, Docs, Sheets, Forms):
-
-```bash
-# 1. Set up Google Cloud service account and download credentials
-#    See: docs/01-User-Guide/google-workspace-setup.md
-
-# 2. Configure environment variable
-export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account-credentials.json"
-
-# 3. Test connection
-grctool tool google-workspace --document-id YOUR_TEST_DOC_ID --document-type docs
-```
-
-**Note**: Google Workspace integration requires:
-- Google Cloud project with enabled APIs (Drive, Docs, Sheets, Forms)
-- Service account with appropriate permissions
-- Documents shared with the service account email (Viewer permission)
-
-For complete setup instructions, see: `docs/01-User-Guide/google-workspace-setup.md`
-
-### Data Synchronization
-
-```bash
-# Sync a connected provider. Tugboat Logic is one provider and is read-only.
-./bin/grctool sync
-
-# Sync specific data types
-./bin/grctool sync --policies
-./bin/grctool sync --controls
-./bin/grctool sync --evidence
-```
-
-**File Storage**: Synchronized data is stored locally using a unified naming pattern:
-- Pattern: `{ReferenceID}_{NumericID}_{SanitizedName}.{extension}`
-- Examples:
-  - `docs/policies/P136_94623_Data_Retention_and_Disposal.json`
-  - `docs/controls/AC1_778771_Access_Provisioning_and_Approval.json`
-  - `docs/evidence_tasks/ET1_327992_Access_Control_Registration.json`
-- To migrate from old file names: Delete `docs/` directory and re-sync
-
-### Evidence Management
-
-```bash
-# List all evidence tasks
-grctool evidence list
-
-# Filter by status
-grctool evidence list --status pending
-
-# Filter by framework
-grctool evidence list --framework soc2
-
-# Map all evidence-control-policy relationships
-./bin/grctool evidence map
-```
-
-### Audit evidence
-
-GRCTool assembles prompts and evidence packages. It does not call a model API. A human or external agent writes the narrative.
-
-```bash
-# Maintain the auditor's request list, mappings, and local task additions
-grctool request
-
-# Capture, summarize, and evaluate evidence for the current collection window
-grctool evidence update
-
-# Answer the request list with a summary and a zip of evidence
-grctool evidence package
-```
-
-### Policy and Control Viewing
-
-```bash
-# List all policies
-./bin/grctool policy list
-
-# View specific policy
-./bin/grctool policy view [policy-id]
-
-# List all controls
-./bin/grctool control list
-
-# View specific control
-./bin/grctool control view [control-id]
-```
-
-### Configuration Management
-
-```bash
-# Initialize configuration file
-grctool config init
-
-# Validate current configuration (placeholder)
-./bin/grctool config validate
-```
-
-## Security Control Mappings
-
-The application includes built-in mappings for common security controls:
-
-### SOC 2 Type II Controls
-
-- **CC6.1** - Logical Access Security Measures
-  - Maps to: IAM roles, policies, groups, users
-  - Files: `**/iam*.tf`, `**/aws-team-roles/**`
-
-- **CC6.2** - Authentication and Authorization
-  - Maps to: IAM users, access keys, identity center
-  - Files: `**/aws-identity-center/**`, `**/aws-ssosync/**`
-
-- **CC6.6** - Network Security Controls
-  - Maps to: VPC, security groups, network ACLs
-  - Files: `**/vpc/**`, `**/security-group*`
-
-- **CC6.7** - Data Transmission Controls
-  - Maps to: Load balancers, CloudFront, ACM certificates
-  - Files: `**/acm/**`, `**/dns-*/**`
-
-- **CC6.8** - Data Loss Prevention
-  - Maps to: S3 policies, KMS keys, CloudTrail
-  - Files: `**/s3*`, `**/kms*`, `**/cloudtrail*`
-
-## Development
-
-### Build Commands
-
-```bash
-# Install dependencies
-make deps
-
-# Build for current platform
-make build
-
-# Build for all platforms
-make build-all
-
-# Run unit tests (excludes integration tests)
-make test
-
-# Run integration tests (requires Tugboat Logic credentials)
-make test-integration
-
-# Run all tests (unit + integration)
-make test-all
-
-# Run with coverage (unit tests only)
-make test-coverage
-
-# Format and lint code
-make fmt lint
-
-# Run security scans
-make security-scan
-```
-
-### Testing
-
-The project uses Go's built-in testing framework with separate unit and integration tests:
-
-- **Unit Tests**: Fast, isolated tests that don't require external dependencies
-- **Integration Tests**: Tests that require Tugboat Logic API access and credentials
-
-Integration tests are marked with build tags and excluded from normal test runs:
-```go
-//go:build integration
-// +build integration
-```
-
-### Development Workflow
-
-1. **Setup development environment:**
-   ```bash
-   make deps
-   make config-init
-   ```
-
-2. **Run in development mode:**
-   ```bash
-   make dev  # Hot reload with air
-   ```
-
-3. **Run tests during development:**
-   ```bash
-   make test  # Unit tests only - fast feedback
-   make test-race
-   make test-coverage
-   ```
-
-4. **Check code quality:**
-   ```bash
-   make ci  # Runs all checks
-   ```
-
-### Project Structure
-
-```
-grctool/
-├── cmd/                    # CLI commands
-├── internal/
-│   ├── auth/              # Browser authentication
-│   ├── config/            # Configuration management
-│   ├── domain/            # Domain models
-│   ├── evidence/          # Evidence generation
-│   ├── formatters/        # Output formatters
-│   ├── storage/           # Local data storage
-│   ├── tools/             # Evidence collection tools
-│   └── tugboat/           # Tugboat Logic API client
-├── configs/               # Configuration templates
-└── .github/workflows/     # GitHub Actions
-```
-
-## GitHub Actions Integration
-
-**Note**: The current authentication method uses browser-based login which requires manual intervention. For CI/CD pipelines, you have two options:
-
-### Option 1: Automated Testing (Recommended)
-
-```yaml
-# .github/workflows/test.yml
-name: Test
-
-on: [push, pull_request]
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v4
-        with:
-          go-version: '1.24.12'
-      
-      - name: Run Tests
-        run: |
-          cd isms/grctool
-          make test  # Unit tests only - no auth required
-```
-
-### Option 2: Manual Evidence Sync
-
-For evidence sync workflows, authentication must be handled manually:
-
-```yaml
-# .github/workflows/security-sync.yml
-name: Security Evidence Sync
-
-on:
-  workflow_dispatch:  # Manual trigger only
-
-jobs:
-  sync:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v4
-        with:
-          go-version: '1.24.12'
-      
-      - name: Build Security Manager
-        run: |
-          cd isms/grctool
-          make build
-      
-      # Note: Requires pre-authenticated .grctool.yaml
-      # with valid cookies from 'auth login' command
-      - name: Sync Evidence
-        run: |
-          cd isms/grctool
-          # Copy authenticated config from secrets/artifacts
-          # echo "${{ secrets.GRCTOOL_CONFIG }}" > .grctool.yaml
-          ./bin/grctool sync
-```
-
-## Troubleshooting
-
-### Common Issues
-
-1. **API Connection Failed**
-   - Run `./bin/grctool auth login` to authenticate
-   - Check the `base_url` in your configuration
-   - Ensure your Tugboat Logic instance is accessible
-   - Verify authentication with `./bin/grctool auth status`
-
-2. **Configuration Validation Failed**
-   - Run `grctool config validate` for detailed errors
-   - Check file paths exist and are readable
-   - Verify YAML syntax in configuration file
-
-3. **Authentication Issues**
-   - Ensure Safari is installed and configured
-   - Enable "Allow JavaScript from Apple Events" in Safari Developer settings
-   - Try manual cookie extraction if automatic fails
-
-4. **Evidence prompt issues**
-   - Check the evidence task exists in the local record
-   - Review assembled prompts in `evidence/prompts/` directory
-
-### Debug Mode
-
-Enable verbose logging for troubleshooting:
-
-```bash
-grctool --verbose --log-level debug [command]
-```
-
-### Log Files
-
-Logs are written to stdout/stderr by default. For persistent logging:
-
-```bash
-grctool [command] 2>&1 | tee grctool.log
-```
-
-## Contributing
-
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details on:
-
-- Setting up your development environment
-- Running tests and quality checks
-- Code style and guidelines
-- Submitting pull requests
-- Reporting bugs
-
-Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before contributing.
-
-## Security
-
-GRCTool takes security seriously. Please see our [Security Policy](SECURITY.md) for:
-
-- Reporting security vulnerabilities (responsible disclosure)
-- Supported versions
-- Security best practices for users and contributors
-- Authentication and credential management
-- Known security considerations
-
-**To report a security vulnerability**, use [GitHub Security Advisories](https://github.com/grctool/grctool/security/advisories/new) for private disclosure - do NOT open a public issue.
-
-## Community
-
-### Getting Help
-
-- **Documentation**: Browse the [docs/](docs/) directory
-- **Issues**: Search [GitHub Issues](https://github.com/grctool/grctool/issues)
-- **Discussions**: Join [GitHub Discussions](https://github.com/grctool/grctool/discussions)
-- **GitHub Issues**: https://github.com/grctool/grctool/issues
-
-### Reporting Issues
-
-Found a bug? Please [open an issue](https://github.com/grctool/grctool/issues/new) with:
-- Clear description of the problem
-- Steps to reproduce
-- Expected vs actual behavior
-- Environment details (OS, Go version, GRCTool version)
-- Relevant logs (use `--log-level debug`)
-
-### Feature Requests
-
-Have an idea? We'd love to hear it! Please [open a feature request](https://github.com/grctool/grctool/issues/new) describing:
-- The use case and problem it solves
-- Expected behavior
-- Why this would be valuable to the community
-
-### Release Notes
-
-See [CHANGELOG.md](CHANGELOG.md) for detailed release history and changes.
-
-## Acknowledgments
-
-GRCTool is built with:
-- [Cobra](https://github.com/spf13/cobra) - CLI framework
-- [Viper](https://github.com/spf13/viper) - Configuration management
-- [VCR](https://github.com/dnaeon/go-vcr) - HTTP testing infrastructure
-
-Special thanks to all contributors who help make GRCTool better!
-
-## License
-
-This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
-
----
-
-**Made with ❤️ for security and compliance teams**
+Keep your data directory in version control or back it up. That includes
+`.state/`, which holds lifecycle and sync history that cannot be rebuilt.
+
+The data folder and each folder directly in it may be links, for example to keep
+`evidence/` on another disk. Links inside the evidence folder are refused.
+
+## More
+
+- [Command reference](docs/reference/cli-commands.md)
+- [Changelog](CHANGELOG.md), including what to check before you upgrade
+- [Google Workspace setup](docs/01-User-Guide/google-workspace-setup.md)
+- [Architecture](docs/ARCHITECTURE.md) and [feature specs](docs/helix/01-frame/features)
+- [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security policy](SECURITY.md). Report vulnerabilities through
+  [GitHub Security Advisories](https://github.com/grctool/grctool/security/advisories/new),
+  not in a public issue.
+
+Licensed under [Apache 2.0](LICENSE).

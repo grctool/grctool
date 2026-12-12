@@ -392,7 +392,7 @@ no_evidence --> generated --> validated --> submitted --> accepted
 |-------|-------------------|-------------|---------|
 | No Evidence | `no_evidence` | No evidence files exist locally for any window | Initial state; cache cleared |
 | Generated | `generated` | Evidence files exist but have not been validated | `evidence generate` completes |
-| Validated | `validated` | Evidence passes validation checks, ready for submission | `evidence validate` passes |
+| Validated | `validated` | Evidence passes validation checks, ready for submission | `evidence evaluate` has scored it |
 | Submitted | `submitted` | Evidence has been submitted to Tugboat Logic | `evidence submit` succeeds |
 | Accepted | `accepted` | Tugboat/auditors accepted the evidence | Tugboat status callback |
 | Rejected | `rejected` | Evidence was rejected and needs rework | Tugboat status callback |

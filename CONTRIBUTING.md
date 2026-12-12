@@ -32,7 +32,7 @@ GRCTool is a CLI application for automating compliance evidence collection throu
 
 ### Prerequisites
 
-- **Go 1.21 or later** - [Download](https://golang.org/dl/)
+- **Go 1.26 or later** - [Download](https://golang.org/dl/)
 - **Git** - Version control
 - **Make** - Build automation
 - **golangci-lint** - Code quality (optional, will be installed automatically)

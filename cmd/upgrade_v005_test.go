@@ -43,6 +43,8 @@ func TestUpgradeFromV005_ExistingFilesAndReferencesUnchanged(t *testing.T) {
 		require.NoError(t, json.Unmarshal(data, &page))
 		lists["/api/"+name+"/"] = page.Results
 	}
+	// No task has a submission.
+	lists["/api/org_evidence_attachment/"] = []map[string]any{}
 	var hits sync.Map // path -> struct{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Store(r.URL.Path, struct{}{})

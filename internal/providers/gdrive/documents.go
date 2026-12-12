@@ -77,7 +77,7 @@ func (p *GDriveSyncProvider) SyncFields(entity any) map[string]string {
 		fields := sheetFields(entity)
 		if control, ok := entity.(*domain.Control); ok {
 			fields["mapped_policies"] = p.mappedPolicies(control)
-			fields["mapped_evidence_tasks"] = controlEvidenceReferences(control.RelatedEvidenceTasks)
+			fields["mapped_evidence_tasks"] = p.mappedTasks(control)
 		}
 		return fields
 	}
@@ -91,6 +91,10 @@ func (p *GDriveSyncProvider) SyncFields(entity any) map[string]string {
 	}
 	return policyFields(title, content)
 }
+
+// ConfirmsPolicyText: Google may change text on the way back, so no pull
+// changes an existing policy's name or content until the operator accepts it.
+func (p *GDriveSyncProvider) ConfirmsPolicyText() bool { return true }
 
 // NormalizeSyncedFields upgrades snapshots written before Drive tracked titles.
 func (p *GDriveSyncProvider) NormalizeSyncedFields(entity any, fields map[string]string, record *grcsync.RemoteRecord) map[string]string {
@@ -383,6 +387,12 @@ func (w policyWrite) matches(file DriveFile, revision Revision, exported string)
 
 func (p *GDriveSyncProvider) ConfigurePolicyMappings(policies []domain.Policy) {
 	p.mappingPolicies = policies
+}
+
+// ConfigureTaskMappings supplies the evidence tasks, which hold their own links
+// to controls, for the control sheet's task column.
+func (p *GDriveSyncProvider) ConfigureTaskMappings(tasks []domain.EvidenceTask) {
+	p.mappingTasks = tasks
 }
 
 func (p *GDriveSyncProvider) ConfigureStoredSheets(controls []domain.Control, tasks []domain.EvidenceTask) {

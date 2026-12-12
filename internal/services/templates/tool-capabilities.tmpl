@@ -12,7 +12,7 @@
 
 ## Overview
 
-GRCTool provides 30+ specialized tools for automated evidence collection. Each tool is designed for specific data sources and compliance requirements.
+GRCTool provides specialized tools for automated evidence collection. Each tool is designed for specific data sources and compliance requirements.
 
 **Quick Command Reference**:
 ```bash
@@ -22,6 +22,8 @@ grctool tool --help
 # Get tool-specific help
 grctool tool <tool-name> --help
 ```
+
+A tool below runs as `grctool tool <name>` unless its entry names another command.
 
 ---
 
@@ -60,11 +62,6 @@ grctool tool terraform-hcl-parser security ./terraform/network/
 **Use When**: You need structured data from Terraform code
 **Evidence Tasks**: Configuration documentation, resource inventory
 
-#### `terraform-snippets`
-**Purpose**: Extract relevant code snippets from Terraform files
-**Use When**: You need code examples for auditors
-**Evidence Tasks**: Configuration examples, security settings
-
 #### `atmos-stack-analyzer`
 **Purpose**: Multi-environment stack analysis (Atmos framework)
 **Use When**: You use Atmos for environment management
@@ -74,11 +71,6 @@ grctool tool terraform-hcl-parser security ./terraform/network/
 # Analyze all stacks
 grctool tool atmos-stack-analyzer
 ```
-
-#### `terraform-query-interface`
-**Purpose**: Query interface for indexed Terraform data
-**Use When**: You need to run custom queries on infrastructure
-**Evidence Tasks**: Custom security queries, compliance checks
 
 ### GitHub Repository Tools
 
@@ -124,11 +116,6 @@ grctool tool github-workflow-analyzer --repository owner/repo
 **Purpose**: Analyze code review practices and enforcement
 **Use When**: Demonstrating code review requirements
 **Evidence Tasks**: Code review enforcement, approval requirements
-
-#### `github-enhanced`
-**Purpose**: Enhanced GitHub data collection with richer metadata
-**Use When**: You need comprehensive GitHub evidence
-**Evidence Tasks**: Comprehensive repository analysis
 
 ### Google Workspace Tools
 
@@ -225,17 +212,17 @@ grctool tool github-permissions --repository org/repo | \
 ### `evidence-generator`
 **Purpose**: Generate evidence context for Claude Code assistance
 **Use When**: Starting new evidence generation
-**Note**: Use via `grctool evidence generate` command
+**Command**: `grctool tool-management evidence-generator`, or `grctool evidence generate`
 
 ### `evidence-validator`
 **Purpose**: Validate evidence completeness and format
 **Use When**: Before submitting evidence
-**Note**: Use via `grctool evidence evaluate` command
+**Command**: `grctool tool-management evidence-validator`, or `grctool evidence evaluate`
 
-### `tugboat-sync-wrapper`
+### `tugboat-sync`
 **Purpose**: Sync data from Tugboat Logic API
 **Use When**: Updating local data from Tugboat
-**Note**: Use via `grctool sync` command
+**Command**: `grctool tool-management tugboat-sync`, or `grctool sync`
 
 ---
 
@@ -244,10 +231,12 @@ grctool tool github-permissions --repository org/repo | \
 ### `storage-read`
 **Purpose**: Read files from GRCTool data directory
 **Use When**: Accessing synced data programmatically
+**Command**: `grctool tool-management storage-read`
 
 ### `storage-write`
 **Purpose**: Write files to GRCTool data directory
 **Use When**: Saving processed data
+**Command**: `grctool tool-management storage-write`
 
 ### `name-generator`
 **Purpose**: Generate standardized evidence file names
@@ -256,6 +245,7 @@ grctool tool github-permissions --repository org/repo | \
 ### `grctool-run`
 **Purpose**: Execute grctool commands programmatically
 **Use When**: Orchestrating multiple commands
+**Command**: `grctool tool-management grctool-run`
 
 ---
 
@@ -363,12 +353,6 @@ grctool tool <tool-name> --help
 # Examples:
 grctool tool github-permissions --help
 grctool tool terraform-scanner --help
-```
-
-### Test Tool Availability
-```bash
-# Check if tool configuration is valid
-grctool tool <tool-name> --dry-run
 ```
 
 ---

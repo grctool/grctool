@@ -223,17 +223,18 @@ func completeControlRefs(cmd *cobra.Command, args []string, toComplete string) (
 
 // completeToolNames provides completion for registered tool names
 func completeToolNames(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-	// This will work after tool registry is initialized
-	// For now, return common tool names as static list
+	// Subcommands of "grctool tool".
 	tools := []string{
 		"evidence-task-list\tList evidence tasks with filtering",
 		"evidence-task-details\tRetrieve detailed evidence task information",
+		"evidence-relationships\tMap evidence task relationships",
+		"evidence-writer\tWrite evidence files",
+		"prompt-assembler\tAssemble an evidence collection prompt",
+		"policy-summary-generator\tSummarize a policy for a task",
+		"control-summary-generator\tSummarize a control for a task",
+		"docs-reader\tSearch documentation files",
 		"terraform-scanner\tTerraform configuration scanner",
 		"terraform-hcl-parser\tHCL parser with topology analysis",
-		"terraform-security-analyzer\tSecurity configuration analysis",
-		"terraform-query-interface\tFlexible query interface",
-		"terraform-snippets\tExtract code snippets for evidence",
-		"terraform-security-indexer\tFast indexed queries",
 		"atmos-stack-analyzer\tMulti-environment Atmos analysis",
 		"github-searcher\tSearch repositories for evidence",
 		"github-permissions\tRepository access controls",
@@ -242,8 +243,6 @@ func completeToolNames(cmd *cobra.Command, args []string, toComplete string) ([]
 		"github-workflow-analyzer\tCI/CD workflow security",
 		"github-review-analyzer\tPR review and approval analysis",
 		"google-workspace\tGoogle Workspace document analysis",
-		"storage-read\tSafe file read operations",
-		"storage-write\tSafe file write operations",
 		"name-generator\tGenerate filesystem-friendly names",
 	}
 

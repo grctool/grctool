@@ -114,7 +114,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	controls, _ := cmd.Flags().GetBool("controls")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-	cmd.Println("🔄 Starting Tugboat Logic sync with new architecture...")
+	cmd.PrintErrln("🔄 Starting Tugboat Logic sync with new architecture...")
 	log.Info("starting sync operation",
 		logger.Field{Key: "policies", Value: policies},
 		logger.Field{Key: "evidence", Value: evidence},
@@ -123,7 +123,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	)
 
 	if dryRun {
-		cmd.Println("🔍 Dry run mode - no changes will be made")
+		cmd.PrintErrln("🔍 Dry run mode - no changes will be made")
 	}
 
 	// Get configuration from context (with type assertion)
@@ -141,12 +141,11 @@ func runSync(cmd *cobra.Command, args []string) error {
 	// a request for a hard-coded or empty org.
 	syncAll := !policies && !procedures && !evidence && !controls
 	syncOptions := services.SyncOptions{
-		OrgID:       cfg.Tugboat.OrgID,
-		Framework:   "", // Sync all frameworks
-		Policies:    syncAll || policies,
-		Controls:    syncAll || controls,
-		Evidence:    syncAll || evidence,
-		Submissions: syncAll, // Always sync submissions when doing a full sync
+		OrgID:     cfg.Tugboat.OrgID,
+		Framework: "", // Sync all frameworks
+		Policies:  syncAll || policies,
+		Controls:  syncAll || controls,
+		Evidence:  syncAll || evidence,
 	}
 
 	if dryRun {
@@ -160,7 +159,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 		if syncOptions.Evidence {
 			cmd.Println("  ✓ Evidence tasks")
 		}
-		if syncOptions.Submissions {
+		if syncAll {
 			cmd.Println("  ✓ Submissions")
 		}
 		if procedures {
@@ -189,12 +188,12 @@ func runSync(cmd *cobra.Command, args []string) error {
 	defer client.Close()
 
 	// Test connection
-	cmd.Println("🔗 Testing connection to Tugboat Logic...")
+	cmd.PrintErrln("🔗 Testing connection to Tugboat Logic...")
 	if connectionErr := client.TestConnection(ctx); connectionErr != nil {
 		log.Error("connection test failed", logger.Error(connectionErr))
 		return fmt.Errorf("connection test failed: %w", connectionErr)
 	}
-	cmd.Println("✅ Connection successful")
+	cmd.PrintErrln("✅ Connection successful")
 
 	// Initialize unified storage with full config to support custom paths
 	storage, err := storage.NewStorage(cfg.Storage)
@@ -207,7 +206,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 	syncService := services.NewSyncService(client, storage, cfg, log)
 
 	// Perform the sync using the new service
-	cmd.Println("🚀 Starting sync with new service architecture...")
+	cmd.PrintErrln("🚀 Starting sync with new service architecture...")
 	result, err := syncService.SyncAll(ctx, syncOptions)
 	if err != nil {
 		return fmt.Errorf("sync failed: %w", err)
@@ -232,20 +231,35 @@ func runSync(cmd *cobra.Command, args []string) error {
 			result.EvidenceTasks.Total, result.EvidenceTasks.Synced, result.EvidenceTasks.Detailed, result.EvidenceTasks.Errors)
 	}
 
-	if syncOptions.Submissions {
-		cmd.Printf("  📎 Submissions: %d total, %d tasks synced, %d files downloaded, %d errors\n",
-			result.Submissions.Total, result.Submissions.Synced, result.Submissions.Downloaded, result.Submissions.Errors)
+	// A full sync also saves what was submitted.
+	var notSaved int
+	if syncAll {
+		submissions := syncSubmittedFiles(ctx, cmd, cfg, storage, client, log)
+		notSaved = submissions.Errors
+		cmd.Printf("  📎 Submissions: %d listed, %d saved, %d unchanged, %d not saved",
+			submissions.Listed, submissions.saved(), submissions.Skipped, submissions.Errors)
+		if submissions.Withdrawn > 0 {
+			cmd.Printf(", %d withdrawn at the provider", submissions.Withdrawn)
+		}
+		cmd.Println()
+		if notSaved > 0 {
+			result.Errors = append(result.Errors, fmt.Sprintf("%d submitted file(s) or task(s) not saved; see the messages above", notSaved))
+		}
+	}
+
+	for _, note := range result.Notes {
+		cmd.Println("ℹ️  " + note)
 	}
 
 	if len(result.Errors) > 0 {
-		cmd.Printf("⚠️  Encountered %d errors during sync:\n", len(result.Errors))
+		cmd.PrintErrf("⚠️  Encountered %d errors during sync:\n", len(result.Errors))
 		for _, errMsg := range result.Errors {
-			cmd.Printf("  - %s\n", errMsg)
+			cmd.PrintErrf("  - %s\n", errMsg)
 		}
 	}
 
 	if procedures {
-		cmd.Println("⚠️  Procedure sync not yet implemented in new architecture")
+		cmd.PrintErrln("⚠️  Procedure sync not yet implemented in new architecture")
 	}
 
 	// Update last sync time
@@ -254,17 +268,21 @@ func runSync(cmd *cobra.Command, args []string) error {
 		syncKey = "partial_sync"
 	}
 	if err := storage.SetSyncTime(syncKey, time.Now()); err != nil {
-		cmd.Printf("⚠️  Warning: failed to save sync time: %v\n", err)
+		cmd.PrintErrf("⚠️  Warning: failed to save sync time: %v\n", err)
 	}
 
 	if len(result.Errors) > 0 {
-		cmd.Println("⚠️  Sync finished with errors; recorded as partial")
+		cmd.PrintErrln("⚠️  Sync finished with errors; recorded as partial")
 	} else {
 		cmd.Println("✅ Sync completed successfully with new architecture")
 	}
 	// The schedules run after the command, unless this sync is part of a
 	// schedule run.
 	events.Raise(events.PostSync)
+	if notSaved > 0 {
+		cmd.SilenceUsage = true
+		return fmt.Errorf("sync did not save %d submitted file(s) or task(s)", notSaved)
+	}
 	return nil
 }
 
@@ -314,7 +332,7 @@ func runSyncValidate(cmd *cobra.Command, args []string) error {
 	}
 
 	if !jsonOutput {
-		cmd.Println("🔍 Validating synchronized data...")
+		cmd.PrintErrln("🔍 Validating synchronized data...")
 	}
 
 	// Perform validation
@@ -546,6 +564,8 @@ func printOrderedValidationChecks(cmd *cobra.Command, checks map[string]interfac
 		} else if errMsg, exists := checkMap["error"]; exists {
 			cmd.Printf("     %s\n", errMsg)
 		}
+		printNamedFiles(cmd, "broken link", checkMap["broken_control_refs"])
+		printNamedFiles(cmd, "note", checkMap["inconsistencies"])
 		printNamedFiles(cmd, "missing", checkMap["missing_files"])
 		printNamedFiles(cmd, "extra", checkMap["extra_files"])
 		printNamedFiles(cmd, "corrupt", checkMap["corrupt_files"])

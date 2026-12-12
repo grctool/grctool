@@ -1308,7 +1308,7 @@ func TestDisplaySubmissionRecommendation(t *testing.T) {
 		}
 		task := &domain.EvidenceTask{ReferenceID: "ET-0001"}
 
-		displaySubmissionRecommendation(cmd, task, "2025-Q4", true, true, result, false)
+		displaySubmissionRecommendation(cmd, task, "2025-Q4", true, true, result, false, "")
 		output := buf.String()
 		assert.Contains(t, output, "ET-0001")
 	})
@@ -1321,7 +1321,7 @@ func TestDisplaySubmissionRecommendation(t *testing.T) {
 
 		task := &domain.EvidenceTask{ReferenceID: "ET-0002"}
 
-		displaySubmissionRecommendation(cmd, task, "2025-Q4", true, false, nil, true)
+		displaySubmissionRecommendation(cmd, task, "2025-Q4", true, false, nil, true, "")
 		output := buf.String()
 		assert.Contains(t, output, "ALREADY SUBMITTED")
 	})
@@ -1334,7 +1334,7 @@ func TestDisplaySubmissionRecommendation(t *testing.T) {
 
 		task := &domain.EvidenceTask{ReferenceID: "ET-0003"}
 
-		displaySubmissionRecommendation(cmd, task, "2025-Q4", false, false, nil, false)
+		displaySubmissionRecommendation(cmd, task, "2025-Q4", false, false, nil, false, "")
 		output := buf.String()
 		assert.NotEmpty(t, output)
 	})

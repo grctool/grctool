@@ -28,7 +28,7 @@ import (
 	"github.com/grctool/grctool/internal/storage"
 )
 
-// NameGeneratorTool uses Claude to generate concise names for documents
+// NameGeneratorTool makes concise names for documents by fixed rules
 type NameGeneratorTool struct {
 	config    *config.Config
 	logger    logger.Logger
@@ -65,7 +65,7 @@ func (ngt *NameGeneratorTool) Name() string {
 
 // Description returns the tool description
 func (ngt *NameGeneratorTool) Description() string {
-	return "Generates concise, filesystem-friendly names for evidence tasks, controls, and policies using Claude AI"
+	return "Generates concise, filesystem-friendly names for evidence tasks, controls, and policies by fixed rules, without a model"
 }
 
 // GetClaudeToolDefinition returns the tool definition for Claude
@@ -174,7 +174,6 @@ func (ngt *NameGeneratorTool) processSingle(ctx context.Context, docType, refID 
 		return "", nil, fmt.Errorf("failed to get document details: %w", err)
 	}
 
-	// Generate short name using Claude
 	shortName, err := ngt.generateShortName(ctx, docDetails)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to generate short name: %w", err)
@@ -288,11 +287,8 @@ func (ngt *NameGeneratorTool) getPolicyDetails(refID string) (*DocumentDetails, 
 	}, nil
 }
 
-// generateShortName uses Claude to generate a concise name
+// generateShortName makes a concise name from the document's current name
 func (ngt *NameGeneratorTool) generateShortName(ctx context.Context, details *DocumentDetails) (string, error) {
-	// This would implement the actual Claude API call using prompt-as-data
-	// For now, generate a simple name based on the current name
-
 	// Basic name generation logic as placeholder
 	name := strings.ToLower(details.CurrentName)
 

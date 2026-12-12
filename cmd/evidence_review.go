@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -165,6 +166,30 @@ func excerpt(data []byte) string {
 		text += fmt.Sprintf("\n  ... (truncated; %s in the file)", formatFileSize(int64(len(data))))
 	}
 	return text
+}
+
+// packageSuggestion is the package command for the period of a request that
+// asks for the task, preferring a period named like the window.
+func packageSuggestion(dataDir, taskRef, window string) (string, error) {
+	catalog, err := requests.LoadCatalog(dataDir)
+	if err != nil {
+		return "", err
+	}
+	period := "<period>"
+	for _, request := range catalog.Requests {
+		if slices.Contains(request.TaskRefs, taskRef) && period != window {
+			period = request.Period
+		}
+	}
+	return fmt.Sprintf("grctool evidence package --period %s --output auditor-package.zip", shellWord(period)), nil
+}
+
+// shellWord quotes a value that a shell would not take as one word.
+func shellWord(value string) string {
+	if value == "<period>" || !strings.ContainsAny(value, " \t'\"$`\\;&|<>()*?[]{}~#!") {
+		return value
+	}
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 // displayEvidenceSources names what the evidence was collected from.

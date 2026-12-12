@@ -20,7 +20,15 @@ func runCreate(t *testing.T, parent *cobra.Command, args ...string) (string, str
 	t.Helper()
 	// Flags persist between Execute calls on the shared commands; reset them.
 	for _, sub := range parent.Commands() {
-		sub.Flags().VisitAll(func(f *pflag.Flag) { _ = f.Value.Set(f.DefValue); f.Changed = false })
+		sub.Flags().VisitAll(func(f *pflag.Flag) {
+			// Set appends to a list flag, so a list is emptied instead.
+			if list, ok := f.Value.(pflag.SliceValue); ok {
+				_ = list.Replace(nil)
+			} else {
+				_ = f.Value.Set(f.DefValue)
+			}
+			f.Changed = false
+		})
 	}
 	var out, errOut bytes.Buffer
 	rootCmd.SetOut(&out)

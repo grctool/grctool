@@ -15,6 +15,8 @@
 
 package models
 
+import "encoding/json"
+
 // Control represents a security control from Tugboat Logic API
 type Control struct {
 	ID                int     `json:"id"`
@@ -45,6 +47,9 @@ type Control struct {
 	EntityRole  *string  `json:"__entity_role__"`
 	EntityType  string   `json:"__entity_type__"`
 	Permissions []string `json:"__permissions__"`
+
+	// Raw is the list item as the server sent it.
+	Raw json.RawMessage `json:"-"`
 }
 
 // ControlDetails represents detailed control information with embeds from Tugboat Logic API
@@ -89,18 +94,21 @@ type OrgScope struct {
 
 // ControlAssignee represents a user assigned to a control
 type ControlAssignee struct {
-	ID         IntOrString  `json:"id"`
-	Name       string       `json:"name"`
-	Email      string       `json:"email"`
-	Role       string       `json:"role"`
-	AssignedAt FlexibleTime `json:"assigned_at"`
+	ID          IntOrString  `json:"id"`
+	Name        string       `json:"name"`
+	Email       string       `json:"email"`
+	Role        string       `json:"role"`
+	AssignedAt  FlexibleTime `json:"assigned_at"`
+	FirstName   string       `json:"first_name,omitempty"`
+	LastName    string       `json:"last_name,omitempty"`
+	DisplayName string       `json:"display_name,omitempty"`
 }
 
 // ControlTag represents a tag associated with a control
 type ControlTag struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color,omitempty"`
+	ID    IntOrString `json:"id"`
+	Name  string      `json:"name"`
+	Color string      `json:"color,omitempty"`
 }
 
 // AuditProject represents an audit project associated with a control
@@ -167,3 +175,6 @@ type ControlSummary struct {
 	ByCategory  map[string]int `json:"by_category"`
 	LastSync    FlexibleTime   `json:"last_sync"`
 }
+
+// SetRaw keeps the list item as the server sent it.
+func (v *Control) SetRaw(raw json.RawMessage) { v.Raw = raw }

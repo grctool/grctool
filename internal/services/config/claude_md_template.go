@@ -106,6 +106,8 @@ grctool tool {{.Name}}  # {{.Description}}{{end}}
 ` + "```" + `
 
 ### Available Tools by Category
+
+Each tool is listed with the command that runs it. Add ` + "`--help`" + ` for its flags.
 {{range .CategoryOrder}}
 **{{.}}:**
 {{range index $.ToolsByCategory .}}- ` + "`{{.Name}}`" + ` - {{.Description}}
@@ -137,8 +139,8 @@ Example: "ET-0047 - GitHub Repository Access Controls - Show team permissions"
 
 ### Tools
 Automated scanners and analyzers that collect evidence from infrastructure:
-- **Terraform Tools** (7 tools) - Infrastructure as Code security
-- **GitHub Tools** (6 tools) - Repository access, workflows, security features
+- **Terraform Tools** - Infrastructure as Code security
+- **GitHub Tools** - Repository access, workflows, security features
 - **Google Workspace Tools** - User access, groups, drive permissions
 - **Atmos Tools** - Multi-environment stack analysis
 
@@ -172,6 +174,23 @@ grctool tool terraform-scanner
 # Or parse HCL for a security summary
 grctool tool terraform-hcl-parser security ./terraform/
 ` + "```" + `
+
+## ☁️ GOOGLE DRIVE SYNC (PREVIEW)
+
+Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.
+
+` + "```bash" + `
+grctool sync provider gdrive --dry-run
+grctool sync provider gdrive
+` + "```" + `
+
+A run lists each policy whose Doc differs, with two commands:
+` + "`--accept REFERENCE=CHANGE`" + ` takes the Doc's text and
+` + "`--keep-local REFERENCE=CHANGE`" + ` sends the local text over it. Show the user
+the difference and let them decide; never run either on your own.
 
 ## 🔐 AUTHENTICATION
 
@@ -275,6 +294,25 @@ type ToolInfo struct {
 	Description string
 }
 
+// toolCommands maps a registry name to the command that runs that tool. A
+// registry name that is not here has no command, so the guide does not list it.
+var toolCommands = func() map[string]string {
+	commands := map[string]string{"tugboat-sync-wrapper": "grctool tool-management tugboat-sync"}
+	for _, name := range []string{"evidence-generator", "evidence-validator", "grctool-run", "storage-read", "storage-write"} {
+		commands[name] = "grctool tool-management " + name
+	}
+	for _, name := range []string{
+		"atmos-stack-analyzer", "control-summary-generator", "docs-reader", "evidence-relationships",
+		"evidence-task-details", "evidence-task-list", "evidence-writer", "github-deployment-access",
+		"github-permissions", "github-review-analyzer", "github-searcher", "github-security-features",
+		"github-workflow-analyzer", "google-workspace", "name-generator", "policy-summary-generator",
+		"prompt-assembler", "terraform-hcl-parser", "terraform-scanner",
+	} {
+		commands[name] = "grctool tool " + name
+	}
+	return commands
+}()
+
 // getToolListings queries the tool registry and organizes tools by category
 func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 	allTools := tools.GlobalRegistry.List()
@@ -289,9 +327,15 @@ func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 	}
 
 	// Categorize tools
+	listed := 0
 	for _, registryTool := range allTools {
+		command, runnable := toolCommands[registryTool.Name]
+		if !runnable {
+			continue
+		}
+		listed++
 		toolInfo := ToolInfo{
-			Name:        registryTool.Name,
+			Name:        command,
 			Description: registryTool.Description,
 		}
 
@@ -354,7 +398,7 @@ func getToolListings() (int, map[string][]ToolInfo, []string, []ToolInfo) {
 		}
 	}
 
-	return len(allTools), toolsByCategory, finalOrder, exampleTools
+	return listed, toolsByCategory, finalOrder, exampleTools
 }
 
 // getShortDescription extracts a short description for display

@@ -7,7 +7,7 @@ related: ["FEAT-009", "FEAT-007", "FEAT-006", "prd"]
 status: "Implemented"
 priority: "P0"
 created: 2026-04-01
-updated: 2026-04-01
+updated: 2026-12-12
 backfill: true
 ---
 
@@ -40,7 +40,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 ### Functional Requirements
 
 - FR-001: Evaluate evidence quality via `grctool evidence evaluate <task-id>`
-- FR-002: Review evidence with human-readable assessment via `grctool evidence review <task-id>`
+- FR-002: Review evidence with human-readable assessment via `grctool evidence review <task-id>`. It suggests `evidence submit` only when Tugboat is set up (`tugboat.base_url` and `org_id`); otherwise it suggests `evidence package`
 - FR-003: Submit evidence to Tugboat Logic via `grctool evidence submit <task-id>`
 - FR-004: Configure collector URLs per evidence task via `grctool evidence setup <task-id> --collector-url <url>`
 - FR-005: Collector URL storage in `.grctool.yaml` under `tugboat.collector_urls`
@@ -87,7 +87,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - [x] `grctool evidence review ET-0001` displays evidence with review context
 - [x] Review shows: evidence content, quality scores, related controls addressed, sources cited
 - [x] Assessment includes specific strengths and weaknesses
-- [x] Output format is human-readable markdown suitable for sharing with auditors
+- [ ] Output format is human-readable markdown suitable for sharing with auditors (the review is a plain text report, not Markdown)
 
 ### US-103: Configure Collector URL [FEAT-010]
 

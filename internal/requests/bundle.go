@@ -15,7 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
+	"gopkg.in/yaml.v3"
 )
 
 // ToolFileName is the window file that holds one tool's captured output.
@@ -256,14 +258,19 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 			continue
 		}
 		provenance := ""
+		generated := generatedWith(in.DataDir, ref, window)
 		if ok {
-			toolNames, sources := recordProvenance(rec)
+			toolNames, sources := recordProvenance(rec, generated)
 			fmt.Fprintf(&b, "Tool: %s\nSource: %s\n", toolNames, sources)
 			collected := "not recorded"
 			if !rec.CollectedAt.IsZero() {
 				collected = rec.CollectedAt.UTC().Format("2006-01-02")
 			}
 			provenance = fmt.Sprintf("collected %s; tool: %s; source: %s. ", collected, toolNames, sources)
+		} else if len(generated) > 0 {
+			toolNames, sources := recordProvenance(Collection{}, generated)
+			fmt.Fprintf(&b, "Tool: %s\nSource: %s\n", toolNames, sources)
+			provenance = fmt.Sprintf("tool: %s; source: %s. ", toolNames, sources)
 		}
 		provenance = notice + provenance
 		if warning != "" {
@@ -295,8 +302,28 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 	return strings.Join(summaries, "\n\n"), files, b.String(), nil
 }
 
+// generatedWith is what was recorded when the window's files were written, as
+// evidence review shows it. A record that cannot be read names nothing.
+func generatedWith(dataDir, ref, window string) []string {
+	dir, err := EvidenceWindowDir(dataDir, ref, window)
+	if err != nil {
+		return nil
+	}
+	data, err := naming.ReadRegularFile(filepath.Join(dir, ".generation", "metadata.yaml"))
+	if err != nil {
+		return nil
+	}
+	var metadata models.GenerationMetadata
+	if yaml.Unmarshal(data, &metadata) != nil {
+		return nil
+	}
+	return metadata.ToolsUsed
+}
+
 // recordProvenance names the tools of a collection and where they read from.
-func recordProvenance(rec Collection) (string, string) {
+// What was recorded at generation stands in for either one the collection does
+// not have.
+func recordProvenance(rec Collection, generated []string) (string, string) {
 	toolNames := append([]string(nil), rec.Tools...)
 	var sources []string
 	for _, run := range rec.ToolRuns {
@@ -307,6 +334,12 @@ func recordProvenance(rec Collection) (string, string) {
 		if source != "" {
 			sources = append(sources, source)
 		}
+	}
+	if len(toolNames) == 0 {
+		toolNames = generated
+	}
+	if len(sources) == 0 {
+		sources = generated
 	}
 	if len(toolNames) == 0 {
 		toolNames = []string{"not recorded"}

@@ -158,7 +158,7 @@ func (p *TugboatDataProvider) ListPolicies(ctx context.Context, opts interfaces.
 
 	policies := make([]domain.Policy, 0, len(results))
 	for _, r := range results {
-		pol := p.adapter.ConvertPolicy(r)
+		pol := p.listedPolicy(r)
 		p.setPolicyContentHash(&pol)
 		policies = append(policies, pol)
 	}
@@ -204,7 +204,7 @@ func (p *TugboatDataProvider) ListControls(ctx context.Context, opts interfaces.
 
 	controls := make([]domain.Control, 0, len(results))
 	for _, r := range results {
-		ctrl := p.adapter.ConvertControl(r)
+		ctrl := p.listedControl(r)
 		p.setControlContentHash(&ctrl)
 		controls = append(controls, ctrl)
 	}
@@ -232,6 +232,8 @@ func (p *TugboatDataProvider) ListEvidenceTasks(ctx context.Context, opts interf
 		Org:      p.orgID,
 		Page:     opts.Page,
 		PageSize: opts.PageSize,
+		// The links to controls come with the list only when asked for.
+		Embeds: []string{"org_controls"},
 	}
 
 	p.logger.Debug("ListEvidenceTasks called",
@@ -245,7 +247,7 @@ func (p *TugboatDataProvider) ListEvidenceTasks(ctx context.Context, opts interf
 
 	tasks := make([]domain.EvidenceTask, 0, len(results))
 	for _, r := range results {
-		task := p.adapter.ConvertEvidenceTask(r)
+		task := p.listedTask(r)
 		p.setTaskContentHash(&task)
 		tasks = append(tasks, task)
 	}

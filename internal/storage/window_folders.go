@@ -213,3 +213,30 @@ func loadHistory(path string) (*models.SubmissionHistory, error) {
 	}
 	return &history, nil
 }
+
+// RetrievedWindow returns the window a provider's submission was retrieved
+// into, from the retrieval records of the task.
+func (us *Storage) RetrievedWindow(taskRef, provider, attachmentID string) (string, bool) {
+	folders, err := naming.ReadFolders(us.evidenceRoot())
+	if err != nil {
+		return "", false
+	}
+	for _, dir := range folders.TaskDirs(taskRef) {
+		windows, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, window := range windows {
+			record, err := us.LoadSubmissionFromSubfolder(taskRef, window.Name(), naming.SubfolderArchive)
+			if err != nil {
+				continue
+			}
+			for _, artifact := range record.RetrievedArtifacts {
+				if artifact.AttachmentID == attachmentID && artifact.Provider == provider {
+					return window.Name(), true
+				}
+			}
+		}
+	}
+	return "", false
+}

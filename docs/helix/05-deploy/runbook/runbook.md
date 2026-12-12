@@ -228,11 +228,11 @@ grctool evidence generate --all --context-only
 ### Tool Discovery and Usage
 
 ```bash
-# List all 30 available tools
+# List the available tools
 grctool tool --help
 
 # Run specific infrastructure tools
-grctool tool terraform-security-indexer
+grctool tool terraform-scanner
 grctool tool github-permissions --repository org/repo
 grctool tool github-workflow-analyzer
 grctool tool google-workspace
@@ -290,7 +290,7 @@ grctool config validate
 **Diagnosis:**
 ```bash
 # Run with debug logging
-GRCTOOL_LOG_LEVEL=debug grctool sync --verbose
+grctool sync --verbose --log-level debug
 ```
 
 **Resolution:**
@@ -313,7 +313,7 @@ GRCTOOL_LOG_LEVEL=debug grctool sync --verbose
 
 **Diagnosis:**
 ```bash
-GRCTOOL_LOG_LEVEL=debug grctool evidence generate ET-0047
+grctool evidence generate ET-0047 --window 2026-Q4 --context-only --log-level debug
 ```
 
 **Resolution:**
@@ -419,10 +419,10 @@ interpolation:
 
 | Variable | Purpose | Required |
 |----------|---------|----------|
-| `CLAUDE_API_KEY` | Anthropic API key for evidence generation | Yes (for evidence generation) |
 | `GITHUB_TOKEN` | GitHub API access token | Yes (for GitHub tools) |
-| `GRCTOOL_LOG_LEVEL` | Override log level (trace/debug/info/warn/error) | No |
-| `GRCTOOL_ENV` | Environment name (development/staging/production) | No |
+| `LOG_LEVEL` | Override log level (trace/debug/info/warn/error) | No |
+| `TUGBOAT_BASE_URL`, `TUGBOAT_ORG_ID`, `TUGBOAT_API_KEY` | Tugboat Logic settings | Only with Tugboat Logic |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Google service account key file | Only for Google |
 
 ### Configuration Validation
 
@@ -583,7 +583,7 @@ grctool evidence submit ET-XXXX       # Submit to Tugboat
 grctool tool evidence-task-list                    # List tasks
 grctool tool evidence-task-details --task-ref ET-XXXX  # Task details
 grctool tool github-permissions --repository org/repo  # GitHub permissions
-grctool tool terraform-security-indexer            # Terraform analysis
+grctool tool terraform-scanner                     # Terraform analysis
 
 # Diagnostics
 grctool version             # Version info

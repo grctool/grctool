@@ -2,897 +2,1998 @@
 title: "CLI Commands Reference"
 type: "reference"
 category: "cli"
-tags: ["cli", "commands", "reference", "api", "usage"]
-related: ["[[api-documentation]]", "[[data-formats]]", "[[naming-conventions]]"]
-created: 2025-09-10
-modified: 2025-09-10
 status: "active"
 ---
 
 # CLI Commands Reference
 
-## Overview
+Every command and flag of `grctool`. `grctool <command> --help` prints the same flags. A functional test compares this page with the binary.
 
-GRCTool provides a comprehensive command-line interface for security compliance automation, evidence collection, and audit preparation. All commands follow consistent patterns for authentication, configuration, output formatting, and error handling.
+Policies, controls, evidence and requests need no provider. **Preview** means tested only against fake servers, or not end to end.
 
-## Global Flags
+Results go to stdout, so `> file` keeps them. Progress lines, warnings, errors and prompts go to stderr. JSON and YAML output on stdout holds nothing else.
 
-Available across all commands:
+Exit codes: 0 on success, non-zero on failure. `schedule` and `lifecycle` use 2 for a bad flag, argument or configuration.
 
-```bash
---config string           # Config file (searches $PWD then $HOME for .grctool.yaml)
---log-file string         # Trace log file location (default "grctool.log")
---log-file-level string   # Log level for file output (default "trace")
---log-level string        # Log level (trace, debug, info, warn, error) (default "info")
---no-log-file            # Disable trace logging to file
---verbose                # Verbose output
--h, --help               # Help for any command
-```
+## Global flags
 
-## Shell Completion
+These work on every command.
 
-GRCTool provides intelligent tab completion for all major shells, including **smart completion of task/policy/control IDs** from your synced data.
+| Flag | Meaning |
+|---|---|
+| `--config string` | config file (default searches $PWD then $HOME for .grctool.yaml) |
+| `--log-file string` | log file location (default: OS-appropriate path) |
+| `--log-file-level string` | file log level (trace, debug, info, warn, error) (default "info") |
+| `--log-level string` | console log level (trace, debug, info, warn, error) (default "warn") |
+| `--no-log-file` | disable file logging |
+| `--verbose` | verbose output |
 
-### Setup Instructions
+## Setup and configuration
 
-#### Zsh (macOS default)
-```bash
-# One-time setup - install completion script
-grctool completion zsh > $(brew --prefix)/share/zsh/site-functions/_grctool
+<a id="init"></a>
 
-# Start a new shell session
-exec zsh
-```
+### grctool init
 
-#### Bash (requires bash-completion package)
-```bash
-# Install bash-completion if needed
-brew install bash-completion@2  # macOS
-# OR
-apt-get install bash-completion # Linux
-
-# One-time setup - install completion script
-grctool completion bash > $(brew --prefix)/etc/bash_completion.d/grctool  # macOS
-# OR
-grctool completion bash > /etc/bash_completion.d/grctool  # Linux
-
-# Start a new shell session
-exec bash
-```
-
-#### Fish
-```bash
-# One-time setup
-grctool completion fish > ~/.config/fish/completions/grctool.fish
-
-# Reload fish completions
-source ~/.config/fish/completions/grctool.fish
-```
-
-#### PowerShell
-```powershell
-# See detailed instructions
-grctool completion powershell --help
-```
-
-### What Gets Completed
-
-The completion system provides context-aware suggestions for:
-
-**Commands and Subcommands:**
-- All main commands: `auth`, `sync`, `evidence`, `tool`, `config`, etc.
-- All subcommands: `evidence generate`, `tool terraform-scanner`, etc.
-
-**Flags and Options:**
-- Global flags: `--config`, `--verbose`, `--log-level`, etc.
-- Command-specific flags: `--task-ref`, `--framework`, `--output`, etc.
-
-**Smart ID Completion** (reads from synced data):
-- **Evidence Task IDs**: `ET-001`, `ET-002`, `ET-101`, etc.
-- **Policy IDs**: `POL-001`, `POL-002`, etc.
-- **Control IDs**: `AC-01`, `CC-01`, `SO-19`, etc.
-
-### Usage Examples
+Create `.grctool.yaml`, a `CLAUDE.md` guide and the guides under `.grctool/docs/`. Your own text in `CLAUDE.md` is kept. A guide file you edited is left alone; `--force` replaces it after a backup.
 
 ```bash
-# Complete evidence task IDs from synced data
-grctool tool evidence-task-details --task-ref ET-<TAB>
-# Shows: ET-001  ET-002  ET-003  ET-004  ET-005  ET-101  ...
-
-# Complete evidence command arguments
-grctool evidence generate ET-<TAB>
-# Shows: ET-001  ET-002  ET-003  ...
-
-# Complete tool names
-grctool tool terr<TAB>
-# Shows: terraform-scanner  terraform-hcl-parser  terraform-security-analyzer  ...
-
-# Partial matching works
-grctool tool github-<TAB>
-# Shows: github-permissions  github-security-features  github-workflow-analyzer  ...
+grctool init
+grctool init --skip-claude-md
 ```
 
-### Smart Completion Features
+| Flag | Meaning |
+|---|---|
+| `--claude-md-output string` | CLAUDE.md output path (default "CLAUDE.md") |
+| `--force` | overwrite existing configuration file |
+| `--output string`, `-o` | output file path (default ".grctool.yaml") |
+| `--skip-claude-md` | skip CLAUDE.md generation |
 
-**Data-Driven Completions:**
-- Task/policy/control IDs are read from your synced data directory
-- Completions update automatically when you run `grctool sync`
-- Shows helpful descriptions next to IDs (e.g., `ET-001    Access Registration`)
+<a id="config"></a>
 
-**Graceful Handling:**
-- If data hasn't been synced yet, completion still works for commands/flags
-- No errors or delays if sync data is missing
-- Fast performance even with hundreds of tasks
+### grctool config
 
-**Prerequisites for ID Completion:**
-```bash
-# First time setup: sync data from Tugboat Logic
-grctool auth login
-grctool sync --full
+Configuration commands.
 
-# Now tab completion will show your actual task/policy/control IDs
-grctool tool evidence-task-details --task-ref <TAB>
-```
+<a id="config-init"></a>
 
-## Core Commands
+#### grctool config init
 
-### Authentication Commands
+The same command as `init`.
 
-#### `grctool auth`
-Manage Tugboat Logic authentication using browser-based flow.
+| Flag | Meaning |
+|---|---|
+| `--claude-md-output string` | CLAUDE.md output path (default "CLAUDE.md") |
+| `--force` | overwrite existing configuration file |
+| `--output string`, `-o` | output file path (default ".grctool.yaml") |
+| `--skip-claude-md` | skip CLAUDE.md generation |
+
+<a id="config-show"></a>
+
+#### grctool config show
+
+Print the configuration file as written. A value is shown only when its setting is known to be harmless, such as a switch, an endpoint or a conflict policy. Everything else is `[REDACTED]`, including API keys, credential file paths, addresses and Drive folder and sheet IDs.
 
 ```bash
-# Login to Tugboat Logic
-grctool auth login
-grctool auth login --org-id 12345
-
-# Check authentication status
-grctool auth status
-
-# Logout (clear stored credentials)
-grctool auth logout
-
-# Refresh expired credentials
-grctool auth refresh
-```
-
-**Options:**
-- `--org-id`: Specify organization ID for multi-tenant setups
-- `--browser`: Browser to use for authentication (default: auto-detect)
-
-**Output:**
-```json
-{
-  "authenticated": true,
-  "org_id": 12345,
-  "user_email": "user@example.com",
-  "expires_at": "2025-09-10T14:30:00Z",
-  "permissions": ["read", "write"]
-}
-```
-
-### Configuration Commands
-
-#### `grctool config`
-Configuration management and validation.
-
-```bash
-# Validate current configuration
-grctool config validate
-
-# Show current configuration (redacted)
 grctool config show
-
-# Set configuration values
-grctool config set storage.data_dir ./custom-data
-
-# Initialize default configuration
-grctool config init
 ```
 
-**Options:**
-- `--check-connectivity`: Test connections to external services
-- `--check-permissions`: Validate file system permissions
-- `--output-format`: json, yaml, table (default: table)
+<a id="config-validate"></a>
 
-### Data Synchronization Commands
+#### grctool config validate
 
-#### `grctool sync`
-Synchronize data from Tugboat Logic API.
+Check the configuration and the paths it names. Exits non-zero when it fails. It warns about each `storage.paths` key that is ignored (`evidence`, `prompts`, `cache` and the other `*_cache` keys) and names the folder in use.
 
 ```bash
-# Full synchronization (all data types)
-grctool sync --full
-
-# Sync specific data types
-grctool sync --type policies
-grctool sync --type controls
-grctool sync --type evidence-tasks
-
-# Incremental sync (changes since last sync)
-grctool sync --incremental
-
-# Force sync (ignore cached data)
-grctool sync --force
+grctool config validate
 ```
 
-**Options:**
-- `--full`: Sync all data types
-- `--incremental`: Only sync changes since last update  
-- `--force`: Ignore cache and force full refresh
-- `--type string`: Specific data type to sync
-- `--batch-size int`: API request batch size (default: 100)
-- `--max-retries int`: Maximum retry attempts (default: 3)
+<a id="version"></a>
 
-**Output:**
-```json
-{
-  "sync_started": "2025-09-10T10:00:00Z",
-  "sync_completed": "2025-09-10T10:05:23Z",
-  "duration_ms": 323000,
-  "results": {
-    "policies": {"synced": 25, "updated": 3, "errors": 0},
-    "controls": {"synced": 156, "updated": 12, "errors": 0},
-    "evidence_tasks": {"synced": 105, "updated": 8, "errors": 0}
-  },
-  "next_sync_recommended": "2025-09-11T10:00:00Z"
-}
-```
+### grctool version
 
-## Evidence Management Commands
-
-### Evidence Tasks
-
-#### `grctool evidence`
-Core evidence management functionality.
+Print version and build details.
 
 ```bash
-# List all evidence tasks
-grctool evidence list
-
-# List with filtering
-grctool evidence list --status pending --framework soc2
-
-# Generate evidence for specific task
-grctool evidence generate --task-ref ET-0001
-
-# Generate evidence for all automated tasks
-grctool evidence generate --all
-
-# Generate evidence for specific framework
-grctool evidence generate --framework soc2 --output-dir ./soc2-evidence
-
-# Validate evidence completeness
-grctool evidence validate --task-ref ET-0001
-grctool evidence validate --all --framework iso27001
+grctool version
+grctool version --short
 ```
 
-**Evidence List Options:**
-- `--status`: Filter by status (pending, completed, overdue)
-- `--framework`: Filter by compliance framework (soc2, iso27001)
-- `--assignee`: Filter by assignee
-- `--due-before`: Filter by due date
-- `--output-format`: json, table, csv (default: table)
+| Flag | Meaning |
+|---|---|
+| `--short`, `-s` | Print only the version number |
 
-**Evidence Generate Options:**
-- `--task-ref`: Specific evidence task reference (ET-0001, etc.)
-- `--all`: Generate evidence for all automated tasks
-- `--framework`: Generate evidence for specific framework
-- `--output-dir`: Directory for evidence files
-- `--force`: Regenerate even if current evidence exists
-- `--parallel`: Enable parallel generation (use with --all)
+<a id="update"></a>
 
-### Policy Management
+### grctool update
 
-#### `grctool policy`
-Manage and view organizational policies.
+Check for and install releases.
+
+<a id="update-check"></a>
+
+#### grctool update check
+
+Ask GitHub whether a newer release exists.
 
 ```bash
-# List all policies
+grctool update check
+```
+
+<a id="update-install"></a>
+
+#### grctool update install
+
+Download the install script and run it.
+
+| Flag | Meaning |
+|---|---|
+| `--system` | Install system-wide to /usr/local/bin (requires sudo) |
+| `--yes`, `-y` | Skip confirmation prompt |
+
+<a id="completion"></a>
+
+### grctool completion
+
+Print a shell completion script.
+
+```bash
+grctool completion zsh
+```
+
+<a id="completion-bash"></a>
+
+#### grctool completion bash
+
+For bash.
+
+| Flag | Meaning |
+|---|---|
+| `--no-descriptions` | disable completion descriptions |
+
+<a id="completion-fish"></a>
+
+#### grctool completion fish
+
+For fish.
+
+| Flag | Meaning |
+|---|---|
+| `--no-descriptions` | disable completion descriptions |
+
+<a id="completion-powershell"></a>
+
+#### grctool completion powershell
+
+For PowerShell.
+
+| Flag | Meaning |
+|---|---|
+| `--no-descriptions` | disable completion descriptions |
+
+<a id="completion-zsh"></a>
+
+#### grctool completion zsh
+
+For zsh.
+
+| Flag | Meaning |
+|---|---|
+| `--no-descriptions` | disable completion descriptions |
+
+<a id="agent-context"></a>
+
+### grctool agent-context
+
+`grctool agent-context [topic]`
+
+Print a guide for coding agents. Topics: `directory-structure`, `evidence-workflow`, `tool-capabilities`, `status-commands`, `submission-process`, `bulk-operations`.
+
+```bash
+grctool agent-context
+grctool agent-context evidence-workflow
+```
+
+| Flag | Meaning |
+|---|---|
+| `--version` | show documentation version |
+
+## Policies and controls
+
+These work with no provider.
+
+<a id="policy"></a>
+
+### grctool policy
+
+Manage policies.
+
+<a id="policy-add"></a>
+
+#### grctool policy add
+
+Create a policy. The reference is `POL-NNNN` unless `--ref` claims a free one. An existing policy is an error.
+
+```bash
+grctool policy add --name "Data Protection Policy" --framework SOC2
+```
+
+| Flag | Meaning |
+|---|---|
+| `--content-file string` | file whose text becomes the policy content |
+| `--control stringArray` | control reference to link to the new policy (repeatable) |
+| `--description string` | short description |
+| `--framework string` | framework (SOC2, ISO27001, ...) |
+| `--name string` | policy name |
+| `--ref string` | claim this reference (POL-NNNN) instead of allocating one |
+
+<a id="policy-import"></a>
+
+#### grctool policy import
+
+`grctool policy import <file>`
+
+Create or update policies from a JSON file, one object or an array. `-` reads standard input. All entries are checked first; if one is rejected, nothing is written.
+
+```bash
+echo '[{"name":"Change Management Policy","content":"Changes are reviewed."}]' > policies.json
+grctool policy import policies.json
+```
+
+<a id="policy-list"></a>
+
+#### grctool policy list
+
+List policies.
+
+```bash
 grctool policy list
-
-# View specific policy details
-grctool policy show --policy-id POL-0001
-
-# Search policies by content
-grctool policy search --query "information security"
-
-# Generate policy summary for evidence task
-grctool policy summary --task-ref ET-0090
+grctool policy list --framework SOC2 --details
 ```
 
-**Options:**
-- `--policy-id`: Specific policy reference (POL-0001, etc.)
-- `--query`: Search term for content search
-- `--task-ref`: Generate policy summary for evidence task
-- `--output-format`: json, markdown, table (default: table)
+| Flag | Meaning |
+|---|---|
+| `--details` | Show detailed information for each policy |
+| `--framework string` | Filter by framework (SOC2, ISO27001, etc.) |
+| `--status string` | Filter by status (active, draft, deprecated, etc.) |
 
-### Control Management
+<a id="policy-view"></a>
 
-#### `grctool control`
-Manage and view security controls.
+#### grctool policy view
+
+`grctool policy view [policy-id]`
+
+Show one policy as Markdown.
 
 ```bash
-# List all controls
-grctool control list
-
-# List controls for specific framework
-grctool control list --framework iso27001
-
-# View specific control details  
-grctool control show --control-id AC-01
-
-# Show control relationships
-grctool control relationships --control-id AC-01
+grctool policy view POL-0001 --summary
 ```
 
-**Options:**
-- `--control-id`: Specific control reference (AC-01, CC-01_1, etc.)
-- `--framework`: Filter by framework (soc2, iso27001)
-- `--category`: Filter by control category
-- `--implementation-status`: Filter by implementation status
+| Flag | Meaning |
+|---|---|
+| `--metadata-only` | Show only metadata without policy content |
+| `--output string`, `-o` | Output file path (optional) |
+| `--summary` | Show summary format instead of full document |
 
-## Tool Commands
+<a id="control"></a>
 
-### `grctool tool`
-Evidence assembly tools with standardized JSON output.
+### grctool control
 
-#### Tool Discovery
+Manage controls.
+
+<a id="control-add"></a>
+
+#### grctool control add
+
+Create a control. `--ref` is required and is a framework code such as `CC6.1` or `AC1`.
+
 ```bash
-# List all available tools
+grctool control add --ref CC7.1 --name "Monitoring" --framework SOC2
+```
+
+| Flag | Meaning |
+|---|---|
+| `--description string` | description |
+| `--framework string` | framework (SOC2, ISO27001, ...) |
+| `--name string` | control name |
+| `--ref string` | framework reference (required) |
+
+<a id="control-import"></a>
+
+#### grctool control import
+
+`grctool control import <file>`
+
+Create or update controls from a JSON file. Each entry needs a `reference_id`. All entries are checked first.
+
+```bash
+echo '[{"reference_id":"CC8.1","name":"Change management","framework":"SOC2"}]' > controls.json
+grctool control import controls.json
+```
+
+<a id="control-list"></a>
+
+#### grctool control list
+
+List controls.
+
+```bash
+grctool control list --framework SOC2
+```
+
+| Flag | Meaning |
+|---|---|
+| `--category string` | Filter by category |
+| `--framework string` | Filter by framework |
+| `--output string`, `-o` | Output file path |
+| `--status string` | Filter by status |
+| `--summary`, `-s` | Show summary format |
+
+<a id="control-view"></a>
+
+#### grctool control view
+
+`grctool control view [control-id]`
+
+Show one control, with its related evidence tasks and policies.
+
+```bash
+grctool control view CC6.1 --summary
+```
+
+| Flag | Meaning |
+|---|---|
+| `--details` | Show additional details |
+| `--metadata-only` | Show only metadata |
+| `--output string`, `-o` | Output file path |
+| `--summary`, `-s` | Show summary format |
+
+<a id="control-link"></a>
+
+#### grctool control link
+
+`grctool control link <control-ref>`
+
+Link a control to evidence tasks and policies. A reference is accepted in any spelling the ledger accepts (`CC6.1`, `CC-06.1`). An unknown, ambiguous or wrong-type reference is an error that changes nothing. Linking twice says so and succeeds. No provider is needed.
+
+```bash
+grctool control link CC6.1 --task ET-0001 --policy POL-0001
+```
+
+| Flag | Meaning |
+|---|---|
+| `--policy stringArray` | policy reference (repeatable) |
+| `--task stringArray` | evidence task reference (repeatable) |
+
+The links are kept in the task and policy records, where `control view`, `policy view`, `evidence view`, `evidence review` and the schedule and lifecycle commands read them. For records a provider knows, changes made with `link` and `unlink` are also written to `docs/link_edits.json` and applied again whenever the record is saved, so a sync neither drops a link you added nor brings back one you removed. If that file cannot be read, `sync`, `sync validate`, `validate-data` and every save that needs it fail and name it. The JSON forms are `tool evidence-task-details` and `tool evidence-relationships`.
+
+<a id="control-unlink"></a>
+
+#### grctool control unlink
+
+`grctool control unlink <control-ref>`
+
+Remove links. Unlinking something that is not linked is an error.
+
+```bash
+grctool control unlink CC6.1 --task ET-0001
+```
+
+| Flag | Meaning |
+|---|---|
+| `--policy stringArray` | policy reference (repeatable) |
+| `--task stringArray` | evidence task reference (repeatable) |
+
+## Auditor requests
+
+What the auditor asked for, and the evidence tasks that answer it. No provider is called.
+
+<a id="request"></a>
+
+### grctool request
+
+Manage requests. `--output` applies to every subcommand.
+
+| Flag | Meaning |
+|---|---|
+| `--output string` | output format: table or json (default "table") |
+
+<a id="request-add"></a>
+
+#### grctool request add
+
+Record a request. Its ID looks like `AR-0001`.
+
+```bash
+grctool request add --period first-audit --statement "Show change reviews"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--notes string` | optional notes |
+| `--period string` | audit period |
+| `--statement string` | what the auditor asked for |
+
+<a id="request-list"></a>
+
+#### grctool request list
+
+List requests.
+
+```bash
+grctool request list --period first-audit
+grctool request list --period first-audit --output json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--period string` | audit period (Q1-2026, Annual-2026) |
+
+<a id="request-edit"></a>
+
+#### grctool request edit
+
+`grctool request edit <request-id>`
+
+Correct a statement or notes.
+
+```bash
+grctool request edit AR-0001 --notes "from the kickoff call"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--notes string` | replacement notes |
+| `--statement string` | replacement statement |
+
+<a id="request-map"></a>
+
+#### grctool request map
+
+`grctool request map <request-id> <task-ref>`
+
+Map an existing task onto a request.
+
+```bash
+grctool request map AR-0002 ET-0001
+```
+
+<a id="request-unmap"></a>
+
+#### grctool request unmap
+
+`grctool request unmap <request-id> <task-ref>`
+
+Remove one mapping.
+
+```bash
+grctool request unmap AR-0002 ET-0001
+```
+
+<a id="request-suggest"></a>
+
+#### grctool request suggest
+
+Suggest matches without recording them.
+
+```bash
+grctool request suggest --period first-audit
+```
+
+| Flag | Meaning |
+|---|---|
+| `--period string` | audit period |
+
+<a id="request-coverage"></a>
+
+#### grctool request coverage
+
+Show uncovered requests, covered requests and unused tasks.
+
+```bash
+grctool request coverage --period first-audit
+```
+
+| Flag | Meaning |
+|---|---|
+| `--period string` | audit period |
+
+<a id="request-remove"></a>
+
+#### grctool request remove
+
+`grctool request remove <request-id>`
+
+Drop a request and its mappings. Tasks are kept.
+
+```bash
+grctool request remove AR-0002
+```
+
+<a id="request-task"></a>
+
+#### grctool request task
+
+Manage your own evidence tasks.
+
+<a id="request-task-add"></a>
+
+##### grctool request task add
+
+Create a task and map it to a request.
+
+```bash
+grctool request task add --for AR-0001 --name "Change reviews" --interval quarterly --control CC8.1 --framework SOC2
+```
+
+| Flag | Meaning |
+|---|---|
+| `--control stringArray` | control reference the task supports (repeatable) |
+| `--for string` | request id the new task answers |
+| `--framework string` | framework (SOC2, ISO27001, ...) |
+| `--interval string` | collection interval (default "quarterly") |
+| `--name string` | task name |
+
+<a id="request-task-edit"></a>
+
+##### grctool request task edit
+
+`grctool request task edit <task-ref>`
+
+Change a task name, collection interval or framework.
+
+```bash
+grctool request task edit ET-0001 --interval annual
+```
+
+| Flag | Meaning |
+|---|---|
+| `--framework string` | set or correct the framework |
+| `--interval string` | replacement collection interval |
+| `--name string` | replacement name |
+
+## Evidence
+
+A task's evidence is in `evidence/<ref>/<window>/` under the data directory. Folders from older versions (`<name>_<ref>_<id>`) are still read. A folder whose task cannot be told is named and left alone.
+
+<a id="evidence"></a>
+
+### grctool evidence
+
+Evidence commands.
+
+<a id="evidence-list"></a>
+
+#### grctool evidence list
+
+List evidence tasks.
+
+```bash
+grctool evidence list
+```
+
+| Flag | Meaning |
+|---|---|
+| `--aec-status strings` | filter by AEC status (enabled, disabled, na) |
+| `--assignee string` | filter by assignee |
+| `--category strings` | filter by category (Infrastructure, Personnel, Process, Compliance, Monitoring, Data) |
+| `--collection-type strings` | filter by collection type (Manual, Automated, Hybrid) |
+| `--complexity strings` | filter by complexity level (Simple, Moderate, Complex) |
+| `--due-soon` | show tasks due within 7 days |
+| `--framework string` | filter by framework (soc2, iso27001, etc) |
+| `--overdue` | show only overdue tasks |
+| `--priority strings` | filter by priority (high, medium, low) |
+| `--sensitive` | show only sensitive data tasks |
+| `--status strings` | filter by status (pending, completed, overdue) |
+
+<a id="evidence-view"></a>
+
+#### grctool evidence view
+
+`grctool evidence view [task-id]`
+
+Show one task.
+
+```bash
+grctool evidence view ET-0001
+```
+
+| Flag | Meaning |
+|---|---|
+| `--output string`, `-o` | output file path (optional) |
+
+<a id="evidence-map"></a>
+
+#### grctool evidence map
+
+Print how tasks, controls and policies relate.
+
+```bash
+grctool evidence map
+```
+
+<a id="evidence-generate"></a>
+
+#### grctool evidence generate
+
+`grctool evidence generate [task-id]`
+
+Build the context and prompt for a task. No model is called. The prompt lists the linked controls, with reference, name and description, and the linked policies.
+
+```bash
+grctool evidence generate ET-0001 --window 2026-Q4 --context-only
+```
+
+| Flag | Meaning |
+|---|---|
+| `--all` | generate evidence for all pending tasks |
+| `--context-only` | only generate context document, don't prompt for generation |
+| `--format string` | output format (csv, markdown) (default "csv") |
+| `--output-dir string` | directory to save generated evidence |
+| `--tools strings` | tools to use for evidence collection (auto-detect if empty) |
+| `--window string` | evidence collection window (e.g., 2025-Q4) |
+| `--with-tool-data` | execute applicable tools and collect data during context generation |
+
+<a id="evidence-update"></a>
+
+#### grctool evidence update
+
+For mapped tasks with nothing in the current window, run their tools and evaluate. Changed files are evaluated again. It does not submit. `--period` says which tasks are in scope. With `--task` or `--all-tasks` it is not needed; a period that is given with `--task` must map that task. Without either, and with no single configured audit period covering today, the command exits 2.
+
+```bash
+grctool evidence update --period first-audit --dry-run
+grctool evidence update --period first-audit
+```
+
+| Flag | Meaning |
+|---|---|
+| `--all-tasks` | include tasks that are not mapped to a request |
+| `--dry-run` | print the plan and write nothing |
+| `--output string` | output format: table or json (default "table") |
+| `--period string` | audit period whose mapped tasks are in scope (not needed with --task or --all-tasks) |
+| `--task string` | limit the run to one task reference |
+| `--window string` | override the current window for every selected task |
+
+<a id="evidence-evaluate"></a>
+
+#### grctool evidence evaluate
+
+`grctool evidence evaluate [task-ref]`
+
+Score the evidence in a window and save the result. A score turns out of date when the files change. A task reference needs `--window`.
+
+```bash
+grctool evidence evaluate ET-0001 --window 2026-Q4
+```
+
+| Flag | Meaning |
+|---|---|
+| `--all` | evaluate all evidence tasks |
+| `--output string`, `-o` | output results to JSON file |
+| `--save-validation` | save the results for evidence review (default true) |
+| `--subfolder string` | evaluate specific subfolder only (.submitted/archive) |
+| `--verbose` | show detailed evaluation information |
+| `--window string` | specific window to evaluate (e.g., 2025-Q4) |
+
+<a id="evidence-review"></a>
+
+#### grctool evidence review
+
+`grctool evidence review [task-id]`
+
+Show the files, the score, the sources and what to do next. When an evaluation did not pass, it says why. With Tugboat set up (`tugboat.base_url` and `org_id`) the next step is `evidence submit`; otherwise it is `evidence package`.
+
+```bash
+grctool evidence review ET-0001
+```
+
+| Flag | Meaning |
+|---|---|
+| `--show-reasoning` | show AI reasoning process (default true) |
+| `--show-sources` | show evidence sources (default true) |
+| `--window string` | evidence collection window (e.g., 2025-Q4) |
+
+<a id="evidence-package"></a>
+
+#### grctool evidence package
+
+Answer a request list: a zip with one folder per request, and a CSV list with an `included_summary` column beside it. `--strict` writes nothing when a request has no raw data or a folder's task cannot be told. The summary names the tool and source of each collection; for files added by hand it is what `evidence-writer` recorded, such as `manual`.
+
+```bash
+grctool evidence package --period first-audit --dry-run
+grctool evidence package --period first-audit --output auditor-package.zip --strict
+```
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | print the folders and write nothing |
+| `--from string` | original request CSV; original columns are kept |
+| `--match-column string` | CSV column that matches a request id or statement |
+| `--output string` | zip path (required unless --dry-run) |
+| `--period string` | audit period |
+| `--strict` | write nothing when any row has no raw data |
+| `--window string` | pack this window for every task instead of each task's current window |
+
+<a id="evidence-collections"></a>
+
+#### grctool evidence collections
+
+List what past packages recorded.
+
+```bash
+grctool evidence collections --task ET-0001
+```
+
+| Flag | Meaning |
+|---|---|
+| `--output string` | output format: table or json (default "table") |
+| `--request string` | auditor request id |
+| `--task string` | evidence task reference |
+
+<a id="evidence-migrate"></a>
+
+#### grctool evidence migrate
+
+Rename old-style evidence folders. Nothing is overwritten. Folders left alone are named, and the command then exits non-zero. A log of moves is written to `evidence/`.
+
+```bash
+grctool evidence migrate --dry-run
+grctool evidence migrate
+```
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | Preview changes without making them |
+| `--force` | Continue migration even if some tasks cannot be resolved |
+
+<a id="evidence-setup"></a>
+
+#### grctool evidence setup
+
+`grctool evidence setup <task-identifier>`
+
+Save the Tugboat collector URL for a task. Find it in Tugboat under Custom Integrations, Evidence Services, Copy URL.
+
+```bash
+grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/" --dry-run
+```
+
+| Flag | Meaning |
+|---|---|
+| `--collector-url string` | collector URL from Tugboat UI |
+| `--dry-run` | preview changes without modifying config |
+| `--force` | overwrite existing URL without confirmation |
+
+<a id="evidence-submit"></a>
+
+#### grctool evidence submit
+
+`grctool evidence submit [task-id]`
+
+**Preview: tested only against a fake server.** Upload a window to the task's Tugboat collector. Needs `TUGBOAT_API_KEY` and a collector URL.
+
+- Accepted files move to `.submitted/` and are not sent again.
+- `--force` retries pending and unknown uploads. When every file is accepted, it sends them all again.
+- If an outcome is unknown, check the collector before you retry. A redirect from the collector is refused and counts as unknown.
+- Files in subfolders are sent under their base name. Two different files with one name in a window are refused before anything is sent.
+- Submit for a shared folder from one computer at a time.
+
+```bash
+grctool evidence submit ET-0001 --window 2026-Q4 --dry-run
+```
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | preview submission without uploading to Tugboat |
+| `--force` | retry pending and unknown uploads, or resend accepted files when all files are accepted |
+| `--notes string` | submission notes for auditors |
+| `--skip-validation` | skip evidence validation checks |
+| `--window string` | evidence collection window (e.g., 2025-Q4) |
+
+<a id="evidence-download"></a>
+
+#### grctool evidence download
+
+`grctool evidence download [task-ref]`
+
+**Preview: tested only against a fake server.** Retrieve submitted evidence into `archive/` under the window. A task with no provider ID has nothing to download. A submission withdrawn at the provider is not retrieved.
+
+A submission with no readable collected date is not saved, because its period is unknown. To file it, name one task and the window: every undated file of that task goes there, and later `evidence download` and `sync` runs count it as saved.
+
+```bash
+grctool evidence download ET-0001 --window 2025-Q3
+```
+
+```bash
+grctool evidence download ET-0001 --list-only
+```
+
+| Flag | Meaning |
+|---|---|
+| `--all` | download for all tasks |
+| `--category string` | filter by evidence category from the configuration (or a built-in category) |
+| `--end-date string` | end of date range (YYYY-MM-DD) |
+| `--force` | retrieve again and replace existing files, URL documents, and text |
+| `--list-only` | list submissions without downloading |
+| `--output string` | output format: table, json, quiet (default "table") |
+| `--provider string` | provider to retrieve evidence from |
+| `--search string` | search task names by keyword pattern |
+| `--start-date string` | start of date range (YYYY-MM-DD) |
+| `--type string` | filter by attachment type: file, url, or text |
+| `--window string` | collection window (e.g., 2025-Q3) |
+
+<a id="evidence-verify-downloads"></a>
+
+#### grctool evidence verify-downloads
+
+`grctool evidence verify-downloads [task-ref]`
+
+Check retrieved files against their recorded checksums. Exits non-zero when one changed.
+
+```bash
+grctool evidence verify-downloads
+```
+
+## Status, lifecycle and schedules
+
+<a id="status"></a>
+
+### grctool status
+
+Show evidence state for all tasks.
+
+```bash
+grctool status
+grctool status --filter generated
+```
+
+| Flag | Meaning |
+|---|---|
+| `--automation string` | Filter by automation level (fully_automated, partially_automated, manual_only) |
+| `--filter string` | Filter by state (no_evidence, generated, validated, submitted, accepted) |
+| `--verbose` | Show detailed information |
+
+<a id="status-scan"></a>
+
+#### grctool status scan
+
+Read the evidence folders again.
+
+```bash
+grctool status scan
+```
+
+<a id="status-task"></a>
+
+#### grctool status task
+
+`grctool status task [task-ref]`
+
+Show one task by window.
+
+```bash
+grctool status task ET-0001
+```
+
+<a id="lifecycle"></a>
+
+### grctool lifecycle
+
+States for policies, controls, evidence tasks and audit periods.
+
+<a id="lifecycle-status"></a>
+
+#### grctool lifecycle status
+
+`grctool lifecycle status [entity-type]`
+
+Show states and how much is complete. Exit 2 for a bad filter.
+
+```bash
+grctool lifecycle status
+grctool lifecycle status policy --output json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--framework string` | only entities of this framework |
+| `--output string` | output format: json (default: human text) |
+| `--period string` | only entities in this audit period's scope |
+| `--state string` | only entities in this lifecycle state |
+
+<a id="lifecycle-transition"></a>
+
+#### grctool lifecycle transition
+
+`grctool lifecycle transition <entity-type> <entity-id> <new-state>`
+
+Move an entity to a new state. Types: `policy`, `control`, `evidence_task`, `audit_period`.
+
+```bash
+grctool lifecycle transition policy POL-0001 review --reason "ready for review"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--reason string` | reason recorded with the transition |
+
+<a id="schedule"></a>
+
+### grctool schedule
+
+Evidence collection schedules, defined under `schedules` in `.grctool.yaml`. GRCTool runs nothing in the background: call `schedule run` from cron or CI.
+
+<a id="schedule-list"></a>
+
+#### grctool schedule list
+
+List configured schedules.
+
+```bash
+grctool schedule list
+```
+
+<a id="schedule-status"></a>
+
+#### grctool schedule status
+
+Show what is due, policy reviews and control tests.
+
+```bash
+grctool schedule status
+grctool schedule status --output json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--output string` | output format: json (default: human text) |
+
+<a id="schedule-run"></a>
+
+#### grctool schedule run
+
+`grctool schedule run [schedule-name]`
+
+Run due schedules, or one by name. Exit codes: 0 success, 1 a task failed, 2 configuration error. A provider sync schedule is Preview.
+
+```bash
+grctool schedule run --dry-run
+grctool schedule run
+```
+
+| Flag | Meaning |
+|---|---|
+| `--control string` | run evidence tasks mapped to this control reference |
+| `--dry-run` | show what would execute without running |
+| `--event string` | run enabled schedules listening for this event |
+| `--force` | run even if not due or the audit period is not collecting |
+| `--output string` | output format: json (default: human text) |
+| `--parallel int` | evidence tasks to collect at once (default: schedules.parallel in .grctool.yaml, else 1) |
+| `--period string` | run a full collection cycle for this audit period |
+| `--schedule stringArray` | run this schedule by name; repeat to run several (same as the positional name) |
+
+## Local data and checks
+
+<a id="index"></a>
+
+### grctool index
+
+Query every policy, control and task.
+
+<a id="index-list"></a>
+
+#### grctool index list
+
+List entities with their provider IDs.
+
+```bash
+grctool index list --native
+```
+
+| Flag | Meaning |
+|---|---|
+| `--json` | Output in JSON format |
+| `--native` | Select entities that have no external IDs |
+| `--provider string` | Filter to entities with external ID from this provider |
+| `--type string` | Filter by entity type (policies, controls, evidence-tasks) |
+
+<a id="index-lookup"></a>
+
+#### grctool index lookup
+
+Find an entity by a provider's ID. Exits non-zero when nothing matches.
+
+```bash
+grctool index lookup --provider tugboat --external-id 327992
+```
+
+| Flag | Meaning |
+|---|---|
+| `--external-id string` | The provider-native external ID to resolve (required) |
+| `--json` | Output in JSON format |
+| `--provider string` | Provider that issued the external ID (required) |
+| `--type string` | Restrict the search to one entity type (policy, control, evidence_task) |
+
+<a id="migrate"></a>
+
+### grctool migrate
+
+Change numeric IDs in stored JSON to strings. Run once on data from before v0.0.5.
+
+```bash
+grctool migrate --dry-run
+```
+
+| Flag | Meaning |
+|---|---|
+| `--data-dir string` | override data directory (default: from config) |
+| `--dry-run` | report what would change without modifying files |
+
+<a id="validate-data"></a>
+
+### grctool validate-data
+
+Check completeness of policies, controls and tasks. Exits non-zero on a critical issue (an unreadable `docs/link_edits.json` is one), or below `--fail-below`.
+
+```bash
+grctool validate-data --detailed
+```
+
+| Flag | Meaning |
+|---|---|
+| `--detailed` | show detailed validation results |
+| `--fail-below float` | fail when the completeness score is below this percent (0 does not fail on score; omit the flag to use validation.fail_below from config) |
+| `--json` | output results as JSON |
+| `--output string` | output file path for detailed report |
+
+## Providers and sync
+
+Every provider is optional. AccountableHQ and Google Drive are **Preview** and have only been tested against fake servers.
+
+<a id="auth"></a>
+
+### grctool auth
+
+Tugboat Logic sign-in.
+
+<a id="auth-login"></a>
+
+#### grctool auth login
+
+Sign in with Safari (macOS only).
+
+```bash
+grctool auth login
+```
+
+| Flag | Meaning |
+|---|---|
+| `--save-to string` | Save credentials to specific file (default: current config) |
+| `--timeout duration` | Authentication timeout (default 5m0s) |
+
+<a id="auth-status"></a>
+
+#### grctool auth status
+
+Show the state of each credential.
+
+```bash
+grctool auth status
+```
+
+<a id="auth-logout"></a>
+
+#### grctool auth logout
+
+Remove the stored Tugboat credentials.
+
+```bash
+grctool auth logout
+```
+
+<a id="provider"></a>
+
+### grctool provider
+
+Configured providers.
+
+<a id="provider-status"></a>
+
+#### grctool provider status
+
+Show registered providers and whether they answer.
+
+```bash
+grctool provider status
+```
+
+| Flag | Meaning |
+|---|---|
+| `--json` | Output in JSON format |
+
+<a id="sync"></a>
+
+### grctool sync
+
+Download policies, controls and evidence tasks from Tugboat Logic, and the files submitted there. It needs `tugboat.base_url`.
+
+Submitted files are saved as `evidence download` saves them: under a safe name, checked, without replacing a file of yours, and not downloaded again while unchanged. A task's files are filed under the reference of its local record. A file that could not be saved (for example one with no readable collected date) is counted and named, and the command exits non-zero. A submission withdrawn at the provider is not retrieved; a copy saved earlier is kept.
+
+A list answer from Tugboat does not carry every field of a record. `sync` changes only what an answer carries and keeps the rest of your record. The links from tasks to controls come with the task list. Tugboat sends no links between policies and controls, so those are the ones you made.
+
+Links that you added or removed with `control link` and `control unlink` are applied to the synced records. When Tugboat's answer differs from such a change, your change is kept and one line for each record says so. A `docs/link_edits.json` that cannot be read stops `sync` before anything is written.
+
+```bash
+grctool sync --dry-run
+```
+
+| Flag | Meaning |
+|---|---|
+| `--controls` | sync controls only |
+| `--dry-run` | show what would be synced without making changes |
+| `--evidence` | sync evidence tasks only |
+| `--force` | force full sync even if data is recent |
+| `--incremental` | perform incremental sync only |
+| `--policies` | sync policies only |
+| `--procedures` | sync procedures only |
+
+<a id="sync-provider"></a>
+
+#### grctool sync provider
+
+`grctool sync provider [name]`
+
+**Preview.** Sync AccountableHQ or Google Drive.
+
+**Preview. Google Drive sync has only run against a fake server, never against real Google. Google may change the text slightly on the way back. GRCTool shows a changed policy text and does not change your local policy until you accept it.**
+
+```bash
+grctool sync provider accountablehq --dry-run
+grctool sync provider gdrive --direction outbound
+```
+
+- A dry run writes nothing.
+- A plain Drive sync reports local edits to linked records and does not send them. `--direction outbound` sends them.
+- **Drive policy text waits for you.** No run changes the name or content of an existing local policy from its Doc by itself, and no run overwrites a Doc that was edited. The run lists the policy, the lines that would change (long differences are shortened) and two commands: `--accept REF=CHANGE` takes the Doc's text, `--keep-local REF=CHANGE` sends the local text over it.
+- `CHANGE` stands for exactly what was shown. If the Doc or the policy changed since, that policy is left alone, the new difference is shown and the command fails. Both flags may be repeated; neither has an "all".
+- `--keep-local` sends the named policies and does nothing else: nothing is imported, created or sent for any other record, and the auditor folder is not refreshed. It cannot be combined with `--accept`, `--all`, `--direction`, `--conflict-policy`, `--link`, `--unlink` or `--retry-create`; `--dry-run` previews it.
+- `conflict_policy`, `policy_conflict_policies`, `--conflict-policy`, `--direction`, schedules and the first sync of a linked Doc do neither. Where `remote_wins`, `local_wins` or `newest_wins` would overwrite a side, the change waits and the output says so. A dry run shows the same report.
+- A waiting change is not an error. It is listed on each run until you settle it. A local edit to a policy whose Doc has not changed is sent with `--direction outbound` as before.
+- New Docs still become new policies, and Sheet rows still update controls and evidence tasks.
+- **Fields and links.** A pull changes only the fields the provider holds. AccountableHQ holds no links, so it changes none. The Drive control sheet shows links in "Mapped Policies" and "Mapped Evidence Tasks"; editing those cells changes no local link. A Drive pull keeps the line endings of the local file.
+- **Conflicts.** When both sides changed, the default `manual` policy shows both and changes nothing. Set `conflict_policy` in the provider settings or `sync.conflict_policy`, or pass `--conflict-policy`. After an upgrade, expect conflicts where GRCTool cannot prove a local record unedited.
+- **Lost creates.** A create with no clear answer is not sent again and is not linked for you. Look in the provider. If the record is there, `--link REF=ID`. If it is not, `--retry-create REF`.
+- **Incomplete listings.** When a listing may be incomplete (AccountableHQ ignoring paging and giving no total, for example), the output says why. No record is reported as deleted from it and none is created. Look in the provider: `--link REF=ID` links a record that is there, and `--retry-create REF` sends one create for one that is not.
+- **Unreadable files.** While a local file of a record type cannot be read, no remote record of that type is imported.
+- **Missing records.** A linked record the provider no longer lists fails every run until you restore it or `--unlink` it. `--unlink REF --retry-create REF` publishes it again. An unlinked record is not published again by itself.
+- `--link`, `--unlink` and `--retry-create` cannot be used with `--all` or, for the first two, `--dry-run`. `--retry-create` is refused with `--direction inbound`.
+- Deleting a record on one side does not delete it on the other.
+- AccountableHQ has no conditional writes: an edit made there between GRCTool's read and its write is overwritten.
+
+**Google Drive settings** (under the provider's `settings`):
+
+- `credentials_file`, `root_folder_id`, and `impersonate_user` if you need it.
+- Nothing is sent until you switch a type on: `scope_policies_enabled`, `scope_controls_enabled`, `scope_evidence_tasks_enabled`, or an include filter such as `scope_policies_include`.
+- Filters per type: `scope_<type>_include`, `_exclude`, `_tags_include`, `_tags_exclude`, `_statuses_exclude`.
+- Auditor folder: `auditor_folder: "true"` (listing `auditor_emails` also switches it on), `auditor_folder_name`, `auditor_exclude`, `auditor_exclude_statuses`, `auditor_exclude_tags`, `auditor_notify`, `auditor_revoke_unlisted`. Copies that an earlier version put there are not withdrawn.
+
+| Flag | Meaning |
+|---|---|
+| `--accept strings` | Google Drive: apply a waiting change to a local policy, as REFERENCE=CHANGE as the report prints it |
+| `--all` | Sync every registered sync provider |
+| `--conflict-policy string` | Conflict resolution policy: manual, local_wins, remote_wins, newest_wins (default manual) |
+| `--direction string` | Sync one way only: inbound (import), outbound (publish), or bidirectional (default) |
+| `--dry-run` | Report what would be synced without writing anything |
+| `--json` | Output in JSON format |
+| `--keep-local strings` | Google Drive: send a local policy over a waiting change, as REFERENCE=CHANGE as the report prints it, and do nothing else |
+| `--since string` | Has no effect for AccountableHQ and Google Drive: every record is compared |
+| `--skip-auditor` | Skip the Google Drive auditor folder refresh |
+| `--link strings` | Link a local record to a remote one before syncing, as REFERENCE=REMOTE_ID (Preview) |
+| `--retry-create strings` | Allow one new create of an unlinked record, after a lost answer or an unlink (Preview) |
+| `--unlink strings` | Remove the link of a record before syncing; it is not published again without --retry-create (Preview) |
+
+<a id="sync-status"></a>
+
+#### grctool sync status
+
+Show each entity's last sync, conflicts and staleness.
+
+```bash
+grctool sync status
+grctool sync status --conflicts
+```
+
+| Flag | Meaning |
+|---|---|
+| `--conflicts` | Show only entities with unresolved conflicts |
+| `--json` | Output in JSON format |
+| `--provider string` | Filter to entities for this provider (tugboat, accountablehq, gdrive) |
+| `--stale` | Show only stale entities |
+| `--stale-after string` | Staleness threshold (Go duration, or a number with a 'd' day suffix) (default "7d") |
+| `--type string` | Filter by entity type (policy, control, evidence_task) |
+
+<a id="sync-summary"></a>
+
+#### grctool sync summary
+
+Show counts and data age.
+
+```bash
+grctool sync summary
+```
+
+<a id="sync-audit-log"></a>
+
+#### grctool sync audit-log
+
+Show what past provider syncs did.
+
+```bash
+grctool sync audit-log --runs
+```
+
+| Flag | Meaning |
+|---|---|
+| `--actor string` | Filter by the actor that ran the sync |
+| `--conflicts` | Show only conflict operations |
+| `--direction string` | Filter by direction: inbound, outbound, bidirectional, none |
+| `--entity-id string` | Filter by entity ID or provider-side external ID |
+| `--entity-type string` | Filter by entity type: policy, control, evidence_task |
+| `--errors` | Show only failed operations |
+| `--json` | Output in JSON format |
+| `--limit int` | Maximum entries to show (0 for all) (default 50) |
+| `--operation string` | Filter by operation: pull, push, conflict_resolved, conflict_manual, error |
+| `--policy string` | Filter by policy ID (shorthand for --entity-type policy --entity-id) |
+| `--provider string` | Filter by provider name (e.g. accountablehq) |
+| `--run string` | Show only this run ID (e.g. 20260318-040000) |
+| `--runs` | List sync runs and their summaries instead of individual entries |
+| `--since string` | Only entries at or after this time (YYYY-MM-DD, RFC3339, or a duration such as 168h) |
+| `--until string` | Only entries at or before this time (YYYY-MM-DD, RFC3339, or a duration such as 24h) |
+
+<a id="sync-validate"></a>
+
+#### grctool sync validate
+
+Check local files; with Tugboat configured, compare with it. Exits non-zero when a file is corrupt or missing, `docs/link_edits.json` included. Each broken link is listed. A task with no framework gets a note only when nothing linked to it has one either.
+
+```bash
+grctool sync validate
+```
+
+| Flag | Meaning |
+|---|---|
+| `--controls` | validate controls only |
+| `--evidence` | validate evidence tasks only |
+| `--framework string` | validate specific framework only |
+| `--json` | output validation results as JSON |
+| `--policies` | validate policies only |
+
+## Terraform index
+
+<a id="terraform-index"></a>
+
+### grctool terraform-index
+
+Build and query an index of the security attributes of your Terraform code. The paths to scan are `evidence.tools.terraform.scan_paths` in the configuration; the index is kept under the cache directory.
+
+<a id="terraform-index-build"></a>
+
+#### grctool terraform-index build
+
+Scan the configured paths and write the index.
+
+```bash
+grctool terraform-index build
+```
+
+| Flag | Meaning |
+|---|---|
+| `--force` | Force rebuild even if index is fresh |
+| `--output string` | also write a copy of the index to this path |
+| `--paths strings` | Additional paths to scan (supplements config) |
+
+<a id="terraform-index-status"></a>
+
+#### grctool terraform-index status
+
+Show the index, if there is one.
+
+<a id="terraform-index-query"></a>
+
+#### grctool terraform-index query
+
+Query an existing index.
+
+| Flag | Meaning |
+|---|---|
+| `--attribute string` | Query by security attribute (e.g., encryption) |
+| `--control string` | Query by SOC2 control code (e.g., CC6.8) |
+| `--environment string` | Query by environment (e.g., prod, staging) |
+| `--output string`, `-o` | Output format (summary\|json\|csv\|markdown) (default "summary") |
+| `--resource-type string` | Query by Terraform resource type (e.g., aws_kms_key) |
+
+<a id="terraform-index-validate"></a>
+
+#### grctool terraform-index validate
+
+Check an existing index.
+
+<a id="terraform-index-clear"></a>
+
+#### grctool terraform-index clear
+
+Delete the index.
+
+| Flag | Meaning |
+|---|---|
+| `--yes`, `-y` | Skip confirmation prompt |
+
+## Evidence tools
+
+`tool` commands print JSON. Terraform tools need `evidence.tools.terraform.enabled: true` and `scan_paths`. GitHub tools need a GitHub token or a `gh` login.
+
+<a id="tool"></a>
+
+### grctool tool
+
+Flags here apply to every `tool` subcommand.
+
+| Flag | Meaning |
+|---|---|
+| `--output string` | output format (json) (default "json") |
+| `--quiet` | quiet mode - compact JSON output |
+| `--task-ref string` | task reference (ET-101, 328001, etc.) |
+
+<a id="tool-list"></a>
+
+#### grctool tool list
+
+List registered tools.
+
+```bash
 grctool tool list
+```
 
-# Show tool registry statistics  
+<a id="tool-stats"></a>
+
+#### grctool tool stats
+
+Count registered tools.
+
+```bash
 grctool tool stats
-
-# Get help for specific tool
-grctool tool terraform-scanner --help
 ```
 
-#### Infrastructure Analysis Tools
+<a id="tool-evidence-task-list"></a>
 
-**terraform-scanner**: Enhanced Terraform configuration scanner
+#### grctool tool evidence-task-list
+
+Tasks as JSON.
+
 ```bash
-# Basic security scan
-grctool tool terraform-scanner --path ./infrastructure
-
-# Scan specific resource types
-grctool tool terraform-scanner --path ./infrastructure --resource-types aws_security_group,aws_iam_role
-
-# Security-focused scan
-grctool tool terraform-scanner --path ./infrastructure --focus security,encryption
-
-# Generate evidence for specific task
-grctool tool terraform-scanner --path ./infrastructure --task-ref ET-0011
-```
-
-**terraform-hcl-parser**: Comprehensive HCL parser with topology analysis
-```bash
-# Parse HCL with focus areas
-grctool tool terraform-hcl-parser --path ./infrastructure --focus network-security,monitoring
-
-# Include resource relationships
-grctool tool terraform-hcl-parser --path ./infrastructure --include-relationships
-
-# Compliance-focused analysis
-grctool tool terraform-hcl-parser --path ./infrastructure --compliance iso27001
-```
-
-#### GitHub Analysis Tools
-
-**github-permissions**: Repository access controls and permissions
-```bash
-# Comprehensive permissions analysis
-grctool tool github-permissions --repository org/repo
-
-# Include team and collaborator details
-grctool tool github-permissions --repository org/repo --include-collaborators --include-teams
-
-# Admin-only analysis
-grctool tool github-permissions --repository org/repo --admin-only
-
-# Generate evidence for access control task
-grctool tool github-permissions --repository org/repo --task-ref ET-0001
-```
-
-**github-security-features**: Repository security configuration
-```bash
-# Complete security feature audit
-grctool tool github-security-features --repository org/repo
-
-# Include code scanning results
-grctool tool github-security-features --repository org/repo --include-code-scanning
-
-# Security policy and vulnerability focus
-grctool tool github-security-features --repository org/repo --focus security-policies,vulnerabilities
-```
-
-**github-workflow-analyzer**: GitHub Actions workflows analysis
-```bash
-# Analyze all workflows
-grctool tool github-workflow-analyzer --repository org/repo
-
-# Security-focused workflow analysis
-grctool tool github-workflow-analyzer --repository org/repo --workflow-type security
-
-# Deployment workflow analysis
-grctool tool github-workflow-analyzer --repository org/repo --workflow-type deployment --include-approvals
-```
-
-**github-deployment-access**: Deployment environment access controls
-```bash
-# Analyze deployment environments
-grctool tool github-deployment-access --repository org/repo
-
-# Specific environment analysis
-grctool tool github-deployment-access --repository org/repo --environment production
-
-# Include protection rules
-grctool tool github-deployment-access --repository org/repo --include-protection-rules
-```
-
-**github-review-analyzer**: Pull request review and approval processes
-```bash
-# Analyze review processes
-grctool tool github-review-analyzer --repository org/repo
-
-# Include security-focused reviews
-grctool tool github-review-analyzer --repository org/repo --include-security-reviews
-
-# Time period analysis
-grctool tool github-review-analyzer --repository org/repo --since 2025-01-01 --until 2025-03-31
-```
-
-#### Document Management Tools
-
-**google-workspace**: Google Workspace document extraction (Drive, Docs, Sheets, Forms)
-
-**Authentication Setup:**
-```bash
-# Set credentials via environment variable (recommended)
-export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
-
-# Or use explicit path in each command
---credentials-path /path/to/credentials.json
-```
-
-**Usage Examples:**
-```bash
-# Extract folder contents from Google Drive
-grctool tool google-workspace \
-  --document-id 1A2B3C4D5E6F7G8H9I0J \
-  --document-type drive
-
-# Extract policy document from Google Docs
-grctool tool google-workspace \
-  --document-id 1K2L3M4N5O6P7Q8R9S0T \
-  --document-type docs \
-  --include-metadata
-
-# Extract access review from Google Sheets with specific range
-grctool tool google-workspace \
-  --document-id 1U2V3W4X5Y6Z7A8B9C0D \
-  --document-type sheets \
-  --sheet-range "Q3 2025!A1:F100"
-
-# Extract training quiz responses from Google Forms
-grctool tool google-workspace \
-  --document-id 1E2F3G4H5I6J7K8L9M0N \
-  --document-type forms
-
-# With explicit credentials path
-grctool tool google-workspace \
-  --document-id 1K2L3M4N5O6P7Q8R9S0T \
-  --document-type docs \
-  --credentials-path ~/.config/grctool/google-credentials.json
-```
-
-**Finding Document IDs:**
-- Drive folder: `https://drive.google.com/drive/folders/DOCUMENT_ID`
-- Google Docs: `https://docs.google.com/document/d/DOCUMENT_ID/edit`
-- Google Sheets: `https://docs.google.com/spreadsheets/d/DOCUMENT_ID/edit`
-- Google Forms: `https://docs.google.com/forms/d/DOCUMENT_ID/edit`
-
-**Setup Guide:** See `docs/01-User-Guide/google-workspace-setup.md` for authentication setup
-
-#### Evidence Management Tools
-
-**evidence-task-list**: List evidence tasks with filtering
-```bash
-# List all evidence tasks
 grctool tool evidence-task-list
-
-# Filter by framework
-grctool tool evidence-task-list --framework soc2
-
-# Filter by status
-grctool tool evidence-task-list --status pending --due-within 30
-
-# Output as IDs only for scripting
-grctool tool evidence-task-list --format ids-only --filter automated
 ```
 
-**evidence-task-details**: Retrieve detailed evidence task information
+| Flag | Meaning |
+|---|---|
+| `--aec-status strings` | filter by AEC status (enabled, disabled, na) |
+| `--assignee string` | filter by assignee name |
+| `--category strings` | filter by category (Infrastructure, Personnel, Process, Compliance, Monitoring, Data) |
+| `--collection-type strings` | filter by collection type (Manual, Automated, Hybrid) |
+| `--complexity strings` | filter by complexity level (Simple, Moderate, Complex) |
+| `--due-soon` | show tasks due within 7 days |
+| `--framework string` | filter by framework (soc2, iso27001, etc) |
+| `--limit int` | maximum number of tasks to return (0 = no limit) |
+| `--overdue` | show only overdue tasks |
+| `--priority strings` | filter by priority (high, medium, low) |
+| `--sensitive` | show only sensitive data tasks |
+| `--status strings` | filter by status (pending, completed, overdue) |
+
+<a id="tool-evidence-task-details"></a>
+
+#### grctool tool evidence-task-details
+
+One task.
+
 ```bash
-# Get task details
 grctool tool evidence-task-details --task-ref ET-0001
-
-# Include embedded data
-grctool tool evidence-task-details --task-ref ET-0001 --include-embeds
-
-# Generate with context for AI processing
-grctool tool evidence-task-details --task-ref ET-0001 --ai-context
 ```
 
-**evidence-generator**: Generate evidence from multiple sources
-```bash
-# Generate evidence for specific task
-grctool tool evidence-generator --task-ref ET-0001
+| Flag | Meaning |
+|---|---|
+| `--task-ref string` | task reference (ET-101, ET101, or numeric ID) |
 
-# Multi-source evidence generation
-grctool tool evidence-generator --task-ref ET-0001 --sources terraform,github,policies
+<a id="tool-evidence-relationships"></a>
 
-# Generate with specific output format
-grctool tool evidence-generator --task-ref ET-0001 --output-format audit-ready
-```
+#### grctool tool evidence-relationships
 
-**evidence-validator**: Validate evidence completeness and quality
-```bash
-# Validate specific evidence
-grctool tool evidence-validator --evidence-file ./evidence/ET-0001.json
-
-# Validate evidence directory
-grctool tool evidence-validator --evidence-dir ./evidence --framework soc2
-
-# Quality score assessment
-grctool tool evidence-validator --evidence-dir ./evidence --quality-score --min-score 85
-
-# Check for gaps
-grctool tool evidence-validator --evidence-dir ./evidence --check-gaps --output-format gap-report
-```
-
-#### Utility Tools
-
-**storage-read**: Safe file read operations
-```bash
-# Read file with safety checks
-grctool tool storage-read --file-path ./data/policies.json
-
-# Read with content validation
-grctool tool storage-read --file-path ./data/evidence.json --validate-json
-```
-
-**storage-write**: Safe file write operations
-```bash
-# Write with atomic operations
-grctool tool storage-write --file-path ./output/evidence.json --content '{...}' --atomic
-
-# Write with backup
-grctool tool storage-write --file-path ./data/config.yaml --content '...' --backup
-```
-
-**name-generator**: Generate filesystem-friendly names
-```bash
-# Generate name for evidence task
-grctool tool name-generator --document-type evidence --reference-id ET-0001
-
-# Generate name for policy document
-grctool tool name-generator --document-type policy --reference-id POL-0001 --tugboat-id 94641
-```
-
-### Data Validation Commands
-
-#### `grctool validate-data`
-Comprehensive data validation and quality checks.
+Links between a task, controls and policies.
 
 ```bash
-# Full data validation
-grctool validate-data
-
-# Check data completeness
-grctool validate-data --check-completeness
-
-# Validate specific data types
-grctool validate-data --type policies --check-integrity
-
-# Framework-specific validation
-grctool validate-data --framework soc2 --check-evidence-mapping
-
-# Generate validation report
-grctool validate-data --output-format report --output-file validation-report.json
+grctool tool evidence-relationships --task-ref ET-0001
 ```
 
-**Options:**
-- `--check-completeness`: Verify all required data is present
-- `--check-integrity`: Validate data structure and relationships
-- `--check-evidence-mapping`: Verify evidence task mappings
-- `--type`: Specific data type to validate
-- `--framework`: Framework-specific validation rules
-- `--fix-issues`: Attempt to fix detected issues automatically
+| Flag | Meaning |
+|---|---|
+| `--depth int` | analysis depth (1=direct, 2=extended, 3=full) (default 2) |
+| `--include-controls` | include control relationships (default true) |
+| `--include-policies` | include policy relationships (default true) |
+| `--task-ref string` | task reference (ET-101, ET101, or numeric ID) |
 
-## Output Formats
+<a id="tool-evidence-writer"></a>
 
-### Standard Output Formats
-All commands support consistent output formatting:
+#### grctool tool evidence-writer
+
+Write a file into a task's current window.
 
 ```bash
-# JSON output (default for tools)
-grctool tool terraform-scanner --output json
-
-# Table output (default for lists)
-grctool evidence list --output table
-
-# CSV output (for data export)
-grctool evidence list --output csv
-
-# YAML output (for configuration)
-grctool config show --output yaml
+echo "user,role" > users.csv
+grctool tool evidence-writer --task-ref ET-0001 --title "User list" --file users.csv --format csv --source-type manual
 ```
 
-### Tool-Specific Output Formats
+| Flag | Meaning |
+|---|---|
+| `--content string` | Evidence content (or use --file or stdin) |
+| `--controls strings` | Control references this evidence addresses (comma-separated) |
+| `--file string` | Read evidence content from file |
+| `--format string` | Output format: markdown or csv (default "markdown") |
+| `--reasoning string` | Why this evidence is relevant and what it demonstrates |
+| `--source-location string` | Source location (file path, URL, or description) |
+| `--source-type string` | Type of evidence source: terraform, github, google_docs, manual, screenshot, api, database |
+| `--status string` | Evidence collection status: complete, partial, pending (default "complete") |
+| `--summary string` | Brief summary for the collection plan |
+| `--task-ref string` | Evidence task reference (e.g., ET1, ET-101, 327992) |
+| `--title string` | Evidence document title |
+| `--update-plan` | Whether to update the collection plan (default true) |
 
-**Evidence Tools:**
-- `audit-ready`: Formatted for auditor consumption
-- `executive-summary`: High-level summary for management
-- `technical-details`: Detailed technical information
-- `compliance-matrix`: Control-to-evidence mapping
+<a id="tool-prompt-assembler"></a>
 
-**Analysis Tools:**
-- `security-report`: Security-focused analysis
-- `compliance-check`: Compliance validation results
-- `gap-analysis`: Identified gaps and recommendations
-- `risk-assessment`: Risk-based analysis
+#### grctool tool prompt-assembler
 
-### Quiet Mode
-Compact JSON output for programmatic consumption:
+Assemble the prompt for a task.
 
 ```bash
-# Compact JSON output
-grctool tool terraform-scanner --quiet
-
-# Standard pretty JSON output (default)
-grctool tool terraform-scanner
+grctool tool prompt-assembler --task-ref ET-0001
 ```
 
-## Common Usage Patterns
+| Flag | Meaning |
+|---|---|
+| `--context-level string` | context level (minimal, standard, comprehensive) (default "standard") |
+| `--include-examples` | include example evidence (default true) |
+| `--output-format string` | output format (markdown, csv, json) (default "markdown") |
+| `--save-to-file` | save prompt to file (default true) |
+| `--task-ref string` | task reference (ET-101, ET101, or numeric ID) |
 
-### Audit Preparation Workflow
+<a id="tool-policy-summary-generator"></a>
+
+#### grctool tool policy-summary-generator
+
+Summarize a policy for a task.
+
 ```bash
-# 1. Ensure authentication and sync
-grctool auth status && grctool sync --incremental
-
-# 2. Generate evidence for all automated tasks
-grctool evidence generate --all --output-dir ./audit-evidence
-
-# 3. Validate evidence completeness
-grctool evidence validate --all --framework soc2
-
-# 4. Generate evidence summary
-grctool tool evidence-generator --task-ref all --output-format executive-summary
+grctool tool policy-summary-generator --task-ref ET-0001 --policy-id POL-0001
 ```
 
-### Daily Evidence Collection
+| Flag | Meaning |
+|---|---|
+| `--output-format string` | output format (markdown, json) (default "markdown") |
+| `--policy-id string` | policy ID (POL-001, 94641, etc.) |
+| `--save-to-file` | save summary to file (default true) |
+| `--task-ref string` | task reference (ET-101, ET101, or numeric ID) |
+
+<a id="tool-control-summary-generator"></a>
+
+#### grctool tool control-summary-generator
+
+Summarize a control for a task.
+
 ```bash
-# Automated evidence collection script
-#!/bin/bash
-set -e
-
-# Update data
-grctool sync --incremental
-
-# Collect infrastructure evidence
-grctool tool terraform-scanner --path ./infrastructure --output-dir ./daily-evidence/$(date +%Y-%m-%d)/
-
-# Collect access control evidence
-for repo in production-api frontend-app admin-dashboard; do
-  grctool tool github-permissions --repository myorg/$repo --output-dir ./daily-evidence/$(date +%Y-%m-%d)/$repo/
-done
-
-# Generate daily summary
-grctool tool evidence-generator --sources infrastructure,github --output-format daily-summary
+grctool tool control-summary-generator --task-ref ET-0001 --control-id CC6.1
 ```
 
-### Security Review Workflow
+| Flag | Meaning |
+|---|---|
+| `--control-id string` | control ID (CC1.1, 11057785, etc.) |
+| `--output-format string` | output format (markdown, json) (default "markdown") |
+| `--save-to-file` | save summary to file (default true) |
+| `--task-ref string` | task reference (ET-101, ET101, or numeric ID) |
+
+<a id="tool-docs-reader"></a>
+
+#### grctool tool docs-reader
+
+Search Markdown files.
+
 ```bash
-# Comprehensive security review
-grctool tool terraform-scanner --focus security,encryption --output-dir ./security-review/
-grctool tool github-security-features --repository myorg/production-api --include-code-scanning
-grctool tool github-workflow-analyzer --repository myorg/production-api --workflow-type security
-
-# Generate security summary
-grctool tool evidence-generator --sources terraform,github --focus security --output-format security-report
+grctool tool docs-reader --docs-path . --query access
 ```
 
-## Error Handling
+| Flag | Meaning |
+|---|---|
+| `--docs-path string` | path to documentation directory (default "docs/") |
+| `--extract-sections` | extract relevant sections from markdown (default true) |
+| `--max-results int` | maximum number of results to return (default 20) |
+| `--min-relevance float` | minimum relevance score to include results (default 0.1) |
+| `--pattern string` | glob pattern for files to search (default "*.md") |
+| `--query string` | search query/keywords |
 
-### Exit Codes
-- `0`: Success
-- `1`: General error
-- `2`: Command line argument error
-- `3`: Configuration error
-- `4`: Authentication error
-- `5`: Network/API error
-- `6`: File system error
-- `7`: Data validation error
+<a id="tool-name-generator"></a>
 
-### Common Error Patterns
+#### grctool tool name-generator
+
+Suggest a file name for a document, by fixed rules; no model is called. An evidence task's name comes from its stored name; a control or policy name comes from its reference only. `--batch-mode` is not implemented.
+
 ```bash
-# Authentication required
-grctool tool terraform-scanner
-# Error: authentication required. Run 'grctool auth login' first.
-
-# Invalid task reference
-grctool evidence generate --task-ref ET-9999
-# Error: evidence task ET-9999 not found. Use 'grctool evidence list' to see available tasks.
-
-# Missing required parameters
-grctool tool github-permissions
-# Error: --repository flag is required
-
-# Path safety validation
-grctool tool terraform-scanner --path ../../../etc/passwd
-# Error: path traversal detected. Paths must be within current directory or explicitly allowed.
+grctool tool name-generator --document-type policy --reference-id POL-0001
 ```
 
-## Performance Considerations
+| Flag | Meaning |
+|---|---|
+| `--batch-mode` | process all documents of the specified type (not implemented) |
+| `--document-type string` | document type: evidence, control, or policy |
+| `--reference-id string` | document reference ID (ET-101, AC-1, POL-001, etc.) |
 
-### Large Dataset Handling
+<a id="tool-terraform-scanner"></a>
+
+#### grctool tool terraform-scanner
+
+Find Terraform resources.
+
 ```bash
-# Use batch processing for large operations
-grctool evidence generate --all --batch-size 10 --parallel
-
-# Limit resource usage
-grctool tool terraform-scanner --max-files 1000 --timeout 300s
-
-# Use incremental operations where possible
-grctool sync --incremental --since 2025-09-01
+grctool tool terraform-scanner --resource-types aws_kms_key
 ```
 
-### Concurrent Execution
+| Flag | Meaning |
+|---|---|
+| `--control-hint string` | security control hint to match against (e.g., CC6.8) |
+| `--max-results int` | maximum number of results to return (default 100) |
+| `--output-format string` | output format (json, csv, markdown) (default "json") |
+| `--pattern string` | regex pattern to search for in resources (e.g., 'encrypt\|kms') |
+| `--resource-types strings` | comma-separated list of resource types to filter (e.g., aws_iam_role,aws_security_group) |
+| `--use-cache` | use cached scan results when available (default true) |
+
+<a id="tool-terraform-hcl-parser"></a>
+
+#### grctool tool terraform-hcl-parser
+
+Parse Terraform files.
+
+| Flag | Meaning |
+|---|---|
+| `--analyze-ha` | Analyze high availability and multi-AZ configurations (default true) |
+| `--analyze-security` | Perform security analysis and generate findings (default true) |
+| `--control-mapping strings` | Specific SOC2 control codes to map resources to (e.g., CC6.1,CC6.8) |
+| `--include-diagnostics` | Include HCL parsing diagnostics in output |
+| `--include-modules` | Include module dependencies in analysis (default true) |
+| `--output-format string` | Output format: detailed, summary, or security-only (default "summary") |
+| `--scan-paths strings` | Paths to scan for Terraform files (supports globs) |
+
+<a id="tool-terraform-hcl-parser-analyze"></a>
+
+##### grctool tool terraform-hcl-parser analyze
+
+`grctool tool terraform-hcl-parser analyze [paths...]`
+
+Security and availability analysis.
+
 ```bash
-# Safe parallel evidence generation
-grctool evidence generate --all --parallel --max-workers 4
-
-# Individual tool concurrent execution
-grctool tool terraform-scanner --parallel --max-workers 8
+grctool tool terraform-hcl-parser analyze ./tf
 ```
 
-## Security Features
+| Flag | Meaning |
+|---|---|
+| `--format string` | Output format: detailed, summary, security-only (default "summary") |
+| `--high-availability` | Enable high availability analysis (default true) |
+| `--security` | Enable security analysis (default true) |
 
-### Path Safety
-All file operations include path traversal protection:
+<a id="tool-terraform-hcl-parser-security"></a>
+
+##### grctool tool terraform-hcl-parser security
+
+`grctool tool terraform-hcl-parser security [paths...]`
+
+Security findings. Give a path.
+
 ```bash
-# Safe paths (allowed)
-grctool tool terraform-scanner --path ./infrastructure
-grctool tool terraform-scanner --path /home/user/project/terraform
-
-# Unsafe paths (blocked)
-grctool tool terraform-scanner --path ../../../etc
-grctool tool terraform-scanner --path ~/.ssh
+grctool tool terraform-hcl-parser security ./tf
 ```
 
-### Credential Security
-- No API keys stored in configuration files
-- Browser-based authentication flow
-- Automatic credential expiration and refresh
-- Secure credential storage using OS keychain
-- Audit trail for all authentication events
+| Flag | Meaning |
+|---|---|
+| `--controls strings` | Specific security controls to focus on (e.g., CC6.8,CC7.1) |
 
-### Data Redaction
-Automatic redaction of sensitive data in logs and outputs:
-- API keys and tokens
-- Authorization headers
-- Cookie values
-- Private keys and certificates
-- Personal identifiable information (when detected)
+<a id="tool-terraform-hcl-parser-topology"></a>
 
-## Integration Examples
+##### grctool tool terraform-hcl-parser topology
 
-### Shell Scripts
+`grctool tool terraform-hcl-parser topology [paths...]`
+
+Resource topology.
+
 ```bash
-#!/bin/bash
-# Evidence collection automation
-
-# Check authentication
-if ! grctool auth status --quiet >/dev/null 2>&1; then
-    echo "Authentication required"
-    grctool auth login
-fi
-
-# Collect evidence for specific tasks
-TASKS="ET-0001 ET-0011 ET-0030 ET-0070"
-for task in $TASKS; do
-    echo "Collecting evidence for $task"
-    grctool evidence generate --task-ref $task --output-dir "./evidence/$task/"
-done
-
-# Generate summary
-grctool tool evidence-generator --task-ref all --output-format summary > evidence-summary.json
+grctool tool terraform-hcl-parser topology ./tf
 ```
 
-### CI/CD Integration
-```yaml
-# GitHub Actions example
-name: Evidence Collection
-on:
-  schedule:
-    - cron: '0 2 * * *'  # Daily at 2 AM
+| Flag | Meaning |
+|---|---|
+| `--format string` | Output format for topology analysis (default "summary") |
 
-jobs:
-  collect-evidence:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v3
-    
-    - name: Install GRCTool
-      run: |
-        curl -L https://github.com/org/grctool/releases/latest/download/grctool-linux-amd64 -o grctool
-        chmod +x grctool
-        
-    - name: Authenticate
-      run: ./grctool auth login --non-interactive
-      env:
-        TUGBOAT_AUTH_TOKEN: ${{ secrets.TUGBOAT_AUTH_TOKEN }}
-        
-    - name: Collect Infrastructure Evidence
-      run: ./grctool tool terraform-scanner --path ./infrastructure --output-dir ./evidence/
-      
-    - name: Upload Evidence
-      uses: actions/upload-artifact@v3
-      with:
-        name: evidence-$(date +%Y-%m-%d)
-        path: ./evidence/
-```
+<a id="tool-terraform-hcl-parser-validate"></a>
 
-## Troubleshooting
+##### grctool tool terraform-hcl-parser validate
 
-### Common Issues
+`grctool tool terraform-hcl-parser validate [paths...]`
 
-**Authentication Failures:**
+Syntax check.
+
 ```bash
-# Check current auth status
-grctool auth status --verbose
-
-# Clear and re-authenticate
-grctool auth logout && grctool auth login
-
-# Check network connectivity
-grctool config validate --check-connectivity
+grctool tool terraform-hcl-parser validate ./tf
 ```
 
-**Performance Issues:**
+| Flag | Meaning |
+|---|---|
+| `--include-warnings` | Include warnings in diagnostic output |
+
+<a id="tool-atmos-stack-analyzer"></a>
+
+#### grctool tool atmos-stack-analyzer
+
+Analyze Atmos stacks.
+
 ```bash
-# Enable verbose logging for diagnostics
-grctool --verbose tool terraform-scanner --path ./infrastructure
-
-# Check log files for detailed information
-tail -f grctool.log
-
-# Use smaller batch sizes
-grctool sync --batch-size 50 --max-retries 5
+grctool tool atmos-stack-analyzer
 ```
 
-**Data Validation Errors:**
+| Flag | Meaning |
+|---|---|
+| `--compliance-frameworks strings` | Compliance frameworks to check against (e.g., SOC2,ISO27001,PCI) |
+| `--environments strings` | Specific environments to analyze (e.g., dev,staging,prod). Leave empty for all environments |
+| `--include-drift-analysis` | Include configuration drift analysis between environments (default true) |
+| `--output-format string` | Output format: detailed_json, summary_markdown, compliance_csv, drift_report (default "detailed_json") |
+| `--security-focus string` | Security domain to focus on: encryption, network, iam, monitoring, backup, all (default "all") |
+| `--stack-names strings` | Specific stack names to analyze (e.g., vpc,app,db). Leave empty for all stacks |
+
+<a id="tool-atmos-stack-analyzer-compliance"></a>
+
+##### grctool tool atmos-stack-analyzer compliance
+
+Compliance view. `--compliance-frameworks` is required.
+
 ```bash
-# Check data integrity
-grctool validate-data --check-integrity --verbose
-
-# Force refresh of problematic data
-grctool sync --force --type evidence-tasks
-
-# Validate specific evidence
-grctool tool evidence-validator --evidence-file ./evidence/ET-0001.json --verbose
+grctool tool atmos-stack-analyzer compliance --compliance-frameworks SOC2
 ```
 
-## References
+| Flag | Meaning |
+|---|---|
+| `--compliance-frameworks strings` | Compliance frameworks to analyze (required) |
+| `--output-format string` | Output format for compliance report (default "compliance_csv") |
 
-- [[api-documentation]] - Internal API documentation
-- [[data-formats]] - JSON schemas and file formats  
-- [[naming-conventions]] - Reference ID standards and naming patterns
-- [[glossary]] - Terms and definitions
-- [[helix/05-deploy/deployment-operations|Configuration Guide]] - Detailed configuration options
-- [[helix/02-design/security-architecture|Authentication Guide]] - Authentication setup and troubleshooting
+<a id="tool-atmos-stack-analyzer-drift"></a>
 
----
+##### grctool tool atmos-stack-analyzer drift
 
-*This reference is automatically updated from CLI help text and usage patterns. Last updated: 2025-09-10*
+Differences between environments.
+
+```bash
+grctool tool atmos-stack-analyzer drift
+```
+
+| Flag | Meaning |
+|---|---|
+| `--environments strings` | Specific environments to compare for drift |
+| `--stack-names strings` | Specific stacks to analyze for drift |
+
+<a id="tool-atmos-stack-analyzer-security"></a>
+
+##### grctool tool atmos-stack-analyzer security
+
+Security view.
+
+```bash
+grctool tool atmos-stack-analyzer security
+```
+
+| Flag | Meaning |
+|---|---|
+| `--compliance-frameworks strings` | Compliance frameworks to check against |
+| `--security-focus string` | Security domain to focus on (default "all") |
+
+<a id="tool-github-permissions"></a>
+
+#### grctool tool github-permissions
+
+Repository access.
+
+```bash
+grctool tool github-permissions --repository owner/repo
+```
+
+| Flag | Meaning |
+|---|---|
+| `--include-org-members` | include organization member information if available (default true) |
+| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
+| `--use-cache` | use cached API results when available (default true) |
+
+<a id="tool-github-deployment-access"></a>
+
+#### grctool tool github-deployment-access
+
+Deployment environment rules.
+
+```bash
+grctool tool github-deployment-access --repository owner/repo
+```
+
+| Flag | Meaning |
+|---|---|
+| `--environment string` | specific environment name to analyze (optional) |
+| `--include-branch-rules` | include branch protection rules that affect deployments (default true) |
+| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
+
+<a id="tool-github-security-features"></a>
+
+#### grctool tool github-security-features
+
+Repository security settings.
+
+```bash
+grctool tool github-security-features --repository owner/repo
+```
+
+| Flag | Meaning |
+|---|---|
+| `--include-compliance-mapping` | include SOC2/compliance framework mapping |
+| `--include-policy-analysis` | include security policy analysis (default true) |
+| `--output-format string` | output format (detailed, matrix, summary) (default "detailed") |
+| `--repository string` | repository in format 'owner/repo' (e.g., 'octocat/Hello-World') |
+
+<a id="tool-github-workflow-analyzer"></a>
+
+#### grctool tool github-workflow-analyzer
+
+GitHub Actions workflows.
+
+```bash
+grctool tool github-workflow-analyzer
+```
+
+| Flag | Meaning |
+|---|---|
+| `--analysis-type string` | type of workflow analysis (security, deployment, approval, full) (default "full") |
+| `--check-branch-protection` | check branch protection rules and approval requirements (default true) |
+| `--filter-workflows stringArray` | filter workflows by name patterns (e.g., '*security*', '*deploy*') |
+| `--include-content` | include full workflow file content in results |
+| `--use-cache` | use cached results when available (default true) |
+
+<a id="tool-github-review-analyzer"></a>
+
+#### grctool tool github-review-analyzer
+
+Pull request reviews.
+
+```bash
+grctool tool github-review-analyzer --analysis-period 90d
+```
+
+| Flag | Meaning |
+|---|---|
+| `--analysis-period string` | time period for analysis (30d, 90d, 180d, 1y) (default "90d") |
+| `--check-compliance` | check compliance with review policies (default true) |
+| `--detailed-metrics` | include detailed reviewer statistics and patterns (default true) |
+| `--include-security-prs` | focus on security-related pull requests (default true) |
+| `--max-prs int` | maximum number of PRs to analyze (default 200) |
+| `--state string` | PR state to analyze (open, closed, merged, all) (default "all") |
+| `--use-cache` | use cached results when available (default true) |
+
+<a id="tool-github-searcher"></a>
+
+#### grctool tool github-searcher
+
+Search issues, pull requests and commits.
+
+```bash
+grctool tool github-searcher --query security
+```
+
+| Flag | Meaning |
+|---|---|
+| `--labels strings` | filter by GitHub labels |
+| `--limit int` | maximum number of results to return (default 50) |
+| `--query string` | search query for GitHub content |
+| `--search-type string` | search type (commit, workflow, issue, pr, all) (default "all") |
+| `--since string` | date filter - only results since this date (YYYY-MM-DD) |
+| `--use-cache` | use cached API results when available (default true) |
+
+<a id="tool-google-workspace"></a>
+
+#### grctool tool google-workspace
+
+**Preview.** Read a Drive folder, Doc, Sheet or Form with a service account.
+
+```bash
+grctool tool google-workspace --document-id YOUR_DOCUMENT_ID --document-type docs
+```
+
+| Flag | Meaning |
+|---|---|
+| `--credentials-path string` | Path to Google service account credentials JSON file |
+| `--document-id string` | Google document ID (from URL or share link) |
+| `--document-type string` | Type of Google document: drive, docs, sheets, forms (default "drive") |
+| `--include-metadata` | Include document metadata (created, modified, editors) (default true) |
+| `--include-revisions` | Include revision history |
+| `--max-results int` | Maximum number of results to return (default 20) |
+| `--search-query string` | Search query for Drive folder content |
+| `--sheet-range string` | For sheets: range to extract (e.g., 'A1:D10', 'Sheet1!A:Z') |
+
+<a id="tool-context"></a>
+
+#### grctool tool context
+
+Describe a Go codebase for an agent.
+
+| Flag | Meaning |
+|---|---|
+| `--output-dir string` | output directory for context cache (default ".ai-context") |
+| `--pretty` | pretty print JSON output (default true) |
+| `--save` | save output to cache files (default true) |
+
+<a id="tool-context-summary"></a>
+
+##### grctool tool context summary
+
+Codebase summary.
+
+```bash
+grctool tool context summary
+```
+
+| Flag | Meaning |
+|---|---|
+| `--include-metrics` | include detailed metrics (default true) |
+
+<a id="tool-context-interfaces"></a>
+
+##### grctool tool context interfaces
+
+Go interfaces.
+
+```bash
+grctool tool context interfaces
+```
+
+| Flag | Meaning |
+|---|---|
+| `--include-methods` | include method signatures (default true) |
+
+<a id="tool-context-deps"></a>
+
+##### grctool tool context deps
+
+Dependencies.
+
+```bash
+grctool tool context deps
+```
+
+| Flag | Meaning |
+|---|---|
+| `--include-internal` | include internal package dependencies (default true) |
+
+<a id="tool-context-all"></a>
+
+##### grctool tool context all
+
+All of the above.
+
+```bash
+grctool tool context all
+```
+
+## Tool management
+
+Helpers for agents and automation.
+
+<a id="tool-management"></a>
+
+### grctool tool-management
+
+Helper commands.
+
+<a id="tool-management-evidence-generator"></a>
+
+#### grctool tool-management evidence-generator
+
+Gather evidence for a task with sub-tools.
+
+```bash
+grctool tool-management evidence-generator --task-ref ET-0001 --tools terraform
+```
+
+| Flag | Meaning |
+|---|---|
+| `--format string` | output format (markdown, csv, json) (default "markdown") |
+| `--output-dir string` | directory to save generated evidence |
+| `--prompt-file string` | path to prompt file |
+| `--task-ref string` | evidence task reference (e.g., ET1, ET42) |
+| `--tools strings` | sub-tools to coordinate (default [terraform,github,docs]) |
+
+<a id="tool-management-evidence-validator"></a>
+
+#### grctool tool-management evidence-validator
+
+Check one evidence file. The file must be inside the data directory.
+
+```bash
+grctool tool-management evidence-validator --task-ref ET-0001 --evidence-file data/evidence/ET-0001/2026/01_user_list.csv
+```
+
+| Flag | Meaning |
+|---|---|
+| `--evidence-file string` | path to evidence file |
+| `--task-ref string` | evidence task reference |
+| `--validation-level string` | validation level (basic, standard, comprehensive) (default "standard") |
+
+<a id="tool-management-storage-read"></a>
+
+#### grctool tool-management storage-read
+
+Read a file under the data directory.
+
+```bash
+grctool tool-management storage-read --path docs/policy_registry.csv
+```
+
+| Flag | Meaning |
+|---|---|
+| `--format string` | force format detection (json, yaml, markdown, text) |
+| `--path string` | file path to read (required) |
+| `--with-metadata` | include metadata in response |
+
+<a id="tool-management-storage-write"></a>
+
+#### grctool tool-management storage-write
+
+Write a file under the data directory.
+
+```bash
+grctool tool-management storage-write --path notes/example.txt --content "hello"
+```
+
+| Flag | Meaning |
+|---|---|
+| `--content string` | content to write (required) |
+| `--create-dirs` | create parent directories if needed (default true) |
+| `--format string` | content format (auto-detected if empty) |
+| `--path string` | file path to write (required) |
+
+<a id="tool-management-grctool-run"></a>
+
+#### grctool tool-management grctool-run
+
+Run one of a short list of commands: `sync`, `evidence`, `policy`, `control`, `config`. Put the subcommand first in `--args`, then its flags. `sync` takes flags only. Only listed subcommands and flags are run.
+
+It runs the program it is part of, never another `grctool` found on `PATH`. If it
+cannot find its own file, it fails.
+
+```bash
+grctool tool-management grctool-run --command evidence --args list
+```
+
+| Flag | Meaning |
+|---|---|
+| `--args strings` | command arguments |
+| `--capture-output` | capture stdout/stderr (default true) |
+| `--command string` | grctool command to execute (required) |
+| `--timeout int` | command timeout in seconds (default 300) |
+
+<a id="tool-management-tugboat-sync"></a>
+
+#### grctool tool-management tugboat-sync
+
+Run a Tugboat sync and print JSON.
+
+| Flag | Meaning |
+|---|---|
+| `--json-output` | return JSON output (default true) |
+| `--resources strings` | resources to sync (default [policies,controls,evidence_tasks]) |
+| `--stats-only` | return only sync statistics |

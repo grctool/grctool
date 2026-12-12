@@ -7,7 +7,7 @@ related: ["FEAT-004", "FEAT-007", "adr-010", "adr-011", "prd"]
 status: "Implemented"
 priority: "P0"
 created: 2026-08-27
-updated: 2026-09-21
+updated: 2026-12-12
 backfill: true
 ---
 
@@ -137,6 +137,18 @@ index itself, uniformly, whichever provider each entity came from, or none.
 - FR-036: Overall completeness score and a status of `pass`, `warning`, or `fail`
 - FR-037: `--detailed` lists individual issues (display-capped, with an "and N more" line); `--json` emits the full report; `--output <path>` writes a text report to a file
 - FR-038: A failing validation exits non-zero so the command is usable as a CI gate
+
+### Functional Requirements — Links (`grctool control link`, `unlink`)
+
+GRCTool owns control mappings. These commands are the one place to change them, and they need no provider.
+
+- FR-L01: `control link <control> --task <ref> --policy <ref>` and `control unlink` add and remove links. `--task` and `--policy` repeat. References are accepted in any spelling the ledger accepts.
+- FR-L02: An unknown, ambiguous or wrong-type reference fails and changes nothing. Linking twice succeeds and says so. Unlinking what is not linked fails.
+- FR-L03: A link is stored where provider data stores it: on the evidence task (`controls`, `related_controls`) and on the policy (`controls`). Every reader of those fields sees it.
+- FR-L04: `control view` shows related tasks and policies, `policy view` linked controls, `evidence view` the task's controls. `tool evidence-task-details` and `tool evidence-relationships` give the JSON.
+- FR-L05: Hand-made changes are recorded in `docs/link_edits.json` and applied whenever a record is saved, so a sync neither drops an added link nor restores a removed one.
+- FR-L06: Writes take the data-directory lock and are atomic.
+- FR-L07: Links can be set at creation (`request task add --control --framework`, `policy add --control`); `request task edit --framework` corrects a local task's framework.
 
 ### Non-Functional Requirements
 

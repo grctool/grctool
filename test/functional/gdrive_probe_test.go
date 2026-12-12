@@ -31,7 +31,7 @@ func TestDriveReview_TemplateSurvivesPullAndOverlappingEditConflicts(t *testing.
 	now := time.Now().UTC()
 
 	f.setContent(id, now, now, "# Acme policy\n\nChanged remotely\n\nContact Security Team")
-	syncDrive(t, dir)
+	acceptDrive(t, dir)
 	saved = readDrivePolicy(t, path)
 	assert.Equal(t, "# {{organization.name}} policy\n\nChanged remotely\n\nContact [owner]", saved.Content)
 	assert.Equal(t, policy.Description, saved.Description)
@@ -42,11 +42,13 @@ func TestDriveReview_TemplateSurvivesPullAndOverlappingEditConflicts(t *testing.
 	changed := "# Globex policy\n\nChanged remotely\n\nContact Security Team"
 	f.setContent(id, now, now, changed)
 	out := syncDrive(t, dir)
-	assert.Contains(t, out, "needs a decision")
-	assert.Contains(t, out, "organization.name")
+	assert.Contains(t, out, "accepting replaces template variables: organization.name")
 	assert.Equal(t, saved.Content, readDrivePolicy(t, path).Content)
+	shown := acceptArg(t, out)
 	out = syncDrive(t, dir, "--conflict-policy", "remote_wins")
-	assert.Contains(t, out, "remote version replaces template variables: organization.name")
+	assert.Equal(t, shown, acceptArg(t, out))
+	assert.Equal(t, saved.Content, readDrivePolicy(t, path).Content)
+	syncDrive(t, dir, "--accept", shown)
 	assert.Equal(t, "# Globex policy\n\nChanged remotely\n\nContact [owner]", readDrivePolicy(t, path).Content)
 }
 
@@ -338,6 +340,7 @@ func TestDriveReview_LocalEditDuringPullIsKept(t *testing.T) {
 	now := time.Now().UTC()
 	f.setContent(id, now, now, "remote edit")
 	policy.Content = "local edit while fetching"
+	shown := acceptArg(t, syncDrive(t, dir))
 	f.mu.Lock()
 	f.intercept = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/drive/v3/files/"+id+"/export" {
@@ -348,7 +351,7 @@ func TestDriveReview_LocalEditDuringPullIsKept(t *testing.T) {
 		return false
 	}
 	f.mu.Unlock()
-	out := syncDrive(t, dir)
+	out := syncDrive(t, dir, "--accept", shown)
 	assert.Contains(t, out, "changed locally during the sync")
 	assert.Equal(t, policy.Content, readDrivePolicy(t, path).Content)
 	assert.Contains(t, syncDrive(t, dir), "needs a decision")
@@ -402,7 +405,10 @@ func TestDriveReview_NewerDetailWinsOverListTime(t *testing.T) {
 		return true
 	}
 	f.mu.Unlock()
-	syncDrive(t, dir, "--direction", "bidirectional", "--conflict-policy", "newest_wins")
+	out := syncDrive(t, dir, "--direction", "bidirectional", "--conflict-policy", "newest_wins")
+	assert.Contains(t, out, "newest_wins does not apply")
+	assert.Equal(t, "local edit", readDrivePolicy(t, path).Content)
+	syncDrive(t, dir, "--accept", acceptArg(t, out))
 	assert.Equal(t, "newer edit", readDrivePolicy(t, path).Content)
 	assert.Empty(t, f.takeWrites())
 }

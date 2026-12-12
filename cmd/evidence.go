@@ -444,7 +444,7 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 	}
 
 	// Load evidence task
-	cmd.Printf("Loading task %s...\n", taskRef)
+	cmd.PrintErrf("Loading task %s...\n", taskRef)
 	task, err := storage.GetEvidenceTask(taskRef)
 	if err != nil {
 		return fmt.Errorf("evidence task not found: %s", taskRef)
@@ -473,10 +473,10 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 	// Execute tools if requested
 	withToolData, _ := cmd.Flags().GetBool("with-tool-data")
 	if withToolData && len(assemblyContext.ApplicableTools) > 0 {
-		cmd.Printf("🔧 Executing %d applicable tool(s)...\n", len(assemblyContext.ApplicableTools))
+		cmd.PrintErrf("🔧 Executing %d applicable tool(s)...\n", len(assemblyContext.ApplicableTools))
 		if err := executeApplicableTools(task, assemblyContext.ApplicableTools, assemblyPaths.ToolDataDir, cfg); err != nil {
 			// Log warning but continue
-			cmd.Printf("⚠️  Warning: Some tools failed to execute: %v\n", err)
+			cmd.PrintErrf("⚠️  Warning: Some tools failed to execute: %v\n", err)
 		} else {
 			cmd.Printf("✅ Tool data collected in: %s\n", assemblyPaths.ToolDataDir)
 		}
@@ -527,7 +527,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		return fmt.Errorf("invalid evidence service type")
 	}
 
-	cmd.Println("Loading pending evidence tasks...")
+	cmd.PrintErrln("Loading pending evidence tasks...")
 
 	// Get all pending tasks (not completed)
 	filter := domain.EvidenceFilter{}
@@ -550,7 +550,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 	}
 
 	cmd.Printf("Found %d pending task(s)\n\n", len(pendingTasks))
-	cmd.Println("Generating comprehensive assembly contexts:")
+	cmd.PrintErrln("Generating comprehensive assembly contexts:")
 
 	// Track results
 	var successCount, failureCount int
@@ -564,7 +564,8 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		// Generate COMPREHENSIVE assembly context (not minimal)
 		assemblyContext, err := generateAssemblyContext(&task, window, options.Tools, cfg, storage)
 		if err != nil {
-			cmd.Printf(" ⚠️  Failed: %v\n", err)
+			cmd.PrintErrf(" ⚠️  Failed: %v\n", err)
+			cmd.Println()
 			failureCount++
 			failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))
 			continue
@@ -573,7 +574,8 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		// Save assembly materials
 		_, err = saveAssemblyContext(&task, window, assemblyContext, cfg.Storage.DataDir)
 		if err != nil {
-			cmd.Printf(" ⚠️  Failed to save: %v\n", err)
+			cmd.PrintErrf(" ⚠️  Failed to save: %v\n", err)
+			cmd.Println()
 			failureCount++
 			failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))
 			continue
@@ -693,7 +695,13 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 
 	// 5. Display submission recommendation
 	alreadySubmitted, _ := storage.CheckAlreadySubmitted(task.ReferenceID, window)
-	displaySubmissionRecommendation(cmd, task, window, hasFiles, hasValidation, validationResult, alreadySubmitted)
+	packageCommand := ""
+	if cfg.RequireTugboat("evidence submit") != nil || cfg.RequireTugboatOrg("evidence submit") != nil {
+		if packageCommand, err = packageSuggestion(cfg.Storage.DataDir, task.ReferenceID, window); err != nil {
+			return err
+		}
+	}
+	displaySubmissionRecommendation(cmd, task, window, hasFiles, hasValidation, validationResult, alreadySubmitted, packageCommand)
 
 	return nil
 }
@@ -761,12 +769,12 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 		if resp != nil {
 			if resp.ValidationResult != nil {
 				for _, warning := range resp.ValidationResult.WarningsList {
-					cmd.Printf("Warning: %s %s\n", warning.Field, warning.Message)
+					cmd.PrintErrf("Warning: %s %s\n", warning.Field, warning.Message)
 				}
 				for _, problem := range resp.ValidationResult.Errors {
-					cmd.Printf("Validation error: %s\n", problem.Message)
+					cmd.PrintErrf("Validation error: %s\n", problem.Message)
 					if problem.Suggestion != "" {
-						cmd.Println(problem.Suggestion)
+						cmd.PrintErrln(problem.Suggestion)
 					}
 				}
 			}
@@ -804,12 +812,12 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	}
 	cmd.Println()
 
-	cmd.Println("🔍 Dry-run mode - no files will be uploaded")
+	cmd.PrintErrln("🔍 Dry-run mode - no files will be uploaded")
 	if collectorURL, ok := cfg.Tugboat.CollectorURLs[taskRef]; ok {
 		cmd.Printf("Would submit to: %s\n", collectorURL)
 	} else {
-		cmd.Printf("⚠️  Warning: No collector URL configured for %s\n", taskRef)
-		cmd.Println("Add to .grctool.yaml under tugboat.collector_urls")
+		cmd.PrintErrf("⚠️  Warning: No collector URL configured for %s\n", taskRef)
+		cmd.PrintErrln("Add to .grctool.yaml under tugboat.collector_urls")
 	}
 	return nil
 }
@@ -1617,10 +1625,22 @@ func displayControlAlignment(cmd *cobra.Command, task *domain.EvidenceTask, stor
 	cmd.Println()
 }
 
-func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTask, window string, hasFiles bool, hasValidation bool, result *models.ValidationResult, alreadySubmitted bool) {
+func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTask, window string, hasFiles bool, hasValidation bool, result *models.ValidationResult, alreadySubmitted bool, packageCommand string) {
+	// packageCommand is set when Tugboat is not, and there is nothing to submit to.
+	local := packageCommand != ""
 	// Check if ready
 	outOfDate := result != nil && result.Status == statusOutOfDate
 	isReady := hasFiles && (!hasValidation || (result != nil && result.ReadyForSubmission))
+
+	if alreadySubmitted && local {
+		cmd.Println("📦 STATUS: ALREADY SENT")
+		cmd.Println(strings.Repeat("─", 67))
+		cmd.Println("Evidence for this window was sent earlier. Files are in .submitted/ folder.")
+		cmd.Println()
+		cmd.Println("To package it for your auditor, run: " + packageCommand)
+		cmd.Println(strings.Repeat("=", 67))
+		return
+	}
 
 	if alreadySubmitted {
 		cmd.Println("📦 STATUS: ALREADY SUBMITTED")
@@ -1635,15 +1655,24 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		return
 	}
 
-	if isReady {
+	switch {
+	case isReady && local:
+		cmd.Println("✅ RECOMMENDATION: READY TO PACKAGE")
+	case isReady:
 		cmd.Println("✅ RECOMMENDATION: READY TO SUBMIT")
-	} else {
+	case local:
+		cmd.Println("⚠️  RECOMMENDATION: NOT READY TO PACKAGE")
+	default:
 		cmd.Println("⚠️  RECOMMENDATION: NOT READY FOR SUBMISSION")
 	}
 	cmd.Println(strings.Repeat("─", 67))
 
 	if isReady {
-		cmd.Println("This evidence is ready for submission to Tugboat Logic.")
+		if local {
+			cmd.Println("This evidence is ready to go into a package for your auditor.")
+		} else {
+			cmd.Println("This evidence is ready for submission to Tugboat Logic.")
+		}
 		cmd.Println()
 		cmd.Println("Reasons:")
 		cmd.Println("  ✓ All required files present")
@@ -1654,10 +1683,18 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		cmd.Println()
 		cmd.Println("Next steps:")
 		cmd.Println("  1. Review files one more time if desired")
-		cmd.Printf("  2. Run: grctool evidence submit %s --window %s\n", task.ReferenceID, window)
-		cmd.Println("  3. Files will be automatically moved to .submitted/ after upload")
+		if local {
+			cmd.Println("  2. Run: " + packageCommand)
+		} else {
+			cmd.Printf("  2. Run: grctool evidence submit %s --window %s\n", task.ReferenceID, window)
+			cmd.Println("  3. Files will be automatically moved to .submitted/ after upload")
+		}
 	} else {
-		cmd.Println("This evidence needs additional work before submission.")
+		if local {
+			cmd.Println("This evidence needs additional work before it is packaged.")
+		} else {
+			cmd.Println("This evidence needs additional work before submission.")
+		}
 		cmd.Println()
 		cmd.Println("Reasons:")
 		if !hasFiles {
@@ -1666,9 +1703,8 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		if outOfDate {
 			cmd.Println("  ❌ The evaluation is out of date")
 		} else if hasValidation && result != nil && !result.ReadyForSubmission {
-			cmd.Printf("  ❌ Does not meet quality threshold (%.0f/100 < 70)\n", result.CompletenessScore)
-			if len(result.Errors) > 0 {
-				cmd.Printf("  ❌ %d error(s) found\n", len(result.Errors))
+			for _, reason := range notPassedReasons(result) {
+				cmd.Println("  ❌ " + reason)
 			}
 		}
 		cmd.Println()
@@ -1680,11 +1716,60 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 				cmd.Println("  1. Address validation errors")
 			}
 			cmd.Printf("  2. Run: grctool evidence evaluate %s --window %s\n", task.ReferenceID, window)
-			cmd.Println("  3. Review results and resubmit")
+			if local {
+				cmd.Println("  3. Review the evidence again, then run: " + packageCommand)
+			} else {
+				cmd.Println("  3. Review results and resubmit")
+			}
 		}
 	}
 
 	cmd.Println(strings.Repeat("=", 67))
+}
+
+// notPassedReasons says why an evaluation did not pass, by the rules of
+// EvaluationResult.DetermineStatus: a critical issue fails it, so does a score
+// below the pass mark, and a high-severity issue keeps a passing score from
+// passing.
+func notPassedReasons(result *models.ValidationResult) []string {
+	const passMark = 70.0
+	var critical, high []string
+	for _, issue := range result.Errors {
+		switch models.IssueSeverity(issue.Severity) {
+		case models.IssueCritical:
+			critical = append(critical, issue.Message)
+		case models.IssueHigh:
+			high = append(high, issue.Message)
+		}
+	}
+	counted := func(n int, kind string) string {
+		if n == 1 {
+			return "1 " + kind + " issue"
+		}
+		return fmt.Sprintf("%d %s issues", n, kind)
+	}
+	var reasons []string
+	if len(critical) > 0 {
+		reasons = append(reasons, counted(len(critical), "critical")+", which fails an evaluation at any score: "+strings.Join(critical, "; "))
+	}
+	switch stops := " it passing: "; {
+	case result.CompletenessScore < passMark:
+		reasons = append(reasons, fmt.Sprintf("Score %.0f/100 is below the pass mark of %.0f", result.CompletenessScore, passMark))
+		if len(high) > 0 {
+			reasons = append(reasons, counted(len(high), "high-severity")+": "+strings.Join(high, "; "))
+		}
+	case len(high) > 0 && len(critical) == 0:
+		verb := " stops"
+		if len(high) > 1 {
+			verb = " stop"
+		}
+		reasons = append(reasons, fmt.Sprintf("Score %.0f/100 meets the pass mark of %.0f, but %s%s%s%s",
+			result.CompletenessScore, passMark, counted(len(high), "high-severity"), verb, stops, strings.Join(high, "; ")))
+	}
+	if len(reasons) == 0 {
+		reasons = append(reasons, fmt.Sprintf("The evaluation did not pass (%.0f/100)", result.CompletenessScore))
+	}
+	return reasons
 }
 
 // Helper functions for formatting

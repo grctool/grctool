@@ -116,6 +116,18 @@ func runValidateData(cmd *cobra.Command, args []string) error {
 			Description: "markdown not verified " + path + " (other synced entities of this type have markdown)",
 		})
 	}
+	// The recorded link edits are read by saves, so a damaged file is as bad as
+	// a damaged record.
+	if _, err := entityFiles.LoadLinkEdits(); err != nil {
+		report.Issues = append(report.Issues, validation.ValidationIssue{
+			Type: "critical", Category: "file", Description: err.Error(),
+		})
+		report.Summary.Status = "fail"
+		report.Summary.CriticalIssues++
+		if !jsonOutput {
+			cmd.Printf("corrupt: %v\n", err)
+		}
+	}
 	if len(files.Corrupt) > 0 || len(files.Missing) > 0 {
 		report.Summary.Status = "fail"
 		report.Summary.CriticalIssues += len(files.Corrupt) + len(files.Missing)

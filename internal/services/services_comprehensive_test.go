@@ -5,16 +5,13 @@ package services
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
-	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
@@ -22,39 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
-
-type archiveTestProvider struct {
-	interfaces.EvidenceSubmitter
-	downloads []string
-}
-
-func (p *archiveTestProvider) DownloadAttachment(_ context.Context, id string) (io.ReadCloser, string, error) {
-	p.downloads = append(p.downloads, id)
-	return io.NopCloser(strings.NewReader("evidence")), "", nil
-}
-
-func TestSyncArchivesOnlyLocalAttachmentNames(t *testing.T) {
-	dir := t.TempDir()
-	st := newTestStorage(t, dir)
-	svc := &SyncService{storage: st, logger: newTestLogger(t)}
-	provider := &archiveTestProvider{}
-	stats := &SyncStats{}
-	attachments := []interfaces.Attachment{
-		{ID: "bad-file", Filename: "../outside.txt", Type: "file", CollectedDate: "2026-02-01"},
-		{ID: "bad/id", URL: "https://example.invalid/test", Type: "url", CollectedDate: "2026-02-01"},
-		{ID: "good", Filename: "evidence.txt", Type: "file", CollectedDate: "2026-02-01"},
-	}
-	require.NoError(t, svc.saveInterfaceAttachmentsForTask(context.Background(), domain.EvidenceTask{ReferenceID: "ET-0001"}, attachments, provider, stats))
-	require.Equal(t, []string{"good"}, provider.downloads)
-	require.Equal(t, 2, stats.Errors)
-	require.Equal(t, 1, stats.Downloaded)
-	archive, err := st.PrepareEvidenceArchive("ET-0001", "2026-Q1")
-	require.NoError(t, err)
-	info, err := os.Stat(filepath.Join(archive, "evidence.txt"))
-	require.NoError(t, err)
-	require.Zero(t, info.Mode().Perm()&0077)
-	require.NoFileExists(t, filepath.Join(filepath.Dir(archive), "outside.txt"))
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -566,98 +530,6 @@ func TestGenerateAgentDocs(t *testing.T) {
 // sync.go – SyncService helper method tests
 // ---------------------------------------------------------------------------
 
-func TestSyncService_GetWindowFromDate(t *testing.T) {
-	t.Parallel()
-
-	// We need to construct a minimal SyncService to call the method.
-	// Since getWindowFromDate only uses time parsing, we just need the struct.
-	s := &SyncService{}
-
-	tests := []struct {
-		name     string
-		date     string
-		expected string
-	}{
-		{"Q1 Jan", "2025-01-15", "2025-Q1"},
-		{"Q1 Mar", "2025-03-31", "2025-Q1"},
-		{"Q2 Apr", "2025-04-01", "2025-Q2"},
-		{"Q2 Jun", "2025-06-30", "2025-Q2"},
-		{"Q3 Jul", "2025-07-01", "2025-Q3"},
-		{"Q3 Sep", "2025-09-15", "2025-Q3"},
-		{"Q4 Oct", "2025-10-01", "2025-Q4"},
-		{"Q4 Dec", "2025-12-31", "2025-Q4"},
-		{"invalid date defaults to current quarter", "not-a-date", ""}, // will produce current quarter
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			result := s.getWindowFromDate(tc.date)
-			if tc.expected == "" {
-				// Invalid date - just verify format is YYYY-QN
-				assert.Regexp(t, `^\d{4}-Q[1-4]$`, result)
-			} else {
-				assert.Equal(t, tc.expected, result)
-			}
-		})
-	}
-}
-
-func TestSyncService_ParseTime(t *testing.T) {
-	t.Parallel()
-	s := &SyncService{}
-
-	t.Run("valid RFC3339", func(t *testing.T) {
-		t.Parallel()
-		result := s.parseTime("2025-06-15T10:30:00Z")
-		assert.Equal(t, 2025, result.Year())
-		assert.Equal(t, time.June, result.Month())
-		assert.Equal(t, 15, result.Day())
-	})
-
-	t.Run("invalid time returns now", func(t *testing.T) {
-		t.Parallel()
-		before := time.Now().Add(-time.Second)
-		result := s.parseTime("invalid-time")
-		after := time.Now().Add(time.Second)
-		assert.True(t, result.After(before))
-		assert.True(t, result.Before(after))
-	})
-}
-
-func TestSyncService_GetDisplayName(t *testing.T) {
-	t.Parallel()
-	s := &SyncService{}
-
-	// Import tugboatModels type inline since we reference it
-	// We test via the method directly on the SyncService struct
-
-	t.Run("nil member", func(t *testing.T) {
-		result := s.getDisplayName(nil)
-		assert.Equal(t, "Unknown", result)
-	})
-}
-
-func TestSyncOptions_Fields(t *testing.T) {
-	t.Parallel()
-
-	opts := SyncOptions{
-		OrgID:       "test-org",
-		Framework:   "SOC2",
-		Policies:    true,
-		Controls:    true,
-		Evidence:    false,
-		Submissions: false,
-	}
-
-	assert.Equal(t, "test-org", opts.OrgID)
-	assert.Equal(t, "SOC2", opts.Framework)
-	assert.True(t, opts.Policies)
-	assert.True(t, opts.Controls)
-	assert.False(t, opts.Evidence)
-	assert.False(t, opts.Submissions)
-}
-
 func TestSyncResult_Fields(t *testing.T) {
 	t.Parallel()
 
@@ -677,26 +549,6 @@ func TestSyncResult_Fields(t *testing.T) {
 	assert.Equal(t, 20, result.Controls.Synced)
 	assert.Len(t, result.Errors, 2)
 	assert.Equal(t, 5*time.Second, result.Duration)
-}
-
-func TestSyncStats_Fields(t *testing.T) {
-	t.Parallel()
-
-	stats := SyncStats{
-		Total:      100,
-		Synced:     90,
-		Detailed:   85,
-		Errors:     5,
-		Skipped:    5,
-		Downloaded: 42,
-	}
-
-	assert.Equal(t, 100, stats.Total)
-	assert.Equal(t, 90, stats.Synced)
-	assert.Equal(t, 85, stats.Detailed)
-	assert.Equal(t, 5, stats.Errors)
-	assert.Equal(t, 5, stats.Skipped)
-	assert.Equal(t, 42, stats.Downloaded)
 }
 
 // ---------------------------------------------------------------------------
@@ -2167,36 +2019,9 @@ func TestMatchesEvidenceFilter_CategoryAndComplexity(t *testing.T) {
 // sync.go – getDisplayName with real tugboat members
 // ---------------------------------------------------------------------------
 
-func TestSyncService_GetDisplayName_WithFields(t *testing.T) {
-	t.Parallel()
-	s := &SyncService{}
-
-	// We need to import the tugboat models type
-	// Test with different member configurations
-	// Since getDisplayName takes *tugboatModels.OrganizationMember, we test via the struct
-	// Unfortunately, the method takes a specific type from tugboat/models
-	// We can still test nil
-	result := s.getDisplayName(nil)
-	assert.Equal(t, "Unknown", result)
-}
-
 // ---------------------------------------------------------------------------
 // sync.go – convertAttachmentsToSubmission
 // ---------------------------------------------------------------------------
-
-func TestSyncService_ConvertAttachmentsToSubmission(t *testing.T) {
-	t.Parallel()
-	s := &SyncService{}
-
-	// Empty attachments
-	result := s.convertAttachmentsToSubmission("ET-0001", "task_dir", "100", "2025-Q1", nil)
-	assert.Equal(t, "ET-0001", result.TaskRef)
-	assert.Equal(t, "100", result.TaskID)
-	assert.Equal(t, "2025-Q1", result.Window)
-	assert.Equal(t, "accepted", result.Status)
-	assert.Equal(t, 0, result.TotalFileCount)
-	assert.Equal(t, 1.0, result.CompletenessScore)
-}
 
 // ---------------------------------------------------------------------------
 // evidence_scanner.go – findLatestTimestamps

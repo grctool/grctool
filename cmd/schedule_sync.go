@@ -154,6 +154,7 @@ func toProviderSyncResults(results []*syncpkg.OrchestratorResult) []scheduler.Pr
 			Errors:    r.Errors,
 			Duration:  r.Duration,
 			Unsent:    r.UnsentCount,
+			Waiting:   len(r.Waiting),
 		})
 	}
 	return converted
@@ -213,7 +214,7 @@ func printScheduleWarnings(cmd *cobra.Command, cfg *config.Config) {
 	for _, sc := range cfg.Schedules.Schedules {
 		sched := scheduler.Schedule{Name: sc.Name, Provider: sc.Provider, Scope: sc.Scope}
 		if warning := scheduleAmbiguity(cfg, sched); warning != "" {
-			cmd.Printf("Warning: %s\n", warning)
+			cmd.PrintErrf("Warning: %s\n", warning)
 		}
 	}
 }
@@ -300,6 +301,9 @@ func printProviderSyncSummary(out interface{ Write([]byte) (int, error) }, summa
 		fmt.Fprintf(out, "    - %s: pulled %d, pushed %d, conflicts %d (resolved %d, manual %d) (%s)\n",
 			r.Provider, r.Pulled, r.Pushed, r.Conflicts, r.Resolved, r.Manual,
 			r.Duration.Round(time.Millisecond))
+		if r.Waiting > 0 {
+			fmt.Fprintf(out, "      %d change(s) to local policy text are waiting; grctool sync provider %s lists them\n", r.Waiting, r.Provider)
+		}
 		if r.Unsent > 0 {
 			fmt.Fprintf(out, "      %s\n", unsentNotice(r.Unsent))
 		}

@@ -97,7 +97,7 @@ func init() {
 // runUpdateCheck checks for available updates
 func runUpdateCheck(silent bool) error {
 	if !silent {
-		fmt.Println("Checking for updates...")
+		fmt.Fprintln(os.Stderr, "Checking for updates...")
 	}
 
 	// Get latest release info
@@ -121,7 +121,7 @@ func runUpdateCheck(silent bool) error {
 	// Compare versions
 	if currentVersionClean == "dev" || currentVersionClean == "unknown" {
 		if !silent {
-			fmt.Println("⚠️  Running development version - cannot determine if update is available")
+			fmt.Fprintln(os.Stderr, "⚠️  Running development version - cannot determine if update is available")
 			fmt.Printf("Latest stable version is %s\n", latestVersion)
 			fmt.Printf("Visit: %s\n", release.HTMLURL)
 		}
@@ -173,7 +173,7 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 
 	// Confirm installation
 	if !skipConfirmation {
-		fmt.Printf("Install version %s? [y/N]: ", latestVersion)
+		fmt.Fprintf(os.Stderr, "Install version %s? [y/N]: ", latestVersion)
 		var response string
 		_, _ = fmt.Scanln(&response) // #nosec G104 -- With no reply the empty response cancels installation.
 		response = strings.ToLower(strings.TrimSpace(response))
@@ -185,7 +185,7 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 	}
 
 	fmt.Println()
-	fmt.Println("Downloading installer...")
+	fmt.Fprintln(os.Stderr, "Downloading installer...")
 
 	// Download installer script
 	installerPath, err := downloadInstaller()
@@ -199,8 +199,8 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 	}()
 
 	// Run installer
-	fmt.Println("Running installer...")
-	fmt.Println()
+	fmt.Fprintln(os.Stderr, "Running installer...")
+	fmt.Fprintln(os.Stderr)
 
 	args := []string{}
 	if systemWide {

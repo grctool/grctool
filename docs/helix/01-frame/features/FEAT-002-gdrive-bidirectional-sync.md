@@ -7,7 +7,7 @@ priority: "P1"
 tags: ["google-drive", "bidirectional-sync", "integration", "system-of-record"]
 related: ["adr-010", "adr-006", "data-design", "SD-002"]
 created: 2026-03-17
-updated: 2026-12-04
+updated: 2026-12-12
 ---
 
 # FEAT-002: Google Drive Bidirectional Sync
@@ -22,20 +22,27 @@ updated: 2026-12-04
 | Dependencies | ADR-010 (System of Record), Google Workspace OAuth (existing), Master Index |
 | Related | SD-002-gdrive-sync-adapter, FEAT-003 (Task Scheduler) |
 
+**Preview. Google Drive sync has only run against a fake server, never against
+real Google. Google may change the text slightly on the way back. GRCTool
+shows a changed policy text and does not change your local policy until you
+accept it.**
+
+Criteria marked **not verified** need real Google.
+
 ## Problem Statement
 
 Compliance teams collaborate on policies and controls in Google Docs and Sheets. GRCTool is evolving to become the system of record for compliance data (ADR-010), but the current Google Workspace integration (`google_workspace.go`) is read-only -- it extracts evidence from Docs, Sheets, Drive, and Forms but cannot write back.
 
 This creates a gap: policies and controls managed in GRCTool's master index cannot be published to Google Drive for collaborative review, and edits made by compliance team members in Google Docs are invisible to GRCTool. Organizations need their compliance artifacts accessible in the tools their teams already use, while maintaining GRCTool as the authoritative source.
 
-**Implementation status (2026-12-04):** A bidirectional Google Drive
+**Implementation status (2026-12-12):** A bidirectional Google Drive
 `SyncProvider` is implemented in `internal/providers/gdrive/`. It publishes
 policies as Google Docs, exports control matrices and evidence tasks as Google
 Sheets, supports selective sync scope, and detects conflicts. The read-only
 `google_workspace.go` tool is unchanged. `RefreshAuditorFolder` in `auditor.go`
 creates, shares, and refreshes the auditor folder, and `grctool sync provider`
 (`cmd/sync_provider.go`) runs the cycle. Remaining scope is the same
-live-tenant validation as FEAT-001, blocked by bead hx-c9966d70 because live
+live-tenant validation as FEAT-001 (only a fake server has been used), blocked by bead hx-c9966d70 because live
 Workspace credentials are not in this environment. That is not a missing
 factory in this feature.
 
@@ -55,10 +62,10 @@ Without bidirectional sync, teams face:
 **so that** my team can review them collaboratively using familiar commenting and suggestion tools.
 
 **Acceptance criteria:**
-- Policies from the master index are converted from Markdown to formatted, editable Google Docs.
+- Policies from the master index are converted from Markdown to formatted, editable Google Docs. **Not verified:** needs real Google.
 - [x] Template variables (e.g., `{{organization.name}}`) are interpolated before publishing. Missing variables fail publication and identify the policy and variable.
 - Each policy creates or updates a single Google Doc; the mapping is stored in the master index.
-- Published Docs preserve heading structure, lists, tables, and inline formatting from the Markdown source.
+- Published Docs preserve heading structure, lists, tables, and inline formatting from the Markdown source. **Not verified:** needs real Google.
 
 ### US-2: Export control matrices as Google Sheets
 
@@ -68,9 +75,10 @@ Without bidirectional sync, teams face:
 
 **Acceptance criteria:**
 - Controls are exported as rows in a Google Sheet with columns for: control ID, title, description, framework(s), status, mapped policies, mapped evidence tasks.
+- [x] The mapped policies and evidence tasks columns are for reading: editing them in Drive changes no local link.
 - [x] Cross-framework control mappings render in one additional column per framework (e.g., `Framework: SOC2`, `Framework: ISO27001`).
 - The Sheet updates in place on subsequent syncs rather than creating duplicates.
-- [x] Conditional formatting highlights controls by status (implemented, partially implemented, not implemented). Repeated runs reuse the existing rules.
+- [x] Conditional formatting highlights controls by status (implemented, partially implemented, not implemented). Repeated runs reuse the existing rules. **Not verified:** how real Google shows them.
 
 ### US-3: Sync Google Docs edits back to GRCTool
 
@@ -80,9 +88,11 @@ Without bidirectional sync, teams face:
 
 **Acceptance criteria:**
 - [x] GRCTool compares records by content even when a Drive revision or modification time is unchanged. It records the Drive revision and uses file modification times when no revision is available. `--since` leaves the complete comparison in effect.
-- [x] Changed Docs content is converted back to Markdown and written to the local policy file. Pulls preserve template variables on unambiguously unchanged lines. An edit that overlaps a variable or makes its original location ambiguous is a conflict. A remote win names the variables it replaces.
-- [x] Policy pulls update the document title and body. Control and evidence Sheets use the spreadsheet ID and Reference ID together to identify a row. Pulls update only the fields carried in the corresponding rows and preserve local-only data.
-- [x] Conflicts (both local and remote changed since last sync) are detected and surfaced to the user with diff context. An upgrade can recover the last synced copy from Drive revision history.
+- [x] Changed Docs content is converted back to Markdown and shown; it is written to an existing local policy only when accepted. **Not verified:** real Google's Markdown export. Pulls preserve template variables on unambiguously unchanged lines. An edit that overlaps a variable or makes its original location ambiguous is a conflict. A remote win names the variables it replaces.
+- [x] A Drive run never changes the name or content of an existing local policy by itself. `--accept REFERENCE=CHANGE` applies exactly the change that was shown; no conflict policy, schedule or first sync does. Tested with the built program against fake converters, including one that changes between two runs.
+- [x] No run overwrites an edited Doc: `--keep-local REFERENCE=CHANGE` sends the local text over exactly the change that was shown, and does nothing else. `--direction outbound`, `local_wins` and `newest_wins` leave such a Doc alone.
+- [x] An accepted policy pull updates the document title and body. Control and evidence Sheets use the spreadsheet ID and Reference ID together to identify a row. Pulls update only the fields carried in the corresponding rows and preserve local-only data. Links are never read from a Sheet, and a pull keeps the local file's line endings.
+- [x] Conflicts (both local and remote changed since last sync) are detected and surfaced to the user with diff context. An upgrade can recover the last synced copy from Drive revision history. **Not verified:** real Google's revision history.
 - Conflict resolution follows the policy configured in `.grctool.yaml` (local_wins, remote_wins, manual, newest_wins).
 
 ### US-4: Read-only auditor access via shared Drive folder
@@ -92,8 +102,8 @@ Without bidirectional sync, teams face:
 **so that** I can conduct my review without requesting access to GRCTool or internal systems.
 
 **Acceptance criteria:**
-- A designated "auditor" folder in Google Drive contains the latest published policies and evidence summaries.
-- The folder is configurable and can be shared with external email addresses at the Viewer permission level.
+- A designated "auditor" folder in Google Drive contains the latest published policies and evidence summaries. **Not verified:** needs real Google.
+- The folder is configurable and can be shared with external email addresses at the Viewer permission level. **Not verified:** needs real Google.
 - Content in the auditor folder is refreshed on each sync cycle.
 - [x] Sensitive or draft policies can be excluded with `auditor_exclude` reference globs, `auditor_exclude_statuses` policy or lifecycle statuses, or `auditor_exclude_tags`. The provider withdraws excluded auditor copies and suppresses uploads of the excluded policies.
 
@@ -127,18 +137,18 @@ Without bidirectional sync, teams face:
 
 | # | Criterion | Verification |
 |---|-----------|--------------|
-| AC-1 | Policies published to Google Drive render as properly formatted Google Docs with headings, lists, and tables intact | Manual review of 5+ published policies |
-| AC-2 | [x] Control matrices have per-framework columns and conditional formatting | Built-binary publish test and automated column round-trip check. Live rendering review pending. |
-| AC-3 | Round-trip fidelity: a policy published to Docs and synced back produces semantically equivalent Markdown | Automated test comparing original and round-tripped content |
+| AC-1 | Policies published to Google Drive render as properly formatted Google Docs with headings, lists, and tables intact | Manual review of 5+ published policies. **Not verified:** needs real Google. |
+| AC-2 | [x] Control matrices have per-framework columns and conditional formatting | Built-binary publish test and automated column round-trip check. **Not verified:** live rendering needs real Google. |
+| AC-3 | Round-trip fidelity: a policy published to Docs and synced back produces semantically equivalent Markdown | Automated test comparing original and round-tripped content. **Not verified:** only fake converters have run. |
 | AC-4 | [x] Conflicts are detected when both local and remote changes exist since last sync | Built-binary tests for conflicting edits and upgrades with or without local edits |
 | AC-5 | Sync scope filtering correctly includes/excludes policies based on configuration | Unit tests for filter logic |
-| AC-6 | [x] Sync allows up to 60 Sheets reads and 60 Sheets writes per user in a rolling minute and 12,000 Drive requests per UTC day, honoring Retry-After | Quota simulator and built-binary tests with a loopback API. Counters persist in the user cache per Google project. |
+| AC-6 | [x] Sync allows up to 60 Sheets reads and 60 Sheets writes per user in a rolling minute and 12,000 Drive requests per UTC day, honoring Retry-After | Quota simulator and built-binary tests with a loopback API. Counters persist in the user cache per Google project. **Not verified** against real Google's limits. |
 | AC-7 | [x] Repeated publishes with unchanged input send no provider writes | Built-binary test publishing twice against a loopback API |
 | AC-8 | Existing read-only Google Workspace evidence collection is unaffected | Regression test suite for `google-workspace` tool |
 
 ## Sync safety and limits
 
-Drive policy Docs and shared Sheets use the engine’s guarded read before a write and the saved comparison copy. A plain sync reports pending local edits to linked records. Use `--direction outbound` to send those edits. A Sheet write addresses only the affected cells. Drive and Sheets can still change in the interval between the last read and the write because these operations have no conditional write in the adapter. Without a reliable per-row edit time, a Sheet conflict under `newest_wins` needs a manual decision.
+Drive policy Docs and shared Sheets use the engine’s guarded read before a write and the saved comparison copy. No run changes an existing local policy's name or content from a Doc until it is accepted; the change is listed on each run until then. A plain sync reports pending local edits to linked records. Use `--direction outbound` to send those edits. A Sheet write addresses only the affected cells. Drive and Sheets can still change in the interval between the last read and the write because these operations have no conditional write in the adapter. Without a reliable per-row edit time, a Sheet conflict under `newest_wins` needs a manual decision.
 
 The auditor folder contains derived copies, outside the engine’s independent source-record links. Its refresh checks the current copy before resending an interrupted update. A later refresh uses the auditor copy’s stable title to locate it.
 
@@ -156,12 +166,12 @@ The auditor folder contains derived copies, outside the engine’s independent s
 
 | Risk | Probability | Impact | Mitigation |
 |------|-------------|--------|------------|
-| Google API rate limits throttle sync for large policy sets | Medium | Medium | Implement exponential backoff with jitter; batch operations where possible; respect per-minute and per-day quotas; provide progress reporting during throttled syncs |
+| Google API rate limits throttle sync for large policy sets | Medium | Medium | Implement exponential backoff with jitter; batch operations where possible; respect per-minute and per-day quotas |
 | Markdown to Google Docs format fidelity loss | High | Medium | Define a supported Markdown subset (headings, lists, tables, bold/italic, code blocks); document known limitations; automated round-trip fidelity tests |
-| Large document handling (policies > 100KB) | Low | Medium | Chunk large documents for Docs API; implement progress tracking; set configurable size limits |
+| Large document handling (policies > 100KB) | Low | Medium | Not handled specially; each policy is one upload that Drive converts |
 | Conflict resolution produces unexpected results | Medium | High | Default to `manual` conflict policy; surface conflicts with full diff context; require explicit user resolution before overwriting |
 | OAuth scope expansion requires admin re-approval | Low | Low | Document required scopes upfront; provide scope migration guide for existing installations |
-| Google Docs API structural content complexity | Medium | Medium | Use a well-tested Markdown-to-Docs conversion library or build incremental conversion starting with the supported subset |
+| Google Docs API structural content complexity | Medium | Medium | Upload Markdown and let Drive convert it |
 
 ## Out of Scope
 

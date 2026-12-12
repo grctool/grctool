@@ -15,6 +15,7 @@ import (
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/providers"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
@@ -333,4 +334,64 @@ func (s *orderCheck) SaveNew(entity any) error {
 		}
 	}
 	return s.workStore.SaveNew(entity)
+}
+
+// confirming asks the operator before it changes existing text, and returns
+// another text for each read, as a Doc export may.
+type confirming struct {
+	renamed
+	reads int
+}
+
+func (p *confirming) ConfirmsPolicyText() bool { return true }
+
+func (p *confirming) RemoteRecord(ctx context.Context, kind, id string) (*RemoteRecord, error) {
+	record, err := p.renamed.RemoteRecord(ctx, kind, id)
+	if err == nil && id != "r00003" {
+		p.reads++
+		record.Entity.(*domain.Policy).Content += fmt.Sprint(" read ", p.reads)
+	}
+	return record, err
+}
+
+// A batch imports new text without asking, and never changes text that is
+// there, also when it appeared during the run.
+func TestABatchObeysTheConfirmationOfExistingText(t *testing.T) {
+	s := newImportSync(t)
+	s.remote(0, 150)
+	provider := &confirming{renamed: renamed{s.p}}
+	registry := providers.NewProviderRegistry()
+	require.NoError(t, registry.Register(provider))
+	s.o.registry = registry
+	hand := false
+	s.p.onRead = func() {
+		if provider.reads == 50 && !hand { // in the middle of the first batch
+			hand = true
+			for i, id := range []string{"r00003", "r00140"} {
+				require.NoError(t, s.storage.SavePolicy(&domain.Policy{ID: "hand" + id, ReferenceID: fmt.Sprintf("POL-090%d", i),
+					Name: "By hand", Content: "by hand", ExternalIDs: map[string]string{"ordered": id}}))
+			}
+		}
+	}
+
+	result := s.sync()
+
+	require.True(t, hand)
+	require.Empty(t, result.Errors)
+	assert.Equal(t, 148, result.PullCount)
+	imported := s.imported()
+	require.Len(t, imported, 150)
+	for _, id := range []string{"r00003", "r00140"} {
+		assert.Equal(t, "by hand", imported[id].Content)
+		assert.Equal(t, "By hand", imported[id].Name)
+	}
+	for _, waiting := range result.Waiting {
+		assert.Contains(t, []string{"r00003", "r00140"}, waiting.ExternalID)
+	}
+	s.p.onRead = nil
+	second := s.sync()
+	assert.Equal(t, 2, len(second.Waiting)+second.ManualCount)
+	for _, id := range []string{"r00003", "r00140"} {
+		assert.Equal(t, "by hand", s.imported()[id].Content)
+	}
 }

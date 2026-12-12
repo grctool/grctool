@@ -92,7 +92,7 @@ func TestDownloadAttachmentsWithSubmitter_SavesChecksumsAndRetrievalMetadata(t *
 	cmd := &cobra.Command{}
 	var output strings.Builder
 	cmd.SetOut(&output)
-	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{attachment}, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{attachment}, "", false, "quiet")
 	require.Zero(t, stats.Errors)
 	require.Equal(t, 1, stats.Downloaded)
 	taskDir := task.ReferenceID
@@ -127,12 +127,12 @@ func TestDownloadAttachmentsWithSubmitter_URLSkipsOnlyMatchingVerifiedArtifact(t
 	cmd := &cobra.Command{}
 	att := interfaces.Attachment{ID: "url-1", Type: "url", URL: "https://example.invalid/a", CollectedDate: "2025-01-02"}
 	for i := 0; i < 2; i++ {
-		stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+		stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, "", false, "quiet")
 		require.Zero(t, stats.Errors)
 	}
 	assert.Equal(t, 1, provider.calls, "unchanged URL and checksum should be skipped")
 	att.URL = "https://example.invalid/b"
-	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, "", false, "quiet")
 	assert.Equal(t, 2, provider.calls, "changed URL must be fetched")
 	metadata, err := store.LoadSubmissionFromSubfolder(task.ReferenceID, "2025-Q1", naming.SubfolderArchive)
 	require.NoError(t, err)
@@ -140,12 +140,12 @@ func TestDownloadAttachmentsWithSubmitter_URLSkipsOnlyMatchingVerifiedArtifact(t
 	assert.Equal(t, "https://example.invalid/a", metadata.RetrievedArtifacts[0].URL)
 	assert.Equal(t, att.URL, metadata.RetrievedArtifacts[1].URL)
 	require.NoError(t, os.Remove(filepath.Join(dataDir, metadata.RetrievedArtifacts[1].RelativePath)))
-	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, false, "quiet")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{att}, "", false, "quiet")
 	assert.Equal(t, 3, provider.calls, "missing local URL file must be fetched again")
 	provider.err = errors.New("temporary fetch error")
 	failed := interfaces.Attachment{ID: "url-failed", Type: "url", URL: "https://example.invalid/temporary", CollectedDate: "2025-01-02"}
-	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, false, "quiet")
-	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, false, "quiet")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, "", false, "quiet")
+	_ = downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, []interfaces.Attachment{failed}, "", false, "quiet")
 	assert.Equal(t, 5, provider.calls, "failed URL must be retried; a reference file is not a successful retrieval record")
 	taskDir := task.ReferenceID
 	refPath := filepath.Join(dataDir, "evidence", taskDir, "2025-Q1", "archive", "url_reference_url-failed.txt")
@@ -304,13 +304,13 @@ func TestDownloadAttachmentsWithSubmitter_SkipsAndForceOverwritesFilesAndText(t 
 		{ID: "text-1", Type: "text", Notes: "attestation", CollectedDate: "2025-02-01"},
 	}
 	cmd := &cobra.Command{}
-	first := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	first := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, "", false, "quiet")
 	assert.Equal(t, 1, first.Downloaded)
 	assert.Equal(t, 1, first.TextSubmissions)
-	second := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	second := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, "", false, "quiet")
 	assert.Equal(t, 2, second.Skipped)
 	provider.Files["file-1"] = "replacement"
-	forced := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, true, "quiet")
+	forced := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, "", true, "quiet")
 	assert.Equal(t, 1, forced.Downloaded)
 	assert.Equal(t, 1, forced.TextSubmissions)
 	path := filepath.Join(dataDir, "evidence", task.ReferenceID, "2025-Q1", "archive", "file-1.dat")
@@ -333,7 +333,7 @@ func TestDownloadAttachmentsWithSubmitter_FilesEachAttachmentByItsOwnDate(t *tes
 		{ID: "q1", Type: "file", CollectedDate: "2025-01-01"},
 	}
 	cmd := &cobra.Command{}
-	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "example", task, task.ReferenceID, attachments, "", false, "quiet")
 	require.Zero(t, stats.Errors)
 	taskDir := task.ReferenceID
 	for _, window := range []string{"2024-Q4", "2025-Q1"} {
@@ -844,7 +844,7 @@ func TestDownloadAttachmentsWritesProvenanceSidecar(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(new(strings.Builder))
 
-	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, "", false, "quiet")
 
 	if stats.Downloaded != 1 {
 		t.Fatalf("stats.Downloaded = %d, want 1", stats.Downloaded)
@@ -916,7 +916,7 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetOut(new(strings.Builder))
 
-	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, false, "quiet")
+	stats := downloadAttachmentsWithSubmitter(context.Background(), cmd, cfg, store, provider, "tugboat", task, ref, []interfaces.Attachment{att}, "", false, "quiet")
 
 	if stats.Skipped != 1 {
 		t.Fatalf("stats.Skipped = %d, want 1", stats.Skipped)

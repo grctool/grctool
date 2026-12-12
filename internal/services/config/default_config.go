@@ -55,7 +55,20 @@ evidence:
 #       type: accountablehq
 #       enabled: false
 #       settings:
-#         api_token: ${ACCOUNTABLEHQ_API_TOKEN}
+#         base_url: https://accountablehq.example.invalid
+#         api_key: ${ACCOUNTABLEHQ_API_KEY}
+#     # Preview. Google Drive sync has only run against a fake server,
+#     # never against real Google. Google may change the text slightly
+#     # on the way back. GRCTool shows a changed policy text and does
+#     # not change your local policy until you accept it.
+#     - name: gdrive
+#       type: gdrive
+#       enabled: false
+#       settings:
+#         credentials_file: /path/to/service-account.json
+#         root_folder_id: your-folder-id
+#         # Nothing is sent until a record type is switched on.
+#         scope_policies_enabled: "true"
 
 # schedules:
 #   schedules:

@@ -15,6 +15,8 @@
 
 package models
 
+import "encoding/json"
+
 // EvidenceTask represents an evidence collection task from Tugboat Logic API
 type EvidenceTask struct {
 	ID                 int         `json:"id"`
@@ -33,6 +35,9 @@ type EvidenceTask struct {
 	CreatedAt          string      `json:"created_at"`
 	UpdatedAt          string      `json:"updated_at"`
 	AecStatus          interface{} `json:"aec_status,omitempty"` // Can be null, string, or AecStatus object (with embeds)
+
+	// Raw is the list item as the server sent it.
+	Raw json.RawMessage `json:"-"`
 }
 
 // EvidenceTaskDetails represents detailed evidence task information with embeds from Tugboat Logic API
@@ -63,18 +68,21 @@ type EvidenceTaskDetails struct {
 
 // EvidenceAssignee represents a user assigned to an evidence task
 type EvidenceAssignee struct {
-	ID         interface{}  `json:"id"` // Can be string or int
-	Name       string       `json:"name"`
-	Email      string       `json:"email"`
-	Role       string       `json:"role"`
-	AssignedAt FlexibleTime `json:"assigned_at"`
+	ID          interface{}  `json:"id"` // Can be string or int
+	Name        string       `json:"name"`
+	Email       string       `json:"email"`
+	Role        string       `json:"role"`
+	AssignedAt  FlexibleTime `json:"assigned_at"`
+	FirstName   string       `json:"first_name,omitempty"`
+	LastName    string       `json:"last_name,omitempty"`
+	DisplayName string       `json:"display_name,omitempty"`
 }
 
 // EvidenceTag represents a tag associated with an evidence task
 type EvidenceTag struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color,omitempty"`
+	ID    IntOrString `json:"id"`
+	Name  string      `json:"name"`
+	Color string      `json:"color,omitempty"`
 }
 
 // EvidenceTaskSummary represents a summary view of evidence tasks
@@ -134,3 +142,6 @@ type InternalAec struct {
 	LastExecuted  *FlexibleTime          `json:"last_executed,omitempty"`
 	Schedule      string                 `json:"schedule,omitempty"`
 }
+
+// SetRaw keeps the list item as the server sent it.
+func (v *EvidenceTask) SetRaw(raw json.RawMessage) { v.Raw = raw }

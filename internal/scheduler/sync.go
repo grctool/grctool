@@ -38,6 +38,8 @@ type ProviderSyncResult struct {
 	Duration  time.Duration `json:"duration" yaml:"duration"`
 	// Unsent counts linked records whose local edits the run did not send.
 	Unsent int `json:"unsent_local_edits,omitempty" yaml:"unsent_local_edits,omitempty"`
+	// Waiting counts changes to local policy text that nobody has accepted.
+	Waiting int `json:"waiting_changes,omitempty" yaml:"waiting_changes,omitempty"`
 }
 
 // ProviderSyncSummary summarizes a scheduled sync run.

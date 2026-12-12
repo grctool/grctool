@@ -119,6 +119,11 @@ Examples:
 			return fmt.Errorf("failed to list evidence tasks: %w", err)
 		}
 		content += relatedEvidenceSection(control, tasks)
+		policies, err := storage.GetAllPolicies()
+		if err != nil {
+			return fmt.Errorf("failed to list policies: %w", err)
+		}
+		content += linkedPoliciesSection(control, policies)
 
 		// Add additional details if requested
 		if showDetails && !summaryMode {

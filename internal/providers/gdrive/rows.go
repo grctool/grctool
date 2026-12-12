@@ -17,6 +17,7 @@ import (
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/storage"
 	grcsync "github.com/grctool/grctool/internal/sync"
 	"google.golang.org/api/sheets/v4"
 )
@@ -339,6 +340,19 @@ func (p *GDriveSyncProvider) mappedPolicies(controlToMap *domain.Control) string
 	return strings.Join(slices.Compact(policies), ", ")
 }
 
+// mappedTasks names the tasks linked to the control from either end.
+func (p *GDriveSyncProvider) mappedTasks(control *domain.Control) string {
+	tasks := slices.Clone(control.RelatedEvidenceTasks)
+	for _, task := range p.mappingTasks {
+		linked := slices.ContainsFunc(task.Controls, func(v string) bool { return storage.ControlMatches(*control, v) }) ||
+			slices.ContainsFunc(task.RelatedControls, func(c domain.Control) bool { return storage.EmbeddedControlMatches(*control, c) })
+		if linked {
+			tasks = append(tasks, task)
+		}
+	}
+	return controlEvidenceReferences(tasks)
+}
+
 func (p *GDriveSyncProvider) singleRow(entity any) (kind, title string, data *SheetData, ids *map[string]string) {
 	builder := ControlMatrixBuilder{}
 	switch ent := entity.(type) {
@@ -347,6 +361,7 @@ func (p *GDriveSyncProvider) singleRow(entity any) (kind, title string, data *Sh
 		item.ReferenceID = rowRef(ent.ExternalIDs, ent.ReferenceID)
 		data := builder.BuildControlMatrix([]domain.Control{item})
 		data.Rows[0][slices.Index(data.Headers, "Mapped Policies")] = p.mappedPolicies(ent)
+		data.Rows[0][slices.Index(data.Headers, "Mapped Evidence Tasks")] = p.mappedTasks(ent)
 		return "control", "Control Matrix", data, &ent.ExternalIDs
 	case *domain.EvidenceTask:
 		item := *ent

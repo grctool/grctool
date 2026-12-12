@@ -7,7 +7,7 @@ related: ["FEAT-005", "FEAT-006", "FEAT-008", "prd"]
 status: "Implemented"
 priority: "P0"
 created: 2026-04-01
-updated: 2026-04-01
+updated: 2026-12-12
 backfill: true
 ---
 
@@ -48,6 +48,8 @@ Compliance data lives in Tugboat Logic's web application, but compliance enginee
 - FR-009: Rate limiting with configurable requests-per-second
 - FR-010: Relationship preservation between policies, controls, and evidence tasks
 - FR-011: VCR (HTTP recording/playback) support for deterministic testing
+- FR-012: A full sync saves the files submitted in Tugboat, filed under the reference of the local task record and written by the same code as `evidence download` (FEAT-011). A file not saved is counted and named, and the command exits non-zero. A withdrawn submission is not retrieved, and nothing already saved is deleted
+- FR-013: Links added or removed with `grctool control link` and `unlink` (FEAT-012) are applied to the records a sync saves. Tugboat's list endpoints carry no links, so other links on a synced record are replaced by what the provider sends
 
 ### Non-Functional Requirements
 

@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -154,6 +155,40 @@ func TestGrctoolRunTool_IgnoreWorkspaceExecutable(t *testing.T) {
 		require.DirExists(t, filepath.Dir(executable))
 		require.NotEqual(t, filepath.Join(workspace, "grctool"), executable)
 		require.NotEqual(t, filepath.Join(dir, "grctool"), executable)
+	}
+}
+
+// Only this program's own file runs: another grctool, even one first on PATH,
+// could be another version working on the user's data.
+func TestGrctoolRunTool_RunsItsOwnExecutable(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "grctool"), []byte("#!/bin/sh\n"), 0700))
+	t.Setenv("PATH", dir)
+	own, err := os.Executable()
+	require.NoError(t, err)
+	own, err = filepath.EvalSymlinks(own)
+	require.NoError(t, err)
+
+	tool := NewGrctoolRunTool(newTestConfig(dir), testhelpers.NewStubLogger())
+	found, err := tool.findGrctoolExecutable()
+	require.NoError(t, err)
+	assert.Equal(t, own, found)
+}
+
+func TestGrctoolRunTool_FailsWithoutItsOwnPath(t *testing.T) {
+	original := executablePath
+	t.Cleanup(func() { executablePath = original })
+	for name, path := range map[string]func() (string, error){
+		"unknown": func() (string, error) { return "", errors.New("not known here") },
+		"gone":    func() (string, error) { return filepath.Join(t.TempDir(), "grctool"), nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			executablePath = path
+			tool := NewGrctoolRunTool(newTestConfig(t.TempDir()), testhelpers.NewStubLogger())
+			_, err := tool.findGrctoolExecutable()
+			require.ErrorContains(t, err, "cannot find this program's own file")
+			require.ErrorContains(t, err, "no other grctool")
+		})
 	}
 }
 

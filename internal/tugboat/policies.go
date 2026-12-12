@@ -34,14 +34,14 @@ type PolicyListOptions struct {
 
 // PolicyListResponse represents the response for listing policies
 type PolicyListResponse struct {
-	MaxPageSize int             `json:"max_page_size"`
-	PageSize    int             `json:"page_size"`
-	NumPages    int             `json:"num_pages"`
-	PageNumber  int             `json:"page_number"`
-	Count       int             `json:"count"`
-	Next        *int            `json:"next"`     // Can be null or integer
-	Previous    *int            `json:"previous"` // Can be null or integer
-	Results     []models.Policy `json:"results"`  // The actual policies are in 'results', not 'policies'
+	MaxPageSize int                                    `json:"max_page_size"`
+	PageSize    int                                    `json:"page_size"`
+	NumPages    int                                    `json:"num_pages"`
+	PageNumber  int                                    `json:"page_number"`
+	Count       int                                    `json:"count"`
+	Next        *int                                   `json:"next"`     // Can be null or integer
+	Previous    *int                                   `json:"previous"` // Can be null or integer
+	Results     rawList[models.Policy, *models.Policy] `json:"results"`  // The actual policies are in 'results', not 'policies'
 }
 
 // GetPolicies retrieves all policies from Tugboat Logic

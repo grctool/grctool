@@ -22,9 +22,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/storage"
 )
@@ -384,6 +386,10 @@ func (v *DataValidatorImpl) ValidateControls(ctx context.Context) (*ControlValid
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to get controls: %w", err)
 	}
+	policies, err := v.storage.GetAllPolicies()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get policies: %w", err)
+	}
 
 	for _, control := range controls {
 		issues = append(issues, identityIssues("control", control.ID, control.Name, "Control")...)
@@ -401,11 +407,13 @@ func (v *DataValidatorImpl) ValidateControls(ctx context.Context) (*ControlValid
 			validation.WithDescription++
 		}
 
-		// Check for policy links via Associations
-		// Check if the control has associated policies through its Associations field
-		hasPolicyLinks := false
-		if control.Associations != nil && control.Associations.Policies > 0 {
-			hasPolicyLinks = true
+		// A policy link is the provider's count or a stored policy that lists
+		// the control.
+		hasPolicyLinks := control.Associations != nil && control.Associations.Policies > 0
+		for _, policy := range policies {
+			hasPolicyLinks = hasPolicyLinks || slices.ContainsFunc(policy.Controls, func(c domain.Control) bool {
+				return storage.EmbeddedControlMatches(control, c)
+			})
 		}
 
 		if hasPolicyLinks {

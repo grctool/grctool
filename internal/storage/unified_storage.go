@@ -97,6 +97,9 @@ func (us *Storage) savePolicy(policy *domain.Policy, isNew bool) error {
 	if policy == nil {
 		return fmt.Errorf("policy cannot be nil")
 	}
+	if err := us.applyPolicyLinkEdits(policy); err != nil {
+		return err
+	}
 
 	// Generate unified filename
 	filename := us.filenameGenerator.GenerateFilename(
@@ -119,6 +122,9 @@ func (us *Storage) saveControl(control *domain.Control, isNew bool) error {
 	if control == nil {
 		return fmt.Errorf("control cannot be nil")
 	}
+	if err := us.applyControlLinkEdits(control); err != nil {
+		return err
+	}
 
 	// Generate unified filename
 	filename := us.filenameGenerator.GenerateFilename(
@@ -140,6 +146,9 @@ func (us *Storage) SaveEvidenceTask(task *domain.EvidenceTask) error {
 func (us *Storage) saveEvidenceTask(task *domain.EvidenceTask, isNew bool) error {
 	if task == nil {
 		return fmt.Errorf("evidence task cannot be nil")
+	}
+	if err := us.applyTaskLinkEdits(task); err != nil {
+		return err
 	}
 
 	// Generate unified filename
