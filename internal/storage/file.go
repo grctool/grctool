@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/utils"
 )
 
@@ -94,7 +95,7 @@ func (fs *FileStorage) List(collection string) ([]string, error) {
 
 	var ids []string
 	for _, file := range files {
-		if strings.HasSuffix(file.Name(), ".json") {
+		if strings.HasSuffix(file.Name(), ".json") && !naming.IsFilesystemMetadata(file.Name()) {
 			id := strings.TrimSuffix(file.Name(), ".json")
 			ids = append(ids, id)
 		}
@@ -206,7 +207,7 @@ func (fs *FileStorage) GetStats() map[string]interface{} {
 
 		count := 0
 		for _, file := range files {
-			if strings.HasSuffix(file.Name(), ".json") {
+			if strings.HasSuffix(file.Name(), ".json") && !naming.IsFilesystemMetadata(file.Name()) {
 				count++
 			}
 		}
