@@ -6,6 +6,8 @@ package terraform
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/grctool/grctool/internal/models"
@@ -88,39 +90,20 @@ var securityChecks = []securityCheck{
 		title: "Inbound traffic is open to every address", kind: "network", severity: "high", controls: []string{"CC6.6", "CC7.1"},
 		recommendation: "Allow only the addresses that need access.",
 		types:          []string{"aws_security_group", "aws_default_security_group", "aws_security_group_rule", "aws_vpc_security_group_ingress_rule", "google_compute_firewall"},
-		judge: func(config map[string]interface{}) (wrong, unknown []string) {
-			rules := []map[string]interface{}{}
-			if blocks, ok := config["ingress"].([]interface{}); ok {
-				for _, rule := range blocks {
-					if settings, ok := rule.(map[string]interface{}); ok {
-						rules = append(rules, settings)
-					}
-				}
-			} else if value, ok := config["ingress"].(Unevaluated); ok {
-				unknown = append(unknown, fmt.Sprintf("ingress = %s", value))
-			}
-			if config["type"] != "egress" && config["direction"] != "EGRESS" {
-				rules = append(rules, config)
-			}
-			for _, rule := range rules {
-				for _, key := range []string{"cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6", "source_ranges"} {
-					for _, address := range flatten(rule[key]) {
-						detail := fmt.Sprintf("%s has %v%s", key, address, ports(rule))
-						if _, ok := address.(Unevaluated); ok {
-							unknown = append(unknown, detail)
-						} else if address == "0.0.0.0/0" || address == "::/0" {
-							wrong = append(wrong, detail)
-						}
-					}
-				}
-			}
-			return wrong, unknown
-		},
+		judge:          judgeInbound,
 	},
 	{
 		title: "Data is not encrypted at rest", kind: "encryption", severity: "high", controls: []string{"CC6.8"},
 		recommendation: "Set storage_encrypted = true.",
-		types:          []string{"aws_db_instance", "aws_rds_cluster", "aws_neptune_cluster", "aws_docdb_cluster"}, judge: mustBeTrue("storage_encrypted"),
+		types:          []string{"aws_db_instance", "aws_rds_cluster", "aws_neptune_cluster", "aws_docdb_cluster"},
+		judge: func(config map[string]interface{}) ([]string, []string) {
+			for _, key := range []string{"replicate_source_db", "replication_source_identifier", "snapshot_identifier", "global_cluster_identifier"} {
+				if config["storage_encrypted"] == nil && config[key] != nil {
+					return nil, []string{"storage_encrypted is not set, and the source in " + key + " decides"}
+				}
+			}
+			return mustBeTrue("storage_encrypted")(config)
+		},
 	},
 	{
 		title: "Volume is not encrypted at rest", kind: "encryption", severity: "high", controls: []string{"CC6.8"},
@@ -137,8 +120,18 @@ var securityChecks = []securityCheck{
 		recommendation: "Set enable_key_rotation = true.",
 		types:          []string{"aws_kms_key"},
 		judge: func(config map[string]interface{}) ([]string, []string) {
-			if spec, ok := config["customer_master_key_spec"].(string); ok && spec != "SYMMETRIC_DEFAULT" {
-				return nil, nil // AWS rotates only symmetric keys
+			// AWS rotates only symmetric keys that encrypt.
+			for _, one := range [][2]string{{"customer_master_key_spec", "SYMMETRIC_DEFAULT"}, {"key_usage", "ENCRYPT_DECRYPT"}} {
+				switch value := config[one[0]].(type) {
+				case string:
+					if value != one[1] {
+						return nil, nil
+					}
+				case Unevaluated:
+					if fmt.Sprint(config["enable_key_rotation"]) != "true" {
+						return nil, []string{fmt.Sprintf("%s = %s", one[0], value)}
+					}
+				}
 			}
 			return mustBeTrue("enable_key_rotation")(config)
 		},
@@ -147,14 +140,7 @@ var securityChecks = []securityCheck{
 		title: "Listener accepts plain HTTP", kind: "encryption", severity: "medium", controls: []string{"CC6.7"},
 		recommendation: "Use HTTPS, or redirect to it.",
 		types:          []string{"aws_lb_listener", "aws_alb_listener"},
-		judge: func(config map[string]interface{}) ([]string, []string) {
-			for _, action := range flatten(config["default_action"]) {
-				if settings, ok := action.(map[string]interface{}); ok && settings["type"] == "redirect" {
-					return nil, nil
-				}
-			}
-			return mustNotBe("protocol", "HTTP")(config)
-		},
+		judge:          judgeListener,
 	},
 	{
 		title: "Database is reachable from the internet", kind: "network", severity: "high", controls: []string{"CC6.6", "CC7.1"},
@@ -202,6 +188,111 @@ var securityChecks = []securityCheck{
 			return literalSecrets("", config), nil
 		},
 	},
+}
+
+// judgeInbound looks for rules that let in every address. A rule that denies
+// traffic, or that is disabled, lets nothing in.
+func judgeInbound(config map[string]interface{}) (wrong, unknown []string) {
+	rules := []map[string]interface{}{}
+	if blocks, ok := config["ingress"].([]interface{}); ok {
+		for _, rule := range blocks {
+			if settings, ok := rule.(map[string]interface{}); ok {
+				rules = append(rules, settings)
+			}
+		}
+	} else if value, ok := config["ingress"].(Unevaluated); ok {
+		unknown = append(unknown, fmt.Sprintf("ingress = %s", value))
+	}
+	// Why it is open that a rule of its own lets traffic in.
+	doubt := ""
+	if _, firewall := config["source_ranges"]; firewall {
+		if config["deny"] != nil && config["allow"] == nil || fmt.Sprint(config["disabled"]) == "true" {
+			return wrong, unknown
+		}
+		if config["allow"] == nil {
+			doubt = "the rule has no allow block"
+		}
+		if value, ok := config["disabled"].(Unevaluated); ok {
+			doubt = fmt.Sprintf("disabled = %s", value)
+		}
+	}
+	for _, key := range []string{"type", "direction"} {
+		if value, ok := config[key].(Unevaluated); ok {
+			doubt = fmt.Sprintf("%s = %s", key, value)
+		}
+	}
+	if config["type"] != "egress" && config["direction"] != "EGRESS" {
+		rules = append(rules, config)
+	}
+	for _, rule := range rules {
+		for _, key := range []string{"cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6", "source_ranges"} {
+			for _, address := range flatten(rule[key]) {
+				detail := fmt.Sprintf("%s has %v%s", key, address, ports(rule))
+				if _, ok := address.(Unevaluated); ok {
+					unknown = append(unknown, detail)
+				} else if address == "0.0.0.0/0" || address == "::/0" {
+					if doubt != "" {
+						unknown = append(unknown, detail+", but "+doubt)
+					} else {
+						wrong = append(wrong, detail)
+					}
+				}
+			}
+		}
+	}
+	return wrong, unknown
+}
+
+// judgeListener accepts plain HTTP only where the listener does no more than
+// send the visitor on to HTTPS.
+func judgeListener(config map[string]interface{}) (wrong, unknown []string) {
+	switch protocol := config["protocol"].(type) {
+	case nil:
+		unknown = []string{"protocol is not set; an application load balancer then takes HTTP"}
+	case Unevaluated:
+		unknown = []string{fmt.Sprintf("protocol = %s", protocol)}
+	default:
+		if fmt.Sprint(protocol) != "HTTP" {
+			return nil, nil
+		}
+		wrong = []string{"protocol = HTTP"}
+	}
+	for _, action := range flatten(config["default_action"]) {
+		settings, ok := action.(map[string]interface{})
+		if !ok {
+			return nil, []string{fmt.Sprintf("default_action = %v", action)}
+		}
+		if kind, ok := settings["type"].(Unevaluated); ok {
+			return nil, []string{fmt.Sprintf("the type of default_action is %s", kind)}
+		}
+		if settings["type"] != "redirect" {
+			continue
+		}
+		target := interface{}(nil)
+		for _, redirect := range flatten(settings["redirect"]) {
+			if to, ok := redirect.(map[string]interface{}); ok {
+				target = to["protocol"]
+			} else {
+				target = redirect
+			}
+		}
+		switch to := target.(type) {
+		case Unevaluated:
+			return nil, []string{fmt.Sprintf("it redirects to the protocol %s", to)}
+		case nil:
+			if wrong != nil {
+				wrong = append(wrong, "the redirect keeps that protocol")
+			}
+		default:
+			if to == "HTTPS" {
+				return nil, nil
+			}
+			if wrong != nil {
+				wrong = append(wrong, fmt.Sprintf("it redirects to the protocol %v", to))
+			}
+		}
+	}
+	return wrong, unknown
 }
 
 // judgePolicy reads an IAM policy, as JSON text or as statement blocks.
@@ -331,8 +422,12 @@ func highAvailability(blocks []block) *models.HAAnalysis {
 					state, detail = haUnknown, fmt.Sprintf("%s = %s", key, value)
 					return
 				case []interface{}:
-					state, detail = haRedundant, fmt.Sprintf("%s lists %d", key, len(value))
-					if len(value) < 2 {
+					different := map[string]bool{}
+					for _, place := range value {
+						different[fmt.Sprint(place)] = true
+					}
+					state, detail = haRedundant, fmt.Sprintf("%s lists %d", key, len(different))
+					if len(different) < 2 {
 						state = haSingle
 					}
 					return
@@ -340,20 +435,38 @@ func highAvailability(blocks []block) *models.HAAnalysis {
 			}
 			state, detail = haUnknown, strings.Join(keys, " or ")+" is not set"
 		}
+		// The places alone say nothing about how many run. The weaker of the
+		// two counts.
+		instances := func(other, otherDetail string) {
+			detail = otherDetail + "; " + detail
+			if other == haSingle || state == haRedundant {
+				state = other
+			}
+		}
 		switch b.id.Kind {
 		case "aws_db_instance":
 			flag("multi_az")
 		case "aws_elasticache_replication_group":
 			flag("automatic_failover_enabled")
+			if state == haRedundant {
+				instances(cacheNodes(b.config))
+			}
 		case "aws_rds_cluster":
 			places("availability_zones")
+			if b.config["db_cluster_instance_class"] != nil {
+				state, detail = haRedundant, "db_cluster_instance_class is set, so it has three instances"
+				break
+			}
+			other, otherDetail := clusterInstances(b, blocks)
+			if b.config["availability_zones"] == nil && other == haRedundant {
+				state = haRedundant // AWS chooses three zones
+			}
+			instances(other, otherDetail)
 		case "aws_lb", "aws_alb", "aws_elb":
 			places("subnets", "subnet_mapping", "availability_zones")
 		case "aws_autoscaling_group":
 			places("vpc_zone_identifier", "availability_zones")
-			if size, ok := b.config["max_size"].(int64); ok && size < 2 {
-				state, detail = haSingle, fmt.Sprintf("max_size = %d", size)
-			}
+			instances(groupSize(b.config))
 		default:
 			continue
 		}
@@ -363,4 +476,103 @@ func highAvailability(blocks []block) *models.HAAnalysis {
 		}
 	}
 	return analysis
+}
+
+// atLeastTwo judges a number of instances.
+func atLeastTwo(key string, value interface{}) (state, detail string) {
+	detail = fmt.Sprintf("%s = %v", key, value)
+	size, known := wholeNumber(value)
+	switch {
+	case value == nil:
+		return haUnknown, key + " is not set"
+	case !known:
+		return haUnknown, detail
+	case size < 2:
+		return haSingle, detail
+	}
+	return haRedundant, detail
+}
+
+// groupSize says how many servers an auto scaling group keeps. It starts with
+// the desired number, or the smallest one, and may go down to the smallest.
+func groupSize(config map[string]interface{}) (state, detail string) {
+	smallest, detail := atLeastTwo("min_size", config["min_size"])
+	desired := smallest
+	if config["desired_capacity"] != nil {
+		var text string
+		desired, text = atLeastTwo("desired_capacity", config["desired_capacity"])
+		detail = text + ", " + detail
+	}
+	largest, text := atLeastTwo("max_size", config["max_size"])
+	detail += ", " + text
+	switch {
+	case largest == haSingle || desired == haSingle:
+		return haSingle, detail
+	case smallest == haRedundant: // the desired number is never below it
+		return haRedundant, detail
+	}
+	return haUnknown, detail
+}
+
+// cacheNodes says how many copies of the data a replication group has.
+func cacheNodes(config map[string]interface{}) (state, detail string) {
+	for _, key := range []string{"num_cache_clusters", "number_cache_clusters"} {
+		if config[key] != nil {
+			return atLeastTwo(key, config[key])
+		}
+	}
+	replicas := config["replicas_per_node_group"]
+	for _, mode := range flatten(config["cluster_mode"]) {
+		if settings, ok := mode.(map[string]interface{}); ok && replicas == nil {
+			replicas = settings["replicas_per_node_group"]
+		}
+	}
+	size, known := wholeNumber(replicas)
+	switch {
+	case replicas == nil:
+		return haUnknown, "num_cache_clusters and replicas_per_node_group are not set"
+	case !known:
+		return haUnknown, fmt.Sprintf("replicas_per_node_group = %v", replicas)
+	case size < 1:
+		return haSingle, "replicas_per_node_group = 0"
+	}
+	return haRedundant, fmt.Sprintf("replicas_per_node_group = %d", size)
+}
+
+// clusterInstances counts the instances that the same folder adds to a
+// database cluster.
+func clusterInstances(cluster block, blocks []block) (state, detail string) {
+	total := int64(0)
+	for _, b := range blocks {
+		if b.id.Type != "resource" || !matchesType(b.id.Kind, []string{"aws_rds_cluster_instance"}) || filepath.Dir(b.id.FilePath) != filepath.Dir(cluster.id.FilePath) ||
+			!slices.ContainsFunc(b.uses, func(u use) bool {
+				return u.kind == "resource" && u.class == cluster.id.Kind && u.name == cluster.id.Name
+			}) {
+			continue
+		}
+		size := int64(1)
+		if count := b.config["count"]; count != nil {
+			known := false
+			if size, known = wholeNumber(count); !known {
+				return haUnknown, fmt.Sprintf("%s has count = %v", b.id.Name, count)
+			}
+		}
+		switch each := b.config["for_each"].(type) {
+		case nil:
+		case []interface{}:
+			size = int64(len(each))
+		case map[string]interface{}:
+			size = int64(len(each))
+		default:
+			return haUnknown, fmt.Sprintf("%s has for_each = %v", b.id.Name, each)
+		}
+		total += size
+	}
+	switch {
+	case total == 0:
+		return haUnknown, "the code has no instance of this cluster"
+	case total == 1:
+		return haSingle, "the code has 1 instance of this cluster"
+	}
+	return haRedundant, fmt.Sprintf("the code has %d instances of this cluster", total)
 }

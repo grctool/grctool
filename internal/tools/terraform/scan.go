@@ -4,16 +4,19 @@
 package terraform
 
 import (
-	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/models"
@@ -33,15 +36,11 @@ type Query struct {
 	Files []string // only files that match one of these patterns
 }
 
-var (
-	blockStarts = map[string]*regexp.Regexp{
-		"resource": regexp.MustCompile(`^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{`),
-		"module":   regexp.MustCompile(`^(module)\s+"([^"]+)"\s*\{`),
-		"data":     regexp.MustCompile(`^data\s+"([^"]+)"\s+"([^"]+)"\s*\{`),
-		"locals":   regexp.MustCompile(`^(locals)()\s*\{`),
-	}
-	assignment = regexp.MustCompile(`^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=`)
-)
+// blockLabels is the number of names that each kind of block has.
+var blockLabels = map[string]int{"resource": 2, "module": 1, "data": 2, "locals": 0}
+
+// assignment is the start of a line that sets something.
+var assignment = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*\s*=`)
 
 // Scan reads the blocks in every configured scan path. It fails when no file
 // could be read, because an empty result would look like a finding.
@@ -53,8 +52,7 @@ func (a *Analyzer) Scan(ctx context.Context, query Query) ([]models.TerraformSca
 }
 
 func (a *Analyzer) scanPaths(ctx context.Context, scanPaths []string, query Query) ([]models.TerraformScanResult, Coverage, error) {
-	start := blockStarts[query.Block]
-	if start == nil {
+	if _, known := blockLabels[query.Block]; !known {
 		return nil, Coverage{}, fmt.Errorf("unsupported block type: %s", query.Block)
 	}
 	var results []models.TerraformScanResult
@@ -65,7 +63,7 @@ func (a *Analyzer) scanPaths(ctx context.Context, scanPaths []string, query Quer
 		if len(query.Files) > 0 && !a.matchesPatterns(path, query.Files) {
 			return nil
 		}
-		found, err := a.scanBlocks(path, query.Block, start, query.Types)
+		found, err := a.scanBlocks(path, query.Block, query.Types)
 		results = append(results, found...)
 		if err == nil {
 			coverage.Files++
@@ -194,67 +192,115 @@ func globExpression(pattern string) string {
 
 // scanBlocks reads the blocks of one kind from a file. The blocks before an
 // error are returned with it.
-func (a *Analyzer) scanBlocks(path, kind string, start *regexp.Regexp, types []string) ([]models.TerraformScanResult, error) {
-	file, err := naming.OpenRegularFile(path)
+func (a *Analyzer) scanBlocks(path, kind string, types []string) ([]models.TerraformScanResult, error) {
+	source, err := naming.ReadRegularFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	// A secret may span lines, so the text is cleaned before it is read by line.
-	source, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
+	file := parseSource(source, path)
+	var results []models.TerraformScanResult
+	for _, b := range file.blocks {
+		if b.Type != kind {
+			continue
+		}
+		if len(b.Labels) != blockLabels[kind] {
+			return results, fmt.Errorf("line %d: a %s block needs %d names and has %d; nothing from there on was read", b.TypeRange.Start.Line, kind, blockLabels[kind], len(b.Labels))
+		}
+		result := models.TerraformScanResult{
+			FilePath: path, LineStart: b.TypeRange.Start.Line, LineEnd: b.CloseBraceRange.End.Line, SecurityRelevance: []string{},
+		}
+		reference := ""
+		switch kind {
+		case "resource":
+			result.ResourceType, result.ResourceName = b.Labels[0], b.Labels[1]
+			result.SecurityRelevance = a.getSecurityRelevance(b.Labels[0])
+			reference = b.Labels[0] + "." + b.Labels[1]
+		case "data":
+			result.ResourceType, result.ResourceName = b.Labels[0], b.Labels[1]
+		case "module":
+			result.ResourceType, result.ResourceName = "module", b.Labels[0]
+			reference = "module." + b.Labels[0]
+		case "locals":
+			result.ResourceType, result.ResourceName = "locals", "local_values"
+		}
+		if kind == "resource" && !a.isResourceTypeOfInterest(result.ResourceType, types) {
+			continue
+		}
+		result.Configuration = file.settings(b)
+		if reference != "" {
+			result.Configuration[kind+"_reference"] = reference
+		}
+		results = append(results, result)
+	}
+	return results, file.problem()
+}
+
+// settings lists what a block and the blocks in it set, as it is written in the
+// code. A value over more than one line is given by its first line. The whole
+// source is in _content, and the lines that name a policy, security, encryption
+// or access are in security_config.
+func (f *sourceFile) settings(b *hclsyntax.Block) map[string]interface{} {
+	config := map[string]interface{}{}
+	lineEnd := func(from int) int {
+		if i := bytes.IndexByte(f.text[from:], '\n'); i >= 0 {
+			return from + i
+		}
+		return len(f.text)
+	}
+	type setting struct{ start, value, end int }
+	var found []setting
+	lines := map[int]bool{}
+	items := func(node hclsyntax.Node) hcl.Diagnostics {
+		if object, ok := node.(*hclsyntax.ObjectConsExpr); ok {
+			for _, item := range object.Items {
+				key := item.KeyExpr.Range()
+				// A line gives one setting, the first one on it.
+				if !lines[key.Start.Line] {
+					lines[key.Start.Line] = true
+					found = append(found, setting{key.Start.Byte, item.ValueExpr.Range().Start.Byte, item.ValueExpr.Range().End.Byte})
+				}
+			}
+		}
+		return nil
+	}
+	var read func(body *hclsyntax.Body)
+	read = func(body *hclsyntax.Body) {
+		for _, attribute := range body.Attributes {
+			lines[attribute.NameRange.Start.Line] = true
+			found = append(found, setting{attribute.NameRange.Start.Byte, attribute.Expr.Range().Start.Byte, attribute.Expr.Range().End.Byte})
+			_ = hclsyntax.VisitAll(attribute.Expr, items)
+		}
+		for _, nested := range body.Blocks {
+			read(nested.Body)
+		}
+	}
+	read(b.Body)
+	// The last one counts when a name is set more than once.
+	slices.SortFunc(found, func(a, b setting) int { return a.start - b.start })
+	for _, s := range found {
+		name := assignment.Find(f.text[s.start:lineEnd(s.start)])
+		if name == nil {
+			continue
+		}
+		value := strings.TrimSpace(f.uncommented(s.value, min(s.end, lineEnd(s.value))))
+		config[strings.TrimSpace(strings.TrimSuffix(string(name), "="))] = strings.Trim(value, `"'`)
 	}
 
-	var results []models.TerraformScanResult
-	var current *models.TerraformScanResult
-	var content strings.Builder
-	depth := 0
-	scanner := bufio.NewScanner(strings.NewReader(redactText(string(source))))
-	scanner.Buffer(nil, 8<<20)
-	for number := 1; scanner.Scan(); number++ {
-		line := scanner.Text()
-		trimmed := strings.TrimSpace(line)
-		if current == nil {
-			match := start.FindStringSubmatch(trimmed)
-			if match == nil || kind == "resource" && !a.isResourceTypeOfInterest(match[1], types) {
-				continue
-			}
-			current = &models.TerraformScanResult{
-				FilePath: path, ResourceType: match[1], ResourceName: match[2], LineStart: number,
-				Configuration: map[string]interface{}{}, SecurityRelevance: []string{},
-			}
-			switch kind {
-			case "resource":
-				current.SecurityRelevance = a.getSecurityRelevance(match[1])
-				current.Configuration["resource_reference"] = match[1] + "." + match[2]
-			case "module":
-				current.Configuration["module_reference"] = "module." + match[2]
-			case "locals":
-				current.ResourceName = "local_values"
-			}
-			content.Reset()
-			depth = 0
-			// A block may be on one line, with what it sets.
-			trimmed = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(trimmed[len(match[0]):]), "}"))
+	start := bytes.LastIndexByte(f.text[:b.TypeRange.Start.Byte], '\n') + 1
+	end := lineEnd(b.CloseBraceRange.Start.Byte)
+	config["_content"] = strings.ReplaceAll(f.clean(start, end), "\r\n", "\n") + "\n"
+	var relevant []string
+	for at := b.OpenBraceRange.End.Byte; at < b.CloseBraceRange.Start.Byte; {
+		next := min(lineEnd(at), b.CloseBraceRange.Start.Byte)
+		line := strings.TrimSpace(f.uncommented(at, next))
+		lower := strings.ToLower(line)
+		if slices.ContainsFunc([]string{"policy", "security", "encryption", "access"}, func(word string) bool { return strings.Contains(lower, word) }) {
+			relevant = append(relevant, line)
 		}
-		content.WriteString(line + "\n")
-		depth += strings.Count(line, "{") - strings.Count(line, "}")
-		if trimmed != "" {
-			a.parseResourceConfiguration(trimmed, current, assignment)
-		}
-		if depth <= 0 {
-			current.LineEnd = number
-			current.Configuration["_content"] = content.String()
-			results = append(results, *current)
-			current = nil
-		}
+		at = next + 1
 	}
-	if err := scanner.Err(); err != nil {
-		return results, err
+	if len(relevant) > 0 {
+		config["security_config"] = strings.Join(relevant, "\n")
 	}
-	if current != nil {
-		return results, fmt.Errorf("the block that starts at line %d has no end", current.LineStart)
-	}
-	return results, nil
+	return config
 }

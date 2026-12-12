@@ -97,51 +97,6 @@ func (a *Analyzer) isResourceTypeOfInterest(resourceType string, resourceTypes [
 	return false
 }
 
-// parseResourceConfiguration parses configuration lines within a resource block
-func (a *Analyzer) parseResourceConfiguration(line string, resource *models.TerraformScanResult, variablePattern *regexp.Regexp) {
-	// Skip comments and empty lines
-	if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") || line == "" {
-		return
-	}
-
-	// Simple key-value parsing
-	matches := variablePattern.FindStringSubmatch(line)
-	if len(matches) >= 2 {
-		key := matches[1]
-
-		// Extract value (simplified parsing)
-		parts := strings.SplitN(line, "=", 2)
-		if len(parts) == 2 {
-			value := strings.TrimSpace(parts[1])
-			// Remove trailing comments
-			if idx := strings.Index(value, "#"); idx != -1 {
-				value = strings.TrimSpace(value[:idx])
-			}
-			// Remove quotes and other formatting
-			value = strings.Trim(value, `"'`)
-
-			resource.Configuration[key] = value
-		}
-	}
-
-	// Look for security-relevant configurations
-	if strings.Contains(strings.ToLower(line), "policy") ||
-		strings.Contains(strings.ToLower(line), "security") ||
-		strings.Contains(strings.ToLower(line), "encryption") ||
-		strings.Contains(strings.ToLower(line), "access") {
-
-		// Add to security relevance if not already present
-		securityKey := "security_config"
-		if existing, ok := resource.Configuration[securityKey]; ok {
-			if existingStr, ok := existing.(string); ok {
-				resource.Configuration[securityKey] = existingStr + "\n" + line
-			}
-		} else {
-			resource.Configuration[securityKey] = line
-		}
-	}
-}
-
 // getSecurityRelevance returns the security controls that a resource type relates to
 func (a *Analyzer) getSecurityRelevance(resourceType string) []string {
 	// Default security mappings based on common AWS/Azure/GCP resource types

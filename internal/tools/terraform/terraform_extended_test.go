@@ -4,7 +4,6 @@
 package terraform
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 
@@ -125,82 +124,6 @@ func TestAnalyzer_GetSecurityRelevance(t *testing.T) {
 			}
 		})
 	}
-}
-
-// ---- parseResourceConfiguration tests ----
-
-func TestAnalyzer_ParseResourceConfiguration(t *testing.T) {
-	t.Parallel()
-	a := newTestAnalyzer(t)
-	varPattern := regexp.MustCompile(`^\s*(\w+)\s*=`)
-
-	t.Run("simple key-value", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(`  enabled = true`, resource, varPattern)
-		assert.Equal(t, "true", resource.Configuration["enabled"])
-	})
-
-	t.Run("quoted value", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(`  name = "my-bucket"`, resource, varPattern)
-		assert.Equal(t, "my-bucket", resource.Configuration["name"])
-	})
-
-	t.Run("security-relevant line", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(`  encryption = "AES256"`, resource, varPattern)
-		assert.Contains(t, resource.Configuration, "security_config")
-	})
-
-	t.Run("skip comments", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(`# this is a comment`, resource, varPattern)
-		assert.Empty(t, resource.Configuration)
-	})
-
-	t.Run("skip empty lines", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(``, resource, varPattern)
-		assert.Empty(t, resource.Configuration)
-	})
-
-	t.Run("value with trailing comment", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: make(map[string]interface{}),
-		}
-		a.parseResourceConfiguration(`  port = 443 # HTTPS port`, resource, varPattern)
-		assert.Equal(t, "443", resource.Configuration["port"])
-	})
-
-	t.Run("appends to existing security_config", func(t *testing.T) {
-		t.Parallel()
-		resource := &models.TerraformScanResult{
-			Configuration: map[string]interface{}{
-				"security_config": "  policy = existing",
-			},
-		}
-		a.parseResourceConfiguration(`  access_control = "strict"`, resource, varPattern)
-		secConfig, ok := resource.Configuration["security_config"].(string)
-		require.True(t, ok)
-		assert.Contains(t, secConfig, "existing")
-		assert.Contains(t, secConfig, "access_control")
-	})
 }
 
 // ---- escapeCSV tests ----

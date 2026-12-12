@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -99,30 +100,25 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 		if err != nil {
 			return err
 		}
-		file, diagnostics := hclsyntax.ParseConfig(source, path, hcl.InitialPos)
+		file := parseSource(source, path)
 		summary.FilesProcessed++
+		summary.WarningCount += len(file.warnings)
+		summary.ErrorCount += len(file.errors)
 		module := models.TerraformModule{FilePath: path, ParsedAt: started, SecurityRelevance: []string{}}
-		for _, diagnostic := range diagnostics {
-			if diagnostic.Severity != hcl.DiagError {
-				summary.WarningCount++
-				continue
-			}
-			summary.ErrorCount++
+		for _, diagnostic := range file.errors {
 			line := 0
 			if diagnostic.Subject != nil {
 				line = diagnostic.Subject.Start.Line
 			}
 			coverage.Problems = append(coverage.Problems, fmt.Sprintf("%s:%d: %s: %s", path, line, diagnostic.Summary, diagnostic.Detail))
 		}
+		if file.dropped > 0 {
+			coverage.Problems = append(coverage.Problems, fmt.Sprintf("%s: blocks that end on line %d or later are left out because of the error", path, file.dropped))
+		}
 		if options.Diagnostics {
-			module.HCLDiagnostics = models.ConvertHCLDiagnostics(diagnostics)
+			module.HCLDiagnostics = models.ConvertHCLDiagnostics(append(slices.Clone(file.errors), file.warnings...))
 		}
-		if file != nil {
-			if body, ok := file.Body.(*hclsyntax.Body); ok {
-				found := h.readFile(body, &module, source, options)
-				blocks = append(blocks, found...)
-			}
-		}
+		blocks = append(blocks, h.readFile(file, &module, options)...)
 		summary.TotalResources += len(module.Resources)
 		summary.ModuleCounts += len(module.ModuleCalls)
 		for _, resource := range module.Resources {
@@ -136,13 +132,16 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 	}
 	result.NotRead = append(result.NotRead, coverage.Problems...)
 	switch {
-	case len(blocks) == 0 && len(result.NotRead) > 0:
+	case len(blocks) == 0 && len(result.NotRead) > 0 && !(options.Diagnostics && summary.FilesProcessed > 0):
 		return nil, fmt.Errorf("no Terraform code could be read: %s", strings.Join(result.NotRead, "; "))
 	case summary.FilesProcessed == 0:
 		return nil, fmt.Errorf("no .tf file found in %s", strings.Join(paths, ", "))
 	}
 
 	result.Dependencies = append(result.Dependencies, dependencies(blocks)...)
+	made := slices.DeleteFunc(slices.Clone(blocks), func(b block) bool {
+		return b.config["count"] != nil && none(b.config["count"]) || b.config["for_each"] != nil && none(b.config["for_each"])
+	})
 	result.InfrastructureMap = topology(blocks)
 	if options.Security {
 		for _, check := range securityChecks {
@@ -150,7 +149,7 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 				continue
 			}
 			result.Checks = append(result.Checks, check.title)
-			for _, b := range blocks {
+			for _, b := range made {
 				result.SecurityFindings = append(result.SecurityFindings, check.run(b)...)
 			}
 		}
@@ -161,7 +160,7 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 		summary.SecurityFindings = len(result.SecurityFindings)
 	}
 	if options.HA {
-		analysis := highAvailability(blocks)
+		analysis := highAvailability(made)
 		result.InfrastructureMap.HAAnalysis = analysis
 		for _, observation := range analysis.Observations {
 			summary.HAFindings[observation.State]++
@@ -173,10 +172,10 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 
 // readFile puts the blocks of a file in its module, and returns those that can
 // depend on each other.
-func (h *HCLParser) readFile(body *hclsyntax.Body, module *models.TerraformModule, source []byte, options ParseOptions) []block {
+func (h *HCLParser) readFile(file *sourceFile, module *models.TerraformModule, options ParseOptions) []block {
 	var blocks []block
 	controls := map[string]bool{}
-	for _, b := range body.Blocks {
+	for _, b := range file.blocks {
 		where := models.ConvertHCLRange(hcl.RangeBetween(b.TypeRange, b.CloseBraceRange))
 		label := func(i int) string {
 			if i < len(b.Labels) {
@@ -184,7 +183,7 @@ func (h *HCLParser) readFile(body *hclsyntax.Body, module *models.TerraformModul
 			}
 			return ""
 		}
-		config := readBody(b.Body, source)
+		config := file.readBody(b.Body)
 		text := func(key string) string {
 			switch value := config[key].(type) {
 			case nil:
@@ -233,9 +232,6 @@ func (h *HCLParser) readFile(body *hclsyntax.Body, module *models.TerraformModul
 				Name: label(0), Type: text("type"), Description: text("description"), Default: config["default"],
 				Sensitive: isTrue("sensitive"), Nullable: config["nullable"] != false, FilePath: module.FilePath, LineRange: where,
 			}
-			if value, ok := variable.Default.(string); ok && value != "" && (variable.Sensitive || secretName(variable.Name)) {
-				variable.Default = redacted
-			}
 			module.Variables = append(module.Variables, variable)
 		case "output":
 			module.Outputs = append(module.Outputs, models.TerraformOutput{
@@ -268,22 +264,25 @@ var evaluation = &hcl.EvalContext{Functions: map[string]function.Function{
 }}
 
 // readBody reads the attributes of a block, and its nested blocks as lists.
-func readBody(body *hclsyntax.Body, source []byte) map[string]interface{} {
+func (f *sourceFile) readBody(body *hclsyntax.Body) map[string]interface{} {
 	config := map[string]interface{}{}
 	for name, attribute := range body.Attributes {
-		config[name] = readValue(name, attribute.Expr, source)
+		config[name] = f.readValue(name, attribute.Expr)
 	}
 	for _, nested := range body.Blocks {
 		name, inner := nested.Type, nested.Body
 		if nested.Type == "dynamic" && len(nested.Labels) == 1 {
 			name = nested.Labels[0]
+			if given := nested.Body.Attributes["for_each"]; given != nil && none(f.readValue("for_each", given.Expr)) {
+				continue // the code makes no such block
+			}
 			for _, content := range nested.Body.Blocks {
 				if content.Type == "content" {
 					inner = content.Body
 				}
 			}
 		}
-		values := readBody(inner, source)
+		values := f.readBody(inner)
 		if len(nested.Labels) > 0 && nested.Type != "dynamic" {
 			values["_labels"] = nested.Labels
 		}
@@ -294,7 +293,10 @@ func readBody(body *hclsyntax.Body, source []byte) map[string]interface{} {
 	return config
 }
 
-func readValue(name string, expr hclsyntax.Expression, source []byte) interface{} {
+func (f *sourceFile) readValue(name string, expr hclsyntax.Expression) interface{} {
+	if f.removed(expr.Range()) {
+		return redacted
+	}
 	value, diagnostics := expr.Value(evaluation)
 	if !diagnostics.HasErrors() && value.IsWhollyKnown() {
 		return redact(name, goValue(value))
@@ -304,18 +306,42 @@ func readValue(name string, expr hclsyntax.Expression, source []byte) interface{
 	case *hclsyntax.TupleConsExpr:
 		list := []interface{}{}
 		for _, item := range typed.Exprs {
-			list = append(list, readValue(name, item, source))
+			list = append(list, f.readValue(name, item))
 		}
 		return list
 	case *hclsyntax.ObjectConsExpr:
 		object := map[string]interface{}{}
 		for _, item := range typed.Items {
-			key := strings.Trim(string(item.KeyExpr.Range().SliceBytes(source)), `"`)
-			object[key] = readValue(key, item.ValueExpr, source)
+			key := f.key(item)
+			object[key] = f.readValue(key, item.ValueExpr)
 		}
 		return object
 	}
-	return Unevaluated(redactText(string(expr.Range().SliceBytes(source))))
+	return Unevaluated(f.clean(expr.Range().Start.Byte, expr.Range().End.Byte))
+}
+
+// none reports whether a for_each or count is known to make nothing.
+func none(value interface{}) bool {
+	switch typed := value.(type) {
+	case []interface{}:
+		return len(typed) == 0
+	case map[string]interface{}:
+		return len(typed) == 0
+	}
+	size, known := wholeNumber(value)
+	return known && size == 0
+}
+
+// wholeNumber reads a number, which Terraform also takes as a text.
+func wholeNumber(value interface{}) (int64, bool) {
+	switch typed := value.(type) {
+	case int64:
+		return typed, true
+	case string:
+		size, err := strconv.ParseInt(strings.TrimSpace(typed), 10, 64)
+		return size, err == nil
+	}
+	return 0, false
 }
 
 func goValue(value cty.Value) interface{} {

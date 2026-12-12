@@ -716,7 +716,7 @@ func (sai *SecurityAttributeIndexer) hasSecurityMisconfigurations(resource model
 
 	// RDS without encryption
 	if strings.Contains(resourceType, "rds") || strings.Contains(resourceType, "db_instance") {
-		if encrypted, ok := resource.Configuration["storage_encrypted"]; !ok || encrypted != true {
+		if encrypted, ok := resource.Configuration["storage_encrypted"]; !ok || fmt.Sprint(encrypted) != "true" {
 			return true
 		}
 	}
