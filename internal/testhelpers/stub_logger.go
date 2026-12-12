@@ -40,7 +40,6 @@ type StubLogger struct {
 	mu             sync.Mutex
 	CaptureEntries bool
 	Entries        []LogEntry
-	component      string
 }
 
 // NewStubLogger creates a silent logger that discards all output.
