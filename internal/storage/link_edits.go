@@ -119,7 +119,9 @@ func (us *Storage) checkLinkEditsPath() error {
 }
 
 // ControlMatches reports whether a stored link value names the control: its
-// id, an external id, or any spelling of its reference.
+// id, its Tugboat id, or any spelling of its reference. A control whose Tugboat
+// id was already another control's id is only named by its own: a link to that
+// number means the other. No other provider sends links by its own ids.
 func ControlMatches(control domain.Control, value string) bool {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -128,10 +130,8 @@ func ControlMatches(control domain.Control, value string) bool {
 	if value == control.ID {
 		return true
 	}
-	for _, id := range control.ExternalIDs {
-		if id == value {
-			return true
-		}
+	if id := control.ExternalIDs[tugboatProvider]; id == value && !strings.HasPrefix(control.ID, tugboatProvider+"-"+id) {
+		return true
 	}
 	return control.ReferenceID != "" && registry.ReferenceKey(value) == registry.ReferenceKey(control.ReferenceID)
 }
@@ -154,7 +154,7 @@ func embeddedControl(control domain.Control) domain.Control {
 
 // controlsByID returns the controls in which those the values name are found.
 func (us *Storage) controlsByID(values ...string) (map[string]domain.Control, []domain.Control, error) {
-	all, err := recordsFor[domain.Control](us, us.controlsPath(), values...)
+	all, _, err := recordsFor[domain.Control](us, us.controlsPath(), values...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -171,6 +171,19 @@ func removedControl(byID map[string]domain.Control, id string) domain.Control {
 		return c
 	}
 	return domain.Control{ID: id}
+}
+
+// ApplyLinkEdits changes a record's links as every save of it does.
+func (us *Storage) ApplyLinkEdits(record any) error {
+	switch r := record.(type) {
+	case *domain.Policy:
+		return us.applyPolicyLinkEdits(r)
+	case *domain.Control:
+		return us.applyControlLinkEdits(r)
+	case *domain.EvidenceTask:
+		return us.applyTaskLinkEdits(r)
+	}
+	return fmt.Errorf("unknown entity %T", record)
 }
 
 func (us *Storage) applyTaskLinkEdits(task *domain.EvidenceTask) error {

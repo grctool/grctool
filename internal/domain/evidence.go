@@ -474,6 +474,29 @@ func (et *EvidenceTask) AssignStatus() string {
 	return et.Status
 }
 
+// NextDue is when evidence is due again, or nil if the interval does not say.
+func NextDue(lastCollected *time.Time, interval string) *time.Time {
+	if lastCollected == nil {
+		return nil
+	}
+	var due time.Time
+	switch interval {
+	case "year":
+		due = lastCollected.AddDate(1, 0, 0)
+	case "quarter":
+		due = lastCollected.AddDate(0, 3, 0)
+	case "month":
+		due = lastCollected.AddDate(0, 1, 0)
+	case "week":
+		due = lastCollected.AddDate(0, 0, 7)
+	case "day":
+		due = lastCollected.AddDate(0, 0, 1)
+	default:
+		return nil
+	}
+	return &due
+}
+
 // GetPriority returns the priority, deriving from collection interval if not set
 func (et *EvidenceTask) GetPriority() string {
 	if et.Priority != "" {

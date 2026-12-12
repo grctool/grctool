@@ -25,8 +25,7 @@ func TestIsStale_NeverSynced(t *testing.T) {
 	now := time.Date(2026, 9, 21, 12, 0, 0, 0, time.UTC)
 
 	assert.True(t, isStale(nil, now, 7*24*time.Hour))
-	assert.True(t, isStale(&domain.SyncMetadata{}, now, 7*24*time.Hour))
-	assert.True(t, isStale(&domain.SyncMetadata{LastSyncTime: map[string]time.Time{}}, now, 7*24*time.Hour))
+	assert.True(t, isStale(map[string]time.Time{}, now, 7*24*time.Hour))
 }
 
 func TestIsStale_OlderThanThreshold(t *testing.T) {
@@ -36,14 +35,14 @@ func TestIsStale_OlderThanThreshold(t *testing.T) {
 	meta := &domain.SyncMetadata{LastSyncTime: map[string]time.Time{
 		"tugboat": now.Add(-8 * 24 * time.Hour),
 	}}
-	assert.True(t, isStale(meta, now, threshold))
+	assert.True(t, isStale(meta.LastSyncTime, now, threshold))
 
 	// Newest across providers is still older than the threshold.
 	meta = &domain.SyncMetadata{LastSyncTime: map[string]time.Time{
 		"tugboat": now.Add(-30 * 24 * time.Hour),
 		"gdrive":  now.Add(-10 * 24 * time.Hour),
 	}}
-	assert.True(t, isStale(meta, now, threshold))
+	assert.True(t, isStale(meta.LastSyncTime, now, threshold))
 }
 
 func TestIsStale_WithinThreshold(t *testing.T) {
@@ -53,7 +52,7 @@ func TestIsStale_WithinThreshold(t *testing.T) {
 	meta := &domain.SyncMetadata{LastSyncTime: map[string]time.Time{
 		"tugboat": now.Add(-1 * time.Hour),
 	}}
-	assert.False(t, isStale(meta, now, threshold))
+	assert.False(t, isStale(meta.LastSyncTime, now, threshold))
 
 	// Newest across providers is within the threshold even though another
 	// provider's timestamp is old.
@@ -61,7 +60,7 @@ func TestIsStale_WithinThreshold(t *testing.T) {
 		"tugboat": now.Add(-30 * 24 * time.Hour),
 		"gdrive":  now.Add(-1 * time.Hour),
 	}}
-	assert.False(t, isStale(meta, now, threshold))
+	assert.False(t, isStale(meta.LastSyncTime, now, threshold))
 }
 
 // ---------------------------------------------------------------------------

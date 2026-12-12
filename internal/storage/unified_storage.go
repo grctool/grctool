@@ -242,7 +242,7 @@ func (us *Storage) GetPolicyByExternalID(provider, externalID string) (*domain.P
 		return nil, err
 	}
 	for i := range policies {
-		if policies[i].ExternalIDs != nil && policies[i].ExternalIDs[provider] == externalID {
+		if namesExternal(policies[i].ExternalIDs, provider, externalID) {
 			return &policies[i], nil
 		}
 	}
@@ -256,7 +256,7 @@ func (us *Storage) GetControlByExternalID(provider, externalID string) (*domain.
 		return nil, err
 	}
 	for i := range controls {
-		if controls[i].ExternalIDs != nil && controls[i].ExternalIDs[provider] == externalID {
+		if namesExternal(controls[i].ExternalIDs, provider, externalID) {
 			return &controls[i], nil
 		}
 	}
@@ -270,7 +270,7 @@ func (us *Storage) GetEvidenceTaskByExternalID(provider, externalID string) (*do
 		return nil, err
 	}
 	for i := range tasks {
-		if tasks[i].ExternalIDs != nil && tasks[i].ExternalIDs[provider] == externalID {
+		if namesExternal(tasks[i].ExternalIDs, provider, externalID) {
 			return &tasks[i], nil
 		}
 	}
@@ -279,7 +279,7 @@ func (us *Storage) GetEvidenceTaskByExternalID(provider, externalID string) (*do
 
 // GetPolicy retrieves a policy by ID (numeric, reference ID, or filename)
 func (us *Storage) GetPolicy(id string) (*domain.Policy, error) {
-	policies, err := recordsFor[domain.Policy](us, us.policiesPath(), id)
+	policies, _, err := recordsFor[domain.Policy](us, us.policiesPath(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (us *Storage) GetPolicy(id string) (*domain.Policy, error) {
 
 // GetControl retrieves a control by ID (numeric, reference ID, or filename)
 func (us *Storage) GetControl(id string) (*domain.Control, error) {
-	controls, err := recordsFor[domain.Control](us, us.controlsPath(), id)
+	controls, _, err := recordsFor[domain.Control](us, us.controlsPath(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +345,7 @@ func (us *Storage) GetControl(id string) (*domain.Control, error) {
 // (ET-0001, ET0001, ET 0001), or external ID. See ResolveEvidenceTask for
 // the resolution order.
 func (us *Storage) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
-	tasks, err := recordsFor[domain.EvidenceTask](us, us.evidenceTasksPath(), id)
+	tasks, _, err := recordsFor[domain.EvidenceTask](us, us.evidenceTasksPath(), id)
 	if err != nil {
 		return nil, err
 	}

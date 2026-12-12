@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// abandoned is a record being written, which the rename to its own name never
-// followed.
-var abandoned = regexp.MustCompile(`^.+\.json\.[0-9]+\.tmp$`)
+// abandoned is a record or a document being written, which the rename to its
+// own name never followed.
+var abandoned = regexp.MustCompile(`^.+\.(json|md)\.[0-9]+\.tmp$`)
 
 const abandonedAge = time.Hour
 
@@ -24,7 +24,11 @@ func (us *Storage) removeAbandoned(collection string) {
 	if _, done := us.cleaned.LoadOrStore(collection, true); done {
 		return
 	}
-	dir := filepath.Join(us.fileStorage.baseDir, collection)
+	RemoveAbandoned(filepath.Join(us.fileStorage.baseDir, collection))
+}
+
+// RemoveAbandoned removes such files from one folder of records or documents.
+func RemoveAbandoned(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

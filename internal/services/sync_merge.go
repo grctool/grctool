@@ -4,14 +4,161 @@
 package services
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/storage"
 )
+
+// layOver makes fetched the record to store: what was fetched, laid over the
+// stored record if there is one. The time of the sync alone is no change: a
+// record that is otherwise as stored keeps the time it has, and so its file.
+// Hand-made link changes are applied first: they are in the stored one too.
+func layOver[T any](store *storage.Storage, existing, fetched *T, answered map[string]bool, provider string) error {
+	if existing == nil {
+		return nil
+	}
+	merged, err := mergeFetched(existing, fetched, answered)
+	if err != nil {
+		return err
+	}
+	rederive(existing, merged, answered)
+	*fetched = *merged
+	merged = fetched
+	if err := store.ApplyLinkEdits(merged); err != nil {
+		return err
+	}
+	stored, now := syncTimes(existing), syncTimes(merged)
+	before, known := stored[provider]
+	if !known || now == nil {
+		return nil
+	}
+	latest := now[provider]
+	now[provider] = before
+	was, err := json.Marshal(existing)
+	if err != nil {
+		return fmt.Errorf("merge fetched record: %w", err)
+	}
+	if is, err := json.Marshal(merged); err != nil || !bytes.Equal(was, is) {
+		now[provider] = latest
+	}
+	return nil
+}
+
+func syncTimes(record any) map[string]time.Time {
+	var meta *domain.SyncMetadata
+	switch r := record.(type) {
+	case *domain.Policy:
+		meta = r.SyncMetadata
+	case *domain.Control:
+		meta = r.SyncMetadata
+	case *domain.EvidenceTask:
+		meta = r.SyncMetadata
+	}
+	if meta == nil {
+		return nil
+	}
+	return meta.LastSyncTime
+}
+
+// providerID is the ID the provider gave a fetched record. The record names it,
+// so that the next sync finds the stored one by it.
+func providerID(external *map[string]string, provider, id string) string {
+	if given := strings.TrimSpace((*external)[provider]); given != "" {
+		return given
+	}
+	if *external == nil {
+		*external = map[string]string{}
+	}
+	(*external)[provider] = id
+	return id
+}
+
+// localControlID is the local ID of the provider's control, which is the one it
+// gets later when it is not stored yet.
+func (s *SyncService) localControlID(provider interfaces.DataProvider, externalID string) string {
+	if strings.TrimSpace(externalID) == "" {
+		return externalID
+	}
+	_, id, _ := s.storage.ProviderControl(provider.Name(), externalID) // a file that cannot be read stops only the save of the control itself
+	return id
+}
+
+// localTaskIDs gives a fetched task, and the controls it is linked to, their
+// local IDs.
+func (s *SyncService) localTaskIDs(provider interfaces.DataProvider, task *domain.EvidenceTask) {
+	if strings.TrimSpace(task.ID) != "" {
+		_, task.ID, _ = s.storage.ProviderEvidenceTask(provider.Name(), task.ID) // as above
+	}
+	for i := range task.Controls {
+		task.Controls[i] = s.localControlID(provider, task.Controls[i])
+	}
+	for i := range task.RelatedControls {
+		task.RelatedControls[i].ID = s.localControlID(provider, task.RelatedControls[i].ID)
+	}
+}
+
+// storedReference is the reference of a stored record, if there is one.
+func storedReference(existing any) string {
+	switch r := existing.(type) {
+	case *domain.Policy:
+		if r != nil {
+			return r.ReferenceID
+		}
+	case *domain.Control:
+		if r != nil {
+			return r.ReferenceID
+		}
+	case *domain.EvidenceTask:
+		if r != nil {
+			return r.ReferenceID
+		}
+	}
+	return ""
+}
+
+// unstored collects the records of one kind that were not stored, and why.
+// Records with the same reason are reported together.
+type unstored struct {
+	kind    string
+	count   *int
+	reasons []string
+	ids     map[string][]string
+}
+
+func newUnstored(kind string, count *int) *unstored {
+	return &unstored{kind: kind, count: count, ids: map[string][]string{}}
+}
+
+func (u *unstored) add(id string, err error) {
+	*u.count++
+	reason := err.Error()
+	if u.ids[reason] == nil {
+		u.reasons = append(u.reasons, reason)
+	}
+	u.ids[reason] = append(u.ids[reason], id)
+}
+
+func (u *unstored) err() error {
+	var errs []error
+	for _, reason := range u.reasons {
+		ids := u.ids[reason]
+		named := strings.Join(ids[:min(len(ids), 10)], ", ")
+		if len(ids) > 10 {
+			named += ", ..."
+		}
+		errs = append(errs, fmt.Errorf("%d %s record(s) not stored (%s): %s", len(ids), u.kind, named, reason))
+	}
+	return errors.Join(errs...)
+}
 
 // mergeFetched lays a fetched record over the stored one. A field the answer
 // carried (answered, by its JSON name) takes the fetched value, including an
@@ -32,7 +179,17 @@ func mergeFetched[T any](existing, fetched *T, answered map[string]bool) (*T, er
 			delete(stored, name) // answered as empty, and omitted when empty
 		}
 	}
+	partly := map[string]bool{} // objects of which the answer names the fields
+	for name := range answered {
+		if object, _, within := strings.Cut(name, "."); within {
+			partly[object] = true
+		}
+	}
 	for name, value := range incoming {
+		if answered[name] && partly[name] && !emptyJSON(stored[name]) {
+			stored[name] = mergeSaid(stored[name], value, name, answered)
+			continue
+		}
 		switch {
 		case name == "external_ids" || name == "sync_metadata":
 			stored[name] = mergeObjects(stored[name], value)
@@ -51,6 +208,43 @@ func mergeFetched[T any](existing, fetched *T, answered map[string]bool) (*T, er
 		return nil, fmt.Errorf("merge fetched record: %w", err)
 	}
 	return merged, nil
+}
+
+// mergeSaid takes from the incoming object only the fields the answer carried.
+func mergeSaid(stored, incoming json.RawMessage, object string, answered map[string]bool) json.RawMessage {
+	said := map[string]json.RawMessage{}
+	if json.Unmarshal(incoming, &said) != nil {
+		return stored
+	}
+	maps.DeleteFunc(said, func(name string, _ json.RawMessage) bool { return !answered[object+"."+name] })
+	body, err := json.Marshal(said)
+	if err != nil {
+		return stored
+	}
+	return mergeObjects(stored, body)
+}
+
+// rederive lets a value that grctool itself worked out follow the fields it
+// comes from. A stored value that is not the one those fields give was set by
+// somebody, and stays.
+func rederive(existing, merged any, answered map[string]bool) {
+	switch was := existing.(type) {
+	case *domain.Policy:
+		now, _ := merged.(*domain.Policy)
+		if answered["summary"] && !answered["description"] && was.Summary != "" && was.Description == was.Summary {
+			now.Description = now.Summary
+		}
+	case *domain.EvidenceTask:
+		now, _ := merged.(*domain.EvidenceTask)
+		derived := *was
+		if answered["completed"] && !answered["status"] && was.Status == derived.AssignStatus() {
+			now.AssignStatus()
+		}
+		due := domain.NextDue(was.LastCollected, was.CollectionInterval)
+		if !answered["next_due"] && due != nil && was.NextDue != nil && due.Equal(*was.NextDue) {
+			now.NextDue = domain.NextDue(now.LastCollected, now.CollectionInterval)
+		}
+	}
 }
 
 func jsonFields(record any) (map[string]json.RawMessage, error) {

@@ -101,8 +101,9 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	now := time.Now()
-	includeEntry := func(meta *domain.SyncMetadata) (bool, bool) {
-		stale := isStale(meta, now, threshold)
+	times := store.SyncTimes()
+	includeEntry := func(seen map[string]time.Time, meta *domain.SyncMetadata) (bool, bool) {
+		stale := isStale(seen, now, threshold)
 		if conflictsOnly && !meta.HasConflict() {
 			return false, stale
 		}
@@ -124,14 +125,15 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			if !syncEntryMatchesProvider(providerFilter, p.ExternalIDs, p.SyncMetadata) {
 				continue
 			}
+			seen := times.Of("policy", p.ID, p.ExternalIDs, p.SyncMetadata)
 			e := syncEntry{Type: "policy", ID: p.ID, Name: p.Name}
 			if p.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(p.SyncMetadata.LastSyncTime)
+				e.LastSyncTime = formatTimeMap(seen)
 				e.ContentHash = p.SyncMetadata.ContentHash
 				e.ConflictStates = p.SyncMetadata.ConflictStates
 				e.RemotePresence = linkedPresence(p.ExternalIDs, p.SyncMetadata.RemotePresence)
 			}
-			include, stale := includeEntry(p.SyncMetadata)
+			include, stale := includeEntry(seen, p.SyncMetadata)
 			e.Stale = stale
 			if include {
 				entries = append(entries, e)
@@ -149,14 +151,15 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			if !syncEntryMatchesProvider(providerFilter, c.ExternalIDs, c.SyncMetadata) {
 				continue
 			}
+			seen := times.Of("control", c.ID, c.ExternalIDs, c.SyncMetadata)
 			e := syncEntry{Type: "control", ID: c.ID, Name: c.Name}
 			if c.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(c.SyncMetadata.LastSyncTime)
+				e.LastSyncTime = formatTimeMap(seen)
 				e.ContentHash = c.SyncMetadata.ContentHash
 				e.ConflictStates = c.SyncMetadata.ConflictStates
 				e.RemotePresence = linkedPresence(c.ExternalIDs, c.SyncMetadata.RemotePresence)
 			}
-			include, stale := includeEntry(c.SyncMetadata)
+			include, stale := includeEntry(seen, c.SyncMetadata)
 			e.Stale = stale
 			if include {
 				entries = append(entries, e)
@@ -174,14 +177,15 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 			if !syncEntryMatchesProvider(providerFilter, t.ExternalIDs, t.SyncMetadata) {
 				continue
 			}
+			seen := times.Of("evidence_task", t.ID, t.ExternalIDs, t.SyncMetadata)
 			e := syncEntry{Type: "evidence_task", ID: t.ID, Name: t.Name}
 			if t.SyncMetadata != nil {
-				e.LastSyncTime = formatTimeMap(t.SyncMetadata.LastSyncTime)
+				e.LastSyncTime = formatTimeMap(seen)
 				e.ContentHash = t.SyncMetadata.ContentHash
 				e.ConflictStates = t.SyncMetadata.ConflictStates
 				e.RemotePresence = linkedPresence(t.ExternalIDs, t.SyncMetadata.RemotePresence)
 			}
-			include, stale := includeEntry(t.SyncMetadata)
+			include, stale := includeEntry(seen, t.SyncMetadata)
 			e.Stale = stale
 			if include {
 				entries = append(entries, e)
@@ -289,8 +293,8 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 
 // isStale reports whether an entity's sync metadata indicates staleness as
 // of now, given a staleness threshold. An entity is stale when it has never
-// synced (nil metadata or no per-provider timestamps), or when its newest
-// per-provider LastSyncTime is older than the threshold. It is a pure
+// synced (no per-provider times), or when the newest time a provider's sync saw
+// it is older than the threshold. It is a pure
 // function so callers can inject the clock in tests.
 // syncEntryMatchesProvider reports whether an entity is associated with
 // provider, either by a non-empty external ID or by sync metadata recorded
@@ -317,12 +321,12 @@ func syncEntryMatchesProvider(provider string, externalIDs map[string]string, me
 	return false
 }
 
-func isStale(meta *domain.SyncMetadata, now time.Time, threshold time.Duration) bool {
-	if meta == nil || len(meta.LastSyncTime) == 0 {
+func isStale(seen map[string]time.Time, now time.Time, threshold time.Duration) bool {
+	if len(seen) == 0 {
 		return true
 	}
 	var newest time.Time
-	for _, t := range meta.LastSyncTime {
+	for _, t := range seen {
 		if t.After(newest) {
 			newest = t
 		}

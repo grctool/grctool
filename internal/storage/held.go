@@ -40,12 +40,16 @@ func (us *Storage) CollectionReads() int64 { return us.fileStorage.lists.Load() 
 // fileIndex knows the files of one collection by everything their records can
 // be asked for.
 type fileIndex struct {
-	files map[string][]string // by name
-	names map[string][]string // by file
+	files map[string][]string   // by name
+	names map[string][]string   // by file
+	links map[string]recordLink // by file
+	// unreadable are the files that did not load, which can hold any record.
+	unreadable []FileProblem
 }
 
 func (x *fileIndex) put(file string, record any) {
 	x.drop(file)
+	x.links[file] = linkOf(record)
 	for _, name := range recordNames(record) {
 		if !slices.Contains(x.files[name], file) {
 			x.files[name] = append(x.files[name], file)
@@ -59,6 +63,7 @@ func (x *fileIndex) drop(file string) {
 		x.files[name] = slices.DeleteFunc(x.files[name], func(f string) bool { return f == file })
 	}
 	delete(x.names, file)
+	delete(x.links, file)
 }
 
 // find returns the files that can match one of the values, in the order in
@@ -108,11 +113,11 @@ func heldIndex[T any](us *Storage, collection string) (*fileIndex, error) {
 	if index := us.held[collection]; index != nil {
 		return index, nil
 	}
-	items, files, _, err := loadNamed[T](us.fileStorage, collection)
+	items, files, unreadable, err := loadNamed[T](us.fileStorage, collection)
 	if err != nil {
 		return nil, err
 	}
-	index := &fileIndex{files: map[string][]string{}, names: map[string][]string{}}
+	index := &fileIndex{files: map[string][]string{}, names: map[string][]string{}, links: map[string]recordLink{}, unreadable: unreadable}
 	for i := range items {
 		index.put(files[i], &items[i])
 	}
@@ -122,31 +127,33 @@ func heldIndex[T any](us *Storage, collection string) (*fileIndex, error) {
 
 // recordsFor returns the records of a collection among which those matching
 // one of the values are to be looked for, in the collection's order: all of
-// them, unless an index is held.
-func recordsFor[T any](us *Storage, collection string, values ...string) ([]T, error) {
+// them, unless an index is held. It also returns the files that did not load.
+func recordsFor[T any](us *Storage, collection string, values ...string) ([]T, []FileProblem, error) {
 	if us.held == nil {
-		items, _, err := loadCollection[T](us.fileStorage, collection)
-		return items, err
+		return loadCollection[T](us.fileStorage, collection)
 	}
 	for again := false; ; again = true {
 		index, err := heldIndex[T](us, collection)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var items []T
+		problems := slices.Clone(index.unreadable)
 		moved := false
 		for _, file := range index.find(values...) {
 			var item T
 			if err := us.fileStorage.Load(collection, file, &item); errors.Is(err, os.ErrNotExist) {
 				moved = true
 			} else if err != nil {
-				warnUnreadable(FileProblem{Path: us.fileStorage.GetFullPath(collection, file), Err: err})
+				problem := FileProblem{Path: us.fileStorage.GetFullPath(collection, file), Err: err}
+				problems = append(problems, problem)
+				warnUnreadable(problem)
 			} else {
 				items = append(items, item)
 			}
 		}
 		if !moved || again {
-			return items, nil
+			return items, problems, nil
 		}
 		delete(us.held, collection)
 	}

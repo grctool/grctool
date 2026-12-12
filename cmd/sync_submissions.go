@@ -54,7 +54,7 @@ func syncSubmittedFiles(ctx context.Context, cmd *cobra.Command, cfg *config.Con
 		if id == "" {
 			id = listed.ID
 		}
-		task := localTaskFor(local, name, id)
+		task := storage.LocalTask(local, name, id)
 		if task == nil || task.ReferenceID == "" {
 			fail("Task %s (%q): no local record with a reference; its submitted files were not saved", id, listed.Name)
 			continue
@@ -100,13 +100,4 @@ func listProviderTasks(ctx context.Context, provider interfaces.DataProvider) ([
 			return all, nil
 		}
 	}
-}
-
-func localTaskFor(tasks []domain.EvidenceTask, provider, id string) *domain.EvidenceTask {
-	for i := range tasks {
-		if providerEvidenceTaskID(tasks[i], provider) == id || tasks[i].ID == id {
-			return &tasks[i]
-		}
-	}
-	return nil
 }

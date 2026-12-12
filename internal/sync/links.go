@@ -45,6 +45,7 @@ func (c *cycle) indexLinks() {
 	for _, entity := range c.locals() {
 		parts := partsOf(entity)
 		c.used[parts.kind+"/"+parts.id], c.used[parts.kind+"/"+parts.ref] = true, true
+		c.useLinked(entity)
 		key := parts.kind + "/" + parts.id
 		files[key] = append(files[key], entity)
 	}
@@ -83,6 +84,26 @@ func (c *cycle) indexLinks() {
 		c.fail(kind, externalID, fmt.Errorf(
 			"%s: %s are all linked to %s record %s; none was synced: run with --unlink for all but one",
 			kind, strings.Join(names, ", "), c.name, externalID))
+	}
+}
+
+// useLinked keeps the IDs of the controls a record is linked to, which another
+// provider may not have sent yet, from being given to others.
+func (c *cycle) useLinked(entity any) {
+	var linked []string
+	switch e := entity.(type) {
+	case *domain.Policy:
+		for _, control := range e.Controls {
+			linked = append(linked, control.ID)
+		}
+	case *domain.EvidenceTask:
+		linked = append(linked, e.Controls...)
+		for _, control := range e.RelatedControls {
+			linked = append(linked, control.ID)
+		}
+	}
+	for _, id := range linked {
+		c.used["control/"+id] = true
 	}
 }
 

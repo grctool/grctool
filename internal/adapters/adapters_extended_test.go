@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grctool/grctool/internal/domain"
 	tugboatmodels "github.com/grctool/grctool/internal/tugboat/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -530,7 +531,7 @@ func TestConvertAecStatus_UnknownType(t *testing.T) {
 	assert.Nil(t, result)
 }
 
-// --- computeNextDue tests ---
+// --- NextDue tests ---
 
 func TestComputeNextDue(t *testing.T) {
 	t.Parallel()
@@ -551,7 +552,7 @@ func TestComputeNextDue(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.interval, func(t *testing.T) {
 			t.Parallel()
-			result := computeNextDue(&base, tt.interval)
+			result := domain.NextDue(&base, tt.interval)
 			if tt.expected == nil {
 				assert.Nil(t, result)
 			} else {
@@ -564,7 +565,7 @@ func TestComputeNextDue(t *testing.T) {
 
 func TestComputeNextDue_NilLastCollected(t *testing.T) {
 	t.Parallel()
-	result := computeNextDue(nil, "month")
+	result := domain.NextDue(nil, "month")
 	assert.Nil(t, result)
 }
 

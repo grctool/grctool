@@ -50,7 +50,12 @@ func providerPolicy(id, name string) *domain.Policy {
 
 func syncPolicies(t *testing.T, dataDir string, pols ...*domain.Policy) *storage.Storage {
 	t.Helper()
-	stub := testhelpers.NewStubDataProvider("prov")
+	return syncPoliciesFrom(t, "prov", dataDir, pols...)
+}
+
+func syncPoliciesFrom(t *testing.T, provider, dataDir string, pols ...*domain.Policy) *storage.Storage {
+	t.Helper()
+	stub := testhelpers.NewStubDataProvider(provider)
 	for _, p := range pols {
 		stub.Policies[p.ID] = p
 	}
@@ -69,12 +74,12 @@ func policyRef(t *testing.T, st *storage.Storage, id string) string {
 
 func TestSyncPolicies_SkipsHandPlacedReferences(t *testing.T) {
 	cases := map[string]struct{ file, body, want string }{
-		"same spelling":      {"POL-0001_hand_Hand.json", `{"id":"hand","reference_id":"POL-0001","name":"Hand"}`, "POL-0002"},
-		"unpadded":           {"POL-1_hand_Hand.json", `{"id":"hand","reference_id":"POL-1","name":"Hand"}`, "POL-0002"},
-		"lower case":         {"pol-0001_hand_Hand.json", `{"id":"hand","reference_id":"pol-0001","name":"Hand"}`, "POL-0002"},
-		"no id":              {"POL-0001_hand_Hand.json", `{"reference_id":"POL-0001","name":"Hand"}`, "POL-0002"},
-		"unreadable no stem": {"POL-0001.json", `{broken`, "POL-0002"},
-		"name differs":       {"POL-0001_hand_Hand.json", `{"id":"hand","reference_id":"POL-0009","name":"Hand"}`, "POL-0010"},
+		"same spelling": {"POL-0001_hand_Hand.json", `{"id":"hand","reference_id":"POL-0001","name":"Hand"}`, "POL-0002"},
+		"unpadded":      {"POL-1_hand_Hand.json", `{"id":"hand","reference_id":"POL-1","name":"Hand"}`, "POL-0002"},
+		"lower case":    {"pol-0001_hand_Hand.json", `{"id":"hand","reference_id":"pol-0001","name":"Hand"}`, "POL-0002"},
+		"no id":         {"POL-0001_hand_Hand.json", `{"reference_id":"POL-0001","name":"Hand"}`, "POL-0002"},
+		"unreadable":    {"POL-0001_hand_Hand.json", `{broken`, "POL-0002"},
+		"name differs":  {"POL-0001_hand_Hand.json", `{"id":"hand","reference_id":"POL-0009","name":"Hand"}`, "POL-0010"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -84,6 +89,22 @@ func TestSyncPolicies_SkipsHandPlacedReferences(t *testing.T) {
 			assert.Equal(t, tc.want, policyRef(t, st, "prov-1"))
 		})
 	}
+}
+
+// A file that cannot be read and does not say whose it is may hold the record.
+func TestSyncPolicies_UnreadableFileIsNotDoubled(t *testing.T) {
+	dataDir := t.TempDir()
+	placeFile(t, dataDir, "policies", "POL-0001.json", `{broken`)
+	stub := testhelpers.NewStubDataProvider("prov")
+	stub.Policies["prov-1"] = providerPolicy("prov-1", "From provider")
+	svc, st := syncService(t, dataDir, stub)
+	result, err := svc.SyncAll(context.Background(), SyncOptions{Policies: true})
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1)
+	assert.Contains(t, result.Errors[0], "POL-0001.json")
+	assert.Equal(t, 1, result.Policies.Errors)
+	_, err = st.GetPolicy("prov-1")
+	assert.Error(t, err)
 }
 
 func TestSyncPolicies_RetiredLedgerReferenceIsNotReissued(t *testing.T) {
@@ -229,13 +250,13 @@ func TestLedgerBinder_SeesEntityFiles(t *testing.T) {
 // warns (naming the file) and leaves the repair to the user.
 func TestSyncControls_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testing.T) {
 	dataDir := t.TempDir()
-	first := `{"id":"c1","reference_id":"AC-1","name":"Access policy","description":"first"}`
-	second := `{"id":"c2","reference_id":"AC1","name":"Access review","description":"second"}`
-	placeFile(t, dataDir, "controls", "AC-1_c1_Access_policy.json", first)
-	placeFile(t, dataDir, "controls", "AC1_c2_Access_review.json", second)
+	first := `{"id":"101","reference_id":"AC-1","name":"Access policy","description":"first"}`
+	second := `{"id":"102","reference_id":"AC1","name":"Access review","description":"second"}`
+	placeFile(t, dataDir, "controls", "AC-1_101_Access_policy.json", first)
+	placeFile(t, dataDir, "controls", "AC1_102_Access_review.json", second)
 
-	stub := testhelpers.NewStubDataProvider("prov")
-	for id, name := range map[string]string{"c1": "Access policy", "c2": "Access review"} {
+	stub := testhelpers.NewStubDataProvider("tugboat")
+	for id, name := range map[string]string{"101": "Access policy", "102": "Access review"} {
 		c := testhelpers.SampleControl()
 		c.ID, c.Name, c.ReferenceID = id, name, ""
 		stub.Controls[id] = c
@@ -252,25 +273,25 @@ func TestSyncControls_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testing.T)
 		for _, c := range all {
 			got[c.ID] = c.ReferenceID
 		}
-		assert.Equal(t, map[string]string{"c1": "AC-1", "c2": "AC1"}, got, "sync %d renumbered a record", run)
+		assert.Equal(t, map[string]string{"101": "AC-1", "102": "AC1"}, got, "sync %d renumbered a record", run)
 		entries, err := os.ReadDir(filepath.Join(dataDir, "docs", "controls", "json"))
 		require.NoError(t, err)
 		var names []string
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		assert.ElementsMatch(t, []string{"AC-1_c1_Access_policy.json", "AC1_c2_Access_review.json"}, names, "sync %d changed the files", run)
+		assert.ElementsMatch(t, []string{"AC-1_101_Access_policy.json", "AC1_102_Access_review.json"}, names, "sync %d changed the files", run)
 	}
 }
 
 func TestSyncPolicies_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testing.T) {
 	dataDir := t.TempDir()
-	placeFile(t, dataDir, "policies", "P36_p1_Access.json", `{"id":"p1","reference_id":"P36","name":"Access"}`)
-	placeFile(t, dataDir, "policies", "p36_p2_Review.json", `{"id":"p2","reference_id":"p36","name":"Review"}`)
+	placeFile(t, dataDir, "policies", "P36_111_Access.json", `{"id":"111","reference_id":"P36","name":"Access"}`)
+	placeFile(t, dataDir, "policies", "p36_112_Review.json", `{"id":"112","reference_id":"p36","name":"Review"}`)
 	for run := 1; run <= 2; run++ {
-		st := syncPolicies(t, dataDir, providerPolicy("p1", "Access"), providerPolicy("p2", "Review"))
-		assert.Equal(t, "P36", policyRef(t, st, "p1"), "sync %d", run)
-		assert.Equal(t, "p36", policyRef(t, st, "p2"), "sync %d", run)
+		st := syncPoliciesFrom(t, "tugboat", dataDir, providerPolicy("111", "Access"), providerPolicy("112", "Review"))
+		assert.Equal(t, "P36", policyRef(t, st, "111"), "sync %d", run)
+		assert.Equal(t, "p36", policyRef(t, st, "112"), "sync %d", run)
 		all, err := st.GetAllPolicies()
 		require.NoError(t, err)
 		assert.Len(t, all, 2, "sync %d", run)
@@ -279,10 +300,10 @@ func TestSyncPolicies_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testing.T)
 
 func TestSyncEvidenceTasks_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testing.T) {
 	dataDir := t.TempDir()
-	placeFile(t, dataDir, "evidence_tasks", "ET-0001_t1_One.json", `{"id":"t1","reference_id":"ET-0001","name":"One"}`)
-	placeFile(t, dataDir, "evidence_tasks", "ET-1_t2_Two.json", `{"id":"t2","reference_id":"ET-1","name":"Two"}`)
-	stub := testhelpers.NewStubDataProvider("prov")
-	for id, name := range map[string]string{"t1": "One", "t2": "Two"} {
+	placeFile(t, dataDir, "evidence_tasks", "ET-0001_121_One.json", `{"id":"121","reference_id":"ET-0001","name":"One"}`)
+	placeFile(t, dataDir, "evidence_tasks", "ET-1_122_Two.json", `{"id":"122","reference_id":"ET-1","name":"Two"}`)
+	stub := testhelpers.NewStubDataProvider("tugboat")
+	for id, name := range map[string]string{"121": "One", "122": "Two"} {
 		task := testhelpers.SampleEvidenceTask()
 		task.ID, task.Name, task.ReferenceID = id, name, ""
 		stub.Tasks[id] = task
@@ -291,9 +312,9 @@ func TestSyncEvidenceTasks_RecordsEqualUnderTheNewComparisonAreKeptAsIs(t *testi
 	for run := 1; run <= 2; run++ {
 		_, err := svc.SyncAll(context.Background(), SyncOptions{Evidence: true})
 		require.NoError(t, err)
-		one, err := st.GetEvidenceTask("t1")
+		one, err := st.GetEvidenceTask("121")
 		require.NoError(t, err)
-		two, err := st.GetEvidenceTask("t2")
+		two, err := st.GetEvidenceTask("122")
 		require.NoError(t, err)
 		assert.Equal(t, "ET-0001", one.ReferenceID, "sync %d", run)
 		assert.Equal(t, "ET-1", two.ReferenceID, "sync %d", run)

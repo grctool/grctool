@@ -21,9 +21,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/markdown"
+	"github.com/grctool/grctool/internal/storage"
 )
 
 // DocumentService provides shared document generation utilities
@@ -35,6 +37,7 @@ type DocumentService struct {
 	// evidence-task documents into, beside data_dir rather than under it.
 	// It stays empty when the configured path is already absolute.
 	legacyEvidenceMarkdown string
+	cleaned                sync.Map // folders cleared of what ended commands left
 }
 
 // NewDocumentService creates a new document service
@@ -98,6 +101,10 @@ func (ds *DocumentService) GenerateDocument(docType DocumentType, filename, cont
 		return fmt.Errorf("failed to create %s directory: %w", docType, err)
 	}
 
+	if _, done := ds.cleaned.LoadOrStore(filepath.Dir(filePath), true); !done {
+		storage.RemoveAbandoned(filepath.Dir(filePath))
+	}
+
 	// Format markdown content if it's a markdown file
 	if strings.HasSuffix(filename, ".md") {
 		content = ds.mdFormatter.FormatDocument(content)
@@ -117,9 +124,11 @@ func (ds *DocumentService) GenerateDocument(docType DocumentType, filename, cont
 		return fmt.Errorf("inspect document %s: %w", filePath, statErr)
 	}
 
-	// Write the document to file
-	if err := config.WriteNewFile(filePath, []byte(content), 0600); err != nil {
-		return fmt.Errorf("failed to write document to %s: %w", filePath, err)
+	// A document that already says this stays as it is.
+	if previous == nil || !bytes.Equal(previous, []byte(content)) {
+		if err := config.WriteNewFile(filePath, []byte(content), 0600); err != nil {
+			return fmt.Errorf("failed to write document to %s: %w", filePath, err)
+		}
 	}
 	if duplicate != "" && duplicate != filePath {
 		if err := removeMatchingCopy(duplicate, filePath, previous, []byte(content)); err != nil {

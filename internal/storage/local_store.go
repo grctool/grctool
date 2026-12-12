@@ -267,7 +267,7 @@ func (lds *LocalDataStore) GetPolicyByExternalID(provider, externalID string) (*
 		return nil, err
 	}
 	for i := range policies {
-		if policies[i].ExternalIDs != nil && policies[i].ExternalIDs[provider] == externalID {
+		if namesExternal(policies[i].ExternalIDs, provider, externalID) {
 			return &policies[i], nil
 		}
 	}
@@ -281,7 +281,7 @@ func (lds *LocalDataStore) GetControlByExternalID(provider, externalID string) (
 		return nil, err
 	}
 	for i := range controls {
-		if controls[i].ExternalIDs != nil && controls[i].ExternalIDs[provider] == externalID {
+		if namesExternal(controls[i].ExternalIDs, provider, externalID) {
 			return &controls[i], nil
 		}
 	}
@@ -295,7 +295,7 @@ func (lds *LocalDataStore) GetEvidenceTaskByExternalID(provider, externalID stri
 		return nil, err
 	}
 	for i := range tasks {
-		if tasks[i].ExternalIDs != nil && tasks[i].ExternalIDs[provider] == externalID {
+		if namesExternal(tasks[i].ExternalIDs, provider, externalID) {
 			return &tasks[i], nil
 		}
 	}

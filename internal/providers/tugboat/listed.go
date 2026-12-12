@@ -5,6 +5,7 @@ package tugboat
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -16,17 +17,20 @@ import (
 // every field that was sent and name it in Answered, so that a sync can keep
 // the local value of each field the answer said nothing about.
 
-// The domain fields that each API field supplies.
+// The domain fields that each API field supplies. A field that is only worked
+// out from another is not among them: it fills an empty local field and
+// replaces nothing. "a.b" is the field b of the object a.
 var (
 	policyFields = map[string][]string{
-		"name": {"name"}, "description": {"description"}, "summary": {"summary", "description"},
+		"name": {"name"}, "description": {"description"}, "summary": {"summary"},
 		"details": {"content"}, "framework": {"framework"}, "status": {"status"}, "category": {"category"},
 		"version_num": {"version_num"}, "master_version_num": {"master_version_num"},
 		"deprecation_notes": {"deprecation_notes"}, "tags": {"tags"}, "assignees": {"assignees"},
 		"reviewers": {"reviewers"}, "controls": {"controls"}, "created_at": {"created_at"},
 		"updated_at": {"updated_at"}, "current_version": {"version", "current_version"},
-		"latest_version":     {"latest_version"},
-		"association_counts": {"control_count", "procedure_count", "evidence_count"},
+		"latest_version":              {"latest_version"},
+		"association_counts.controls": {"control_count"}, "association_counts.procedures": {"procedure_count"},
+		"association_counts.evidence": {"evidence_count"},
 	}
 	controlFields = map[string][]string{
 		"name": {"name"}, "body": {"description"}, "category": {"category"}, "framework": {"framework"},
@@ -43,11 +47,11 @@ var (
 		"evidence_tasks": {"related_evidence_tasks"},
 	}
 	taskFields = map[string][]string{
-		"name": {"name", "category", "complexity_level", "collection_type"}, "description": {"description"},
-		"guidance": {"guidance"}, "master_content": {"guidance"},
-		"collection_interval": {"collection_interval", "priority"}, "priority": {"priority"},
-		"completed": {"completed", "status"}, "status": {"status"}, "framework": {"framework"},
-		"last_collected": {"last_collected", "next_due"}, "next_due": {"next_due"},
+		"name": {"name"}, "description": {"description"},
+		"guidance": {"guidance"}, "master_content.guidance": {"guidance"},
+		"collection_interval": {"collection_interval"}, "priority": {"priority"},
+		"completed": {"completed"}, "status": {"status"}, "framework": {"framework"},
+		"last_collected": {"last_collected"}, "next_due": {"next_due"},
 		"due_days_before_end": {"due_days_before"}, "ad_hoc": {"ad_hoc"}, "sensitive": {"sensitive"},
 		"created_at": {"created_at"}, "updated_at": {"updated_at"}, "assignees": {"assignees"},
 		"tags": {"tags"}, "aec_status": {"aec_status"}, "audit_projects": {"audit_projects"},
@@ -57,6 +61,10 @@ var (
 		"parent_org_controls": {"controls", "related_controls"}, "controls": {"controls", "related_controls"},
 	}
 )
+
+// partial are the objects of which an answer may carry some fields only. The
+// others stand for one thing, and are replaced as a whole.
+var partial = []string{"association_counts", "master_content", "associations", "org_evidence_metrics"}
 
 // decodeListed reads the item into dst one field at a time when a field does
 // not have the type the model expects, and returns the fields that were read.
@@ -72,7 +80,43 @@ func decodeListed(raw json.RawMessage, dst any) map[string]json.RawMessage {
 			delete(fields, key)
 		}
 	}
+	for _, key := range partial {
+		within := map[string]json.RawMessage{}
+		if json.Unmarshal(fields[key], &within) != nil {
+			continue
+		}
+		maps.DeleteFunc(within, func(_ string, value json.RawMessage) bool { return string(value) == "null" })
+		for name, value := range within {
+			fields[key+"."+name] = value
+		}
+		if len(within) == 0 {
+			delete(fields, key) // it says nothing
+		}
+	}
 	return fields
+}
+
+// saysEmpty reports whether a JSON value is empty, however it is written.
+func saysEmpty(raw json.RawMessage) bool {
+	var value any
+	if json.Unmarshal(raw, &value) != nil {
+		return false
+	}
+	switch v := value.(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case float64:
+		return v == 0
+	case bool:
+		return !v
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		return len(v) == 0
+	}
+	return false
 }
 
 // answered names the domain fields that the answer's fields supplied. A value
@@ -88,10 +132,9 @@ func answered(converted any, fields map[string]json.RawMessage, names map[string
 	}
 	said := map[string]bool{}
 	for key, sent := range fields {
-		empty := false
-		switch strings.TrimSpace(string(sent)) {
-		case `""`, `[]`, `{}`, `0`, `false`:
-			empty = true
+		empty := saysEmpty(sent)
+		if object, _, within := strings.Cut(key, "."); within && len(names[object]) > 0 {
+			said[key] = true // the other fields of the object are kept
 		}
 		for _, name := range names[key] {
 			switch string(values[name]) {
@@ -113,8 +156,8 @@ func (p *TugboatDataProvider) listedPolicy(item tugboatmodels.Policy) domain.Pol
 	var full tugboatmodels.PolicyDetails
 	fields := decodeListed(item.Raw, &full)
 	policy := p.adapter.ConvertPolicy(full)
-	if full.Description != "" {
-		policy.Description = full.Description
+	if _, sent := fields["description"]; sent {
+		policy.Description = full.Description // also when it is empty
 	}
 	for _, control := range full.Controls {
 		policy.Controls = append(policy.Controls, p.adapter.ConvertControl(control))
@@ -144,6 +187,19 @@ func (p *TugboatDataProvider) listedTask(item tugboatmodels.EvidenceTask) domain
 	var full tugboatmodels.EvidenceTaskDetails
 	fields := decodeListed(item.Raw, &full)
 	task := p.adapter.ConvertEvidenceTask(full)
+	// What was sent empty is empty, and not worked out.
+	if _, sent := fields["status"]; sent {
+		task.Status = full.Status
+	}
+	if _, sent := fields["priority"]; sent {
+		task.Priority = full.Priority
+	}
+	if _, sent := fields["framework"]; sent {
+		task.Framework = full.Framework
+	}
+	if saysEmpty(fields["next_due"]) {
+		task.NextDue = nil
+	}
 	// Lists send these; the task models do not declare them.
 	var extra struct {
 		Guidance      string `json:"guidance"`

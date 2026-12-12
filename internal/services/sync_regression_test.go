@@ -386,7 +386,7 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 		Name:        "External ID Policy",
 		Framework:   "SOC2",
 		Status:      "active",
-		ExternalIDs: map[string]string{"ext-ids": "original-ext-123"},
+		ExternalIDs: map[string]string{"ext-ids": "90001"},
 	}
 	stub.Policies[pol.ID] = pol
 
@@ -395,7 +395,7 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 		Name:        "External ID Control",
 		Framework:   "SOC2",
 		Status:      "implemented",
-		ExternalIDs: map[string]string{"ext-ids": "ctrl-ext-456"},
+		ExternalIDs: map[string]string{"ext-ids": "80001"},
 	}
 	stub.Controls[ctrl.ID] = ctrl
 
@@ -404,7 +404,7 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 		Name:        "External ID Task",
 		Framework:   "SOC2",
 		Status:      "pending",
-		ExternalIDs: map[string]string{"ext-ids": "et-ext-789"},
+		ExternalIDs: map[string]string{"ext-ids": "70001"},
 	}
 	stub.Tasks[task.ID] = task
 
@@ -428,8 +428,8 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPolicy: %v", err)
 	}
-	if storedPol.ExternalIDs == nil || storedPol.ExternalIDs["ext-ids"] != "original-ext-123" {
-		t.Errorf("policy ExternalIDs: got %v, want map with ext-ids=original-ext-123", storedPol.ExternalIDs)
+	if storedPol.ExternalIDs == nil || storedPol.ExternalIDs["ext-ids"] != "90001" {
+		t.Errorf("policy ExternalIDs: got %v, want map with ext-ids=90001", storedPol.ExternalIDs)
 	}
 
 	// Verify control ExternalIDs persisted in storage
@@ -437,8 +437,8 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetControl: %v", err)
 	}
-	if storedCtrl.ExternalIDs == nil || storedCtrl.ExternalIDs["ext-ids"] != "ctrl-ext-456" {
-		t.Errorf("control ExternalIDs: got %v, want map with ext-ids=ctrl-ext-456", storedCtrl.ExternalIDs)
+	if storedCtrl.ExternalIDs == nil || storedCtrl.ExternalIDs["ext-ids"] != "80001" {
+		t.Errorf("control ExternalIDs: got %v, want map with ext-ids=80001", storedCtrl.ExternalIDs)
 	}
 
 	// Verify evidence task ExternalIDs persisted in storage
@@ -446,8 +446,8 @@ func TestRegressionSyncAll_ExternalIDsPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetEvidenceTask: %v", err)
 	}
-	if storedTask.ExternalIDs == nil || storedTask.ExternalIDs["ext-ids"] != "et-ext-789" {
-		t.Errorf("evidence task ExternalIDs: got %v, want map with ext-ids=et-ext-789", storedTask.ExternalIDs)
+	if storedTask.ExternalIDs == nil || storedTask.ExternalIDs["ext-ids"] != "70001" {
+		t.Errorf("evidence task ExternalIDs: got %v, want map with ext-ids=70001", storedTask.ExternalIDs)
 	}
 }
 

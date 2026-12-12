@@ -345,8 +345,11 @@ func (l *referenceLedger) save() error {
 		return fmt.Errorf("failed to flush registry: %w", err)
 	}
 
-	if err := config.WriteNewFile(l.filePath, buf.Bytes(), 0o600); err != nil {
-		return fmt.Errorf("failed to replace registry file: %w", err)
+	// Registering a record again changes nothing, and then neither does the file.
+	if current, err := os.ReadFile(l.filePath); err != nil || !bytes.Equal(current, buf.Bytes()) {
+		if err := config.WriteNewFile(l.filePath, buf.Bytes(), 0o600); err != nil {
+			return fmt.Errorf("failed to replace registry file: %w", err)
+		}
 	}
 	l.dirty = false
 	return nil

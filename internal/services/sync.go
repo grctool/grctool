@@ -177,36 +177,33 @@ func (s *SyncService) SyncAll(ctx context.Context, opts SyncOptions) (*SyncResul
 			stats, err := s.syncPoliciesFromProvider(ctx, provider, opts)
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Policy sync failed (provider %s): %v", name, err))
-			} else {
-				result.Policies.Total += stats.Total
-				result.Policies.Synced += stats.Synced
-				result.Policies.Detailed += stats.Detailed
-				result.Policies.Errors += stats.Errors
 			}
+			result.Policies.Total += stats.Total
+			result.Policies.Synced += stats.Synced
+			result.Policies.Detailed += stats.Detailed
+			result.Policies.Errors += stats.Errors
 		}
 
 		if opts.Controls {
 			stats, err := s.syncControlsFromProvider(ctx, provider, opts)
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Control sync failed (provider %s): %v", name, err))
-			} else {
-				result.Controls.Total += stats.Total
-				result.Controls.Synced += stats.Synced
-				result.Controls.Detailed += stats.Detailed
-				result.Controls.Errors += stats.Errors
 			}
+			result.Controls.Total += stats.Total
+			result.Controls.Synced += stats.Synced
+			result.Controls.Detailed += stats.Detailed
+			result.Controls.Errors += stats.Errors
 		}
 
 		if opts.Evidence {
 			stats, err := s.syncEvidenceTasksFromProvider(ctx, provider, opts)
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Sprintf("Evidence task sync failed (provider %s): %v", name, err))
-			} else {
-				result.EvidenceTasks.Total += stats.Total
-				result.EvidenceTasks.Synced += stats.Synced
-				result.EvidenceTasks.Detailed += stats.Detailed
-				result.EvidenceTasks.Errors += stats.Errors
 			}
+			result.EvidenceTasks.Total += stats.Total
+			result.EvidenceTasks.Synced += stats.Synced
+			result.EvidenceTasks.Detailed += stats.Detailed
+			result.EvidenceTasks.Errors += stats.Errors
 		}
 	}
 
@@ -222,7 +219,7 @@ func (s *SyncService) SyncAll(ctx context.Context, opts SyncOptions) (*SyncResul
 // syncPoliciesFromProvider fetches all policies from a single DataProvider,
 // processes reference IDs, saves to storage, and generates documents.
 func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider interfaces.DataProvider, opts SyncOptions) (*SyncStats, error) {
-	stats := &SyncStats{}
+	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all policies from the provider using pagination
 	allPolicies, err := s.fetchAllPolicies(ctx, provider, opts.Framework)
@@ -239,9 +236,21 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 	refProcessor := domain.NewPolicyReferenceProcessor()
 	processedPolicies := refProcessor.ProcessPolicyReferences(allPolicies)
 
+	stored := map[string]bool{} // by local ID
+	unstored := newUnstored("policy", &stats.Errors)
 	err = s.withAllocator(func(a *registry.Allocator) error {
 		for i := range processedPolicies {
 			policy := &processedPolicies[i]
+			externalID := providerID(&policy.ExternalIDs, provider.Name(), policy.ID)
+			existing, localID, findErr := s.storage.ProviderPolicy(provider.Name(), externalID)
+			if findErr != nil {
+				unstored.add(externalID, findErr)
+				continue
+			}
+			policy.ID = localID
+			for j := range policy.Controls {
+				policy.Controls[j].ID = s.localControlID(provider, policy.Controls[j].ID)
+			}
 
 			if policy.MasterPolicyID == "" {
 				policy.ReferenceID = "" // auto-assigned: let the ledger allocate
@@ -249,13 +258,7 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 			if ref, ok := a.Policies.GetReference(policy.ID); ok {
 				policy.ReferenceID = ref // re-sync keeps the reference it has
 			}
-			if stored, twin := s.storedTwinReference("policy", policy.ID, a.Policies.GetReference, a.Policies.GetPolicyID, func(id string) (string, bool) {
-				p, getErr := s.storage.GetPolicy(id)
-				if getErr != nil || p == nil {
-					return "", false
-				}
-				return p.ReferenceID, true
-			}); twin {
+			if stored, twin := s.storedTwinReference("policy", policy.ID, a.Policies.GetReference, a.Policies.GetPolicyID, storedReference(existing)); twin {
 				policy.ReferenceID = stored
 			} else {
 				ref, regErr := a.Policies.RegisterPolicyChecked(policy)
@@ -267,8 +270,8 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 			}
 
 			// Save complete policy info
-			if saveErr := s.savePolicyThroughDataService(ctx, policy); saveErr != nil {
-				stats.Errors++
+			if saveErr := s.savePolicyThroughDataService(existing, policy, provider.Name()); saveErr != nil {
+				unstored.add(externalID, saveErr)
 				continue
 			}
 
@@ -281,20 +284,22 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 			}
 
 			stats.Synced++
+			stored[policy.ID] = true
 		}
+		s.noteSeen(provider, "policy", stored, opts, started)
 		return nil
 	})
 	if err != nil {
 		return stats, fmt.Errorf("allocate policy references: %w", err)
 	}
 
-	return stats, nil
+	return stats, unstored.err()
 }
 
 // syncControlsFromProvider fetches all controls from a single DataProvider,
 // processes reference IDs, saves to storage, and generates documents.
 func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider interfaces.DataProvider, opts SyncOptions) (*SyncStats, error) {
-	stats := &SyncStats{}
+	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all controls from the provider using pagination
 	allControls, err := s.fetchAllControls(ctx, provider, opts.Framework)
@@ -310,9 +315,21 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 	refProcessor := domain.NewControlReferenceProcessor()
 	processedControls := refProcessor.ProcessControlReferences(allControls)
 
+	stored := map[string]bool{} // by local ID
+	unstored := newUnstored("control", &stats.Errors)
 	err = s.withAllocator(func(a *registry.Allocator) error {
 		for i := range processedControls {
 			control := &processedControls[i]
+			externalID := providerID(&control.ExternalIDs, provider.Name(), control.ID)
+			existing, localID, findErr := s.storage.ProviderControl(provider.Name(), externalID)
+			if findErr != nil {
+				unstored.add(externalID, findErr)
+				continue
+			}
+			control.ID = localID
+			for j := range control.RelatedEvidenceTasks {
+				s.localTaskIDs(provider, &control.RelatedEvidenceTasks[j])
+			}
 
 			if _, _, hasPrefix := refProcessor.ExtractReferenceID(allControls[i].Name); !hasPrefix {
 				control.ReferenceID = ""
@@ -320,13 +337,7 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 			if ref, ok := a.Controls.GetReference(control.ID); ok {
 				control.ReferenceID = ref
 			}
-			if stored, twin := s.storedTwinReference("control", control.ID, a.Controls.GetReference, a.Controls.GetControlID, func(id string) (string, bool) {
-				c, getErr := s.storage.GetControl(id)
-				if getErr != nil || c == nil {
-					return "", false
-				}
-				return c.ReferenceID, true
-			}); twin {
+			if stored, twin := s.storedTwinReference("control", control.ID, a.Controls.GetReference, a.Controls.GetControlID, storedReference(existing)); twin {
 				control.ReferenceID = stored
 			} else {
 				ref, regErr := a.Controls.RegisterControlChecked(control)
@@ -338,8 +349,8 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 			}
 
 			// Save complete control info
-			if saveErr := s.saveControlThroughDataService(ctx, control); saveErr != nil {
-				stats.Errors++
+			if saveErr := s.saveControlThroughDataService(existing, control, provider.Name()); saveErr != nil {
+				unstored.add(externalID, saveErr)
 				continue
 			}
 
@@ -352,21 +363,23 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 			}
 
 			stats.Synced++
+			stored[control.ID] = true
 		}
+		s.noteSeen(provider, "control", stored, opts, started)
 		return nil
 	})
 	if err != nil {
 		return stats, fmt.Errorf("allocate control references: %w", err)
 	}
 
-	return stats, nil
+	return stats, unstored.err()
 }
 
 // syncEvidenceTasksFromProvider fetches all evidence tasks from a single DataProvider,
 // processes reference IDs, preserves existing references, saves to storage,
 // and generates documents.
 func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provider interfaces.DataProvider, opts SyncOptions) (*SyncStats, error) {
-	stats := &SyncStats{}
+	stats, started := &SyncStats{}, time.Now()
 
 	// Fetch all evidence tasks from the provider using pagination
 	allTasks, err := s.fetchAllEvidenceTasks(ctx, provider, opts.Framework)
@@ -385,62 +398,72 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 		domainTask.RelatedControls = processedControls
 
 		domainTasks = append(domainTasks, domainTask)
-		stats.Synced++
 		stats.Detailed++
 	}
 
 	// Register all tasks in the ledger and update their information. The
 	// allocator holds the lock and every held reference for the whole step.
+	stored := map[string]bool{} // by local ID
+	unstored := newUnstored("evidence task", &stats.Errors)
 	err = s.withAllocator(func(a *registry.Allocator) error {
 		s.evidenceTaskRegistry = a.Tasks
 		s.evidenceTaskFormatter.SetRegistry(a.Tasks)
 
-		// A stored task keeps its reference. All are looked up before the first
-		// is saved, so that none is found by what this sync stores.
 		for i := range domainTasks {
-			existing, getErr := s.storage.GetEvidenceTask(domainTasks[i].ID)
-			if getErr == nil && existing.ReferenceID != "" {
-				domainTasks[i].ReferenceID = existing.ReferenceID
+			task := &domainTasks[i]
+			externalID := providerID(&task.ExternalIDs, provider.Name(), task.ID)
+			existing, _, findErr := s.storage.ProviderEvidenceTask(provider.Name(), externalID)
+			if findErr != nil {
+				unstored.add(externalID, findErr)
+				continue
 			}
-		}
+			s.localTaskIDs(provider, task)
+			if existing != nil && existing.ReferenceID != "" {
+				task.ReferenceID = existing.ReferenceID // a stored task keeps its reference
+			}
 
-		for i := range domainTasks {
 			// Register/update the task in the registry (this modifies the task)
-			if stored, twin := s.storedTwinReference("evidence task", domainTasks[i].ID, a.Tasks.GetReference, a.Tasks.GetTaskID, func(id string) (string, bool) {
-				t, taskErr := s.storage.GetEvidenceTask(id)
-				if taskErr != nil || t == nil {
-					return "", false
-				}
-				return t.ReferenceID, true
-			}); twin {
-				domainTasks[i].ReferenceID = stored
+			if stored, twin := s.storedTwinReference("evidence task", task.ID, a.Tasks.GetReference, a.Tasks.GetTaskID, storedReference(existing)); twin {
+				task.ReferenceID = stored
 			} else {
-				s.evidenceTaskFormatter.RegisterTask(&domainTasks[i])
+				s.evidenceTaskFormatter.RegisterTask(task)
 			}
 
 			// Save the updated task with its reference ID
-			if saveErr := s.saveEvidenceTaskThroughDataService(ctx, &domainTasks[i]); saveErr != nil {
-				s.logger.Warn("Failed to save updated evidence task",
-					logger.String("task_id", domainTasks[i].ID),
-					logger.String("provider", provider.Name()),
-					logger.Error(saveErr))
+			if saveErr := s.saveEvidenceTaskThroughDataService(existing, task, provider.Name()); saveErr != nil {
+				unstored.add(externalID, saveErr)
+				continue
 			}
 
 			// Generate evidence task document
-			if documentErr := s.generateEvidenceTaskDocument(&domainTasks[i]); documentErr != nil {
+			if documentErr := s.generateEvidenceTaskDocument(task); documentErr != nil {
 				s.logger.Warn("Failed to generate evidence task document",
-					logger.String("task_id", domainTasks[i].ID),
+					logger.String("task_id", task.ID),
 					logger.String("provider", provider.Name()),
 					logger.Error(documentErr))
 			}
+			stats.Synced++
+			stored[task.ID] = true
 		}
+		s.noteSeen(provider, "evidence_task", stored, opts, started)
 		return nil
 	})
 	if err != nil {
 		return stats, fmt.Errorf("allocate evidence task references: %w", err)
 	}
 
-	return stats, nil
+	return stats, unstored.err()
+}
+
+// noteSeen records which linked records the provider listed. A sync of one
+// framework does not say that about the others.
+func (s *SyncService) noteSeen(provider interfaces.DataProvider, kind string, stored map[string]bool, opts SyncOptions, at time.Time) {
+	if opts.Framework != "" {
+		return
+	}
+	if err := s.storage.NoteSeen(provider.Name(), kind, stored, at); err != nil {
+		s.logger.Warn("failed to record the time of the sync", logger.String("kind", kind), logger.Error(err))
+	}
 }
 
 // storedTwinReference handles a stored record whose reference the ledger gave
@@ -450,12 +473,11 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 // Giving the other a new reference would rename its file and change what an
 // auditor was already shown, so the record keeps the reference it has, both
 // records stay as they are, and the user is told how to resolve it.
-func (s *SyncService) storedTwinReference(kind, id string, boundRef func(string) (string, bool), holderOf func(string) (string, bool), stored func(string) (string, bool)) (string, bool) {
+func (s *SyncService) storedTwinReference(kind, id string, boundRef func(string) (string, bool), holderOf func(string) (string, bool), ref string) (string, bool) {
 	if _, bound := boundRef(id); bound {
 		return "", false
 	}
-	ref, ok := stored(id)
-	if !ok || strings.TrimSpace(ref) == "" {
+	if strings.TrimSpace(ref) == "" {
 		return "", false
 	}
 	holder, held := holderOf(ref)
@@ -578,7 +600,7 @@ func (s *SyncService) fetchAllEvidenceTasks(ctx context.Context, provider interf
 // for the documents generated from it. Lifecycle state and other local fields
 // are kept the same way.
 
-func (s *SyncService) savePolicyThroughDataService(ctx context.Context, policy *domain.Policy) error {
+func (s *SyncService) savePolicyThroughDataService(existing, policy *domain.Policy, provider string) error {
 	if policy.Answered["controls"] {
 		sent := make([]string, len(policy.Controls))
 		for i, control := range policy.Controls {
@@ -586,33 +608,25 @@ func (s *SyncService) savePolicyThroughDataService(ctx context.Context, policy *
 		}
 		s.noteKeptLinkEdits(refOrID(policy.ReferenceID, policy.ID), policy.ID, sent, false)
 	}
-	if existing, err := s.storage.GetPolicy(policy.ID); err == nil && existing != nil {
-		merged, err := mergeFetched(existing, policy, policy.Answered)
-		if err != nil {
-			return err
-		}
-		*policy = *merged
+	if err := layOver(s.storage, existing, policy, policy.Answered, provider); err != nil {
+		return err
 	}
 	return s.storage.SavePolicy(policy)
 }
 
-func (s *SyncService) saveControlThroughDataService(ctx context.Context, control *domain.Control) error {
-	if existing, err := s.storage.GetControl(control.ID); err == nil && existing != nil {
-		merged, err := mergeFetched(existing, control, control.Answered)
-		if err != nil {
-			return err
-		}
-		*control = *merged
+func (s *SyncService) saveControlThroughDataService(existing, control *domain.Control, provider string) error {
+	if err := layOver(s.storage, existing, control, control.Answered, provider); err != nil {
+		return err
 	}
 	return s.storage.SaveControl(control)
 }
 
-func (s *SyncService) saveEvidenceTaskThroughDataService(ctx context.Context, task *domain.EvidenceTask) error {
+func (s *SyncService) saveEvidenceTaskThroughDataService(existing, task *domain.EvidenceTask, provider string) error {
 	// A link embeds a copy of the control. Take the stored control, which has
 	// its reference and everything the embedded one leaves out.
 	for i := range task.RelatedControls {
 		stored, err := s.storage.GetControl(task.RelatedControls[i].ID)
-		if err != nil || stored == nil {
+		if err != nil || stored == nil || stored.ID != task.RelatedControls[i].ID {
 			continue
 		}
 		embedded := *stored
@@ -622,12 +636,8 @@ func (s *SyncService) saveEvidenceTaskThroughDataService(ctx context.Context, ta
 	if task.Answered["controls"] {
 		s.noteKeptLinkEdits(refOrID(task.ReferenceID, task.ID), task.ID, task.Controls, true)
 	}
-	if existing, err := s.storage.GetEvidenceTask(task.ID); err == nil && existing != nil {
-		merged, err := mergeFetched(existing, task, task.Answered)
-		if err != nil {
-			return err
-		}
-		*task = *merged
+	if err := layOver(s.storage, existing, task, task.Answered, provider); err != nil {
+		return err
 	}
 	return s.storage.SaveEvidenceTask(task)
 }

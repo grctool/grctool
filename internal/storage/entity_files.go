@@ -91,7 +91,7 @@ func loadNamed[T any](fs interfaces.FileService, collection string) ([]T, []stri
 //
 // isNew says that no file holds the entity, so none is looked for: that reads
 // the whole collection. A file already at its place is another record and is
-// not replaced. list names the files to look for the entity in.
+// not replaced; neither is one that cannot be read. list names the files to look for the entity in.
 func saveEntity[T any](fs interfaces.FileService, collection, name string, entity *T, idOf func(*T) string, isNew bool, list func(collection string) ([]string, error)) error {
 	path := fs.GetFullPath(collection, name)
 	if isNew {
@@ -106,14 +106,24 @@ func saveEntity[T any](fs interfaces.FileService, collection, name string, entit
 		events.Raise(events.PostChange)
 		return nil
 	}
-	before, _ := naming.ReadRegularFile(path)
-	if err := fs.Save(collection, name, entity); err != nil {
+	id := idOf(entity)
+	before, readErr := naming.ReadRegularFile(path)
+	if err := checkReplaceable(path, before, readErr, id, idOf); err != nil {
 		return err
 	}
-	if after, err := naming.ReadRegularFile(path); err != nil || !sameRecord(before, after) {
-		events.Raise(events.PostChange)
+	after, err := json.Marshal(entity)
+	if err != nil {
+		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
-	id := idOf(entity)
+	// A file that already says all this stays as it is.
+	if !sameJSON(before, after) {
+		if err := fs.Save(collection, name, entity); err != nil {
+			return err
+		}
+		if !sameRecord(before, after) {
+			events.Raise(events.PostChange)
+		}
+	}
 	if id == "" {
 		return nil
 	}
@@ -156,6 +166,11 @@ func sameRecord(a, b []byte) bool {
 	delete(x, "sync_metadata")
 	delete(y, "sync_metadata")
 	return reflect.DeepEqual(x, y)
+}
+
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
 }
 
 // LocalFileReport names entity files that are missing, extra, or corrupt.

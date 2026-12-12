@@ -76,6 +76,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
+	times := store.SyncTimes()
 
 	entityType, _ := cmd.Flags().GetString("type")
 	providerFilter, _ := cmd.Flags().GetString("provider")
@@ -104,7 +105,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			if !indexEntrySelected(providerFilter, nativeOnly, p.ExternalIDs) {
 				continue
 			}
-			lastSynced, conflict := syncSummary(p.SyncMetadata)
+			lastSynced, conflict := syncSummary(times.Of("policy", p.ID, p.ExternalIDs, p.SyncMetadata), p.SyncMetadata)
 			entries = append(entries, indexEntry{
 				Type:        "policy",
 				ID:          p.ID,
@@ -127,7 +128,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			if !indexEntrySelected(providerFilter, nativeOnly, c.ExternalIDs) {
 				continue
 			}
-			lastSynced, conflict := syncSummary(c.SyncMetadata)
+			lastSynced, conflict := syncSummary(times.Of("control", c.ID, c.ExternalIDs, c.SyncMetadata), c.SyncMetadata)
 			entries = append(entries, indexEntry{
 				Type:        "control",
 				ID:          c.ID,
@@ -150,7 +151,7 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 			if !indexEntrySelected(providerFilter, nativeOnly, t.ExternalIDs) {
 				continue
 			}
-			lastSynced, conflict := syncSummary(t.SyncMetadata)
+			lastSynced, conflict := syncSummary(times.Of("evidence_task", t.ID, t.ExternalIDs, t.SyncMetadata), t.SyncMetadata)
 			entries = append(entries, indexEntry{
 				Type:        "evidence_task",
 				ID:          t.ID,
@@ -218,12 +219,12 @@ func runIndexList(cmd *cobra.Command, args []string) error {
 // syncSummary reduces an entity's per-provider SyncMetadata to a compact
 // summary: the newest last-sync time across providers, and whether the
 // entity carries an unresolved conflict.
-func syncSummary(sm *domain.SyncMetadata) (lastSynced string, conflict bool) {
+func syncSummary(times map[string]time.Time, sm *domain.SyncMetadata) (lastSynced string, conflict bool) {
 	if sm == nil {
 		return "", false
 	}
 	var newest time.Time
-	for _, t := range sm.LastSyncTime {
+	for _, t := range times {
 		if t.After(newest) {
 			newest = t
 		}
@@ -286,7 +287,7 @@ func runIndexLookup(cmd *cobra.Command, args []string) error {
 	if provider == "" {
 		return fmt.Errorf("--provider is required")
 	}
-	if externalID == "" {
+	if strings.TrimSpace(externalID) == "" {
 		return fmt.Errorf("--external-id is required")
 	}
 	if err := validateMasterIndexProvider(provider); err != nil {
@@ -384,11 +385,7 @@ func resolveExternalID(store *storage.Storage, provider, externalID, entityType 
 }
 
 func hasProvider(externalIDs map[string]string, provider string) bool {
-	if externalIDs == nil {
-		return false
-	}
-	_, ok := externalIDs[provider]
-	return ok
+	return strings.TrimSpace(externalIDs[provider]) != ""
 }
 
 // hasExternalID reports whether the entity is linked to any provider.
@@ -415,7 +412,7 @@ func indexEntrySelected(providerFilter string, nativeOnly bool, externalIDs map[
 }
 
 func formatExternalIDs(ids map[string]string) string {
-	if len(ids) == 0 {
+	if !hasExternalID(ids) {
 		return "-"
 	}
 	keys := make([]string, 0, len(ids))
@@ -425,7 +422,9 @@ func formatExternalIDs(ids map[string]string) string {
 	sort.Strings(keys)
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s:%s", k, ids[k]))
+		if hasProvider(ids, k) {
+			parts = append(parts, fmt.Sprintf("%s:%s", k, ids[k]))
+		}
 	}
 	return strings.Join(parts, ", ")
 }

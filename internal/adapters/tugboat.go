@@ -18,6 +18,8 @@ package adapters
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -272,7 +274,7 @@ func (t *TugboatToDomain) ConvertEvidenceTask(apiTask interface{}) domain.Eviden
 
 		// Compute next_due from last_collected + collection_interval if not provided
 		if nextDue == nil && lastCollected != nil {
-			nextDue = computeNextDue(lastCollected, task.CollectionInterval)
+			nextDue = domain.NextDue(lastCollected, task.CollectionInterval)
 		}
 
 		taskID := strconv.Itoa(task.ID)
@@ -375,10 +377,10 @@ func (t *TugboatToDomain) ConvertEvidenceTask(apiTask interface{}) domain.Eviden
 					}
 				}
 			}
-			// Use the most common framework
+			// Use the most common framework; of several, always the same one.
 			maxCount := 0
-			for fw, count := range frameworks {
-				if count > maxCount {
+			for _, fw := range slices.Sorted(maps.Keys(frameworks)) {
+				if count := frameworks[fw]; count > maxCount {
 					baseTask.Framework = fw // ← DERIVED from related controls (e.g., "SOC2")
 					maxCount = count
 				}
@@ -1222,32 +1224,6 @@ func (t *TugboatToDomain) convertEmbeddedEvidenceTask(taskMap map[string]interfa
 	}
 
 	return task
-}
-
-// computeNextDue calculates the next due date based on last collected date and collection interval
-func computeNextDue(lastCollected *time.Time, interval string) *time.Time {
-	if lastCollected == nil {
-		return nil
-	}
-
-	var nextDue time.Time
-	switch interval {
-	case "year":
-		nextDue = lastCollected.AddDate(1, 0, 0)
-	case "quarter":
-		nextDue = lastCollected.AddDate(0, 3, 0)
-	case "month":
-		nextDue = lastCollected.AddDate(0, 1, 0)
-	case "week":
-		nextDue = lastCollected.AddDate(0, 0, 7)
-	case "day":
-		nextDue = lastCollected.AddDate(0, 0, 1)
-	default:
-		// Unknown interval, don't compute
-		return nil
-	}
-
-	return &nextDue
 }
 
 // personName is the name Tugboat gives a person. Its user objects have no

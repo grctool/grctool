@@ -112,9 +112,17 @@ func runLockedScheduledSync(ctx context.Context, cfg *config.Config, registry *p
 	if scheduleName != "" {
 		orch.SetActor("schedule:" + scheduleName)
 	}
+	started := time.Now()
 	result, err := orch.SyncProvider(ctx, name, since)
 	if err != nil {
 		return result, err
+	}
+	// Where every record is compared, the time says only when each was last
+	// seen; for another provider it would move what the next sync looks at.
+	if _, complete := sp.(syncpkg.FieldProvider); complete && len(result.Errors) == 0 {
+		if err := store.SetSyncTime(syncTimeKey(name), started); err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("failed to record sync time: %v", err))
+		}
 	}
 	if gp, ok := sp.(*gdrive.GDriveSyncProvider); ok {
 		pc, _ := providerConfigFor(cfg, name)
