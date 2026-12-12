@@ -32,7 +32,21 @@ type cronExpr struct {
 	daysOfWeek  []int
 }
 
-// parseCron parses a standard 5-field cron expression.
+// namedIntervals are the schedule names accepted in place of a cron expression,
+// with or without a leading "@". Quarterly means the first day of January,
+// April, July, and October at 00:00 UTC.
+var namedIntervals = map[string]string{
+	"hourly":    "0 * * * *",
+	"daily":     "0 0 * * *",
+	"weekly":    "0 0 * * 0",
+	"monthly":   "0 0 1 * *",
+	"quarterly": "0 0 1 1,4,7,10 *",
+	"annual":    "0 0 1 1 *",
+	"yearly":    "0 0 1 1 *",
+}
+
+// parseCron parses a standard 5-field cron expression or a named interval
+// (hourly, daily, weekly, monthly, quarterly, annual, yearly).
 // Supported syntax per field:
 //   - "*"   — every value
 //   - "*/N" — every N-th value
@@ -40,6 +54,9 @@ type cronExpr struct {
 //   - "N,M" — list of specific values
 //   - "N-M" — range of values
 func parseCron(expr string) (*cronExpr, error) {
+	if preset, ok := namedIntervals[strings.ToLower(strings.TrimPrefix(strings.TrimSpace(expr), "@"))]; ok {
+		expr = preset
+	}
 	fields := strings.Fields(expr)
 	if len(fields) != 5 {
 		return nil, fmt.Errorf("cron expression must have 5 fields, got %d: %q", len(fields), expr)

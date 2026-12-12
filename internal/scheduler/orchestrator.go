@@ -17,6 +17,7 @@ package scheduler
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/grctool/grctool/internal/logger"
@@ -58,8 +59,25 @@ type CollectionResult struct {
 	StartedAt time.Time     `json:"started_at" yaml:"started_at"`
 }
 
+// Task statuses reported per evidence task.
+const (
+	TaskStatusOK      = "ok"
+	TaskStatusFailed  = "failed"
+	TaskStatusSkipped = "skipped"
+)
+
+// TaskStatus is the outcome of one evidence task in a collection run. Each task
+// reports its own status, so one failure is visible without hiding the others.
+type TaskStatus struct {
+	TaskRef string `json:"task_ref"`
+	Status  string `json:"status"`
+	Error   string `json:"error,omitempty"`
+}
+
 // CollectionSummary summarizes a full collection run.
 type CollectionSummary struct {
+	// Tasks holds one status per planned task, in plan order.
+	Tasks      []TaskStatus       `json:"tasks,omitempty"`
 	TotalTasks int                `json:"total_tasks"`
 	TotalTools int                `json:"total_tools"`
 	Succeeded  int                `json:"succeeded"`
@@ -125,22 +143,28 @@ func buildPlannedTask(m TaskToolMapping) PlannedTask {
 	return pt
 }
 
-// Execute runs a collection plan using the provided tool executor.
-// The executor func matches the pattern of tools.ExecuteTool (without the
-// EvidenceSource return value) to keep the orchestrator decoupled from the
-// tool registry.
+// Executor runs one tool and returns its output. It matches the pattern of
+// tools.ExecuteTool (without the EvidenceSource return value) to keep the
+// orchestrator decoupled from the tool registry.
+type Executor func(ctx context.Context, toolName string, params map[string]interface{}) (string, error)
+
+// Execute runs a collection plan one task at a time. See ExecuteParallel.
+func (o *Orchestrator) Execute(ctx context.Context, plan *CollectionPlan, executor Executor) *CollectionSummary {
+	return o.ExecuteParallel(ctx, plan, executor, 1)
+}
+
+// ExecuteParallel runs a collection plan with up to parallel tasks at once.
 //
 // Execution rules:
-//   - Tasks run sequentially in plan order.
 //   - Tools within a task run sequentially in order.
 //   - If a tool fails, remaining tools for that task are skipped.
-//   - Execution continues to the next task regardless of failures.
-//   - Context cancellation stops execution immediately.
-func (o *Orchestrator) Execute(
-	ctx context.Context,
-	plan *CollectionPlan,
-	executor func(ctx context.Context, toolName string, params map[string]interface{}) (string, error),
-) *CollectionSummary {
+//   - A failed task never stops the others; each task reports its own status.
+//   - Results and task statuses are returned in plan order, whatever the
+//     completion order was.
+//   - Context cancellation marks tasks that have not started as skipped.
+//   - parallel below 1 means 1. The executor must be safe to call from
+//     several goroutines when parallel is above 1.
+func (o *Orchestrator) ExecuteParallel(ctx context.Context, plan *CollectionPlan, executor Executor, parallel int) *CollectionSummary {
 	start := time.Now()
 	summary := &CollectionSummary{}
 
@@ -148,46 +172,80 @@ func (o *Orchestrator) Execute(
 		summary.Duration = time.Since(start)
 		return summary
 	}
+	if parallel < 1 {
+		parallel = 1
+	}
 
 	summary.TotalTasks = len(plan.Tasks)
-
 	for _, task := range plan.Tasks {
 		summary.TotalTools += len(task.Tools)
 	}
 
-	for _, task := range plan.Tasks {
-		// Check context before starting each task.
-		if ctx.Err() != nil {
-			o.logger.Warn("context cancelled, stopping collection",
-				logger.String("reason", ctx.Err().Error()),
-			)
-			// Skip remaining tools for this and all subsequent tasks.
-			for _, tool := range task.Tools {
-				summary.Results = append(summary.Results, CollectionResult{
-					TaskRef:   task.TaskRef,
-					ToolName:  tool.ToolName,
-					Success:   false,
-					Error:     ctx.Err().Error(),
-					StartedAt: time.Now(),
-				})
-				summary.Skipped++
-			}
-			// Count remaining tasks' tools as skipped too.
-			continue
-		}
+	// Each task writes only into its own summary, merged in plan order below.
+	parts := make([]*CollectionSummary, len(plan.Tasks))
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, parallel)
+	for i, task := range plan.Tasks {
+		parts[i] = &CollectionSummary{}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, task PlannedTask) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			o.runTask(ctx, task, executor, parts[i])
+		}(i, task)
+	}
+	wg.Wait()
 
-		o.executeTask(ctx, task, executor, summary)
+	for i, task := range plan.Tasks {
+		part := parts[i]
+		summary.Succeeded += part.Succeeded
+		summary.Failed += part.Failed
+		summary.Skipped += part.Skipped
+		summary.Results = append(summary.Results, part.Results...)
+		summary.Tasks = append(summary.Tasks, taskStatus(task, part))
 	}
 
 	summary.Duration = time.Since(start)
 	return summary
 }
 
+// taskStatus derives one task's status from its results. A task with a failed
+// tool is failed. A task whose tools were all skipped is skipped.
+func taskStatus(task PlannedTask, part *CollectionSummary) TaskStatus {
+	ts := TaskStatus{TaskRef: task.TaskRef, Status: TaskStatusOK}
+	for _, r := range part.Results {
+		if !r.Success && r.Error != "" && r.Error != skippedPriorFailure && ts.Error == "" {
+			ts.Error = r.ToolName + ": " + r.Error
+		}
+	}
+	switch {
+	case part.Failed > 0:
+		ts.Status = TaskStatusFailed
+	case part.Skipped > 0 && part.Succeeded == 0:
+		ts.Status = TaskStatusSkipped
+	}
+	return ts
+}
+
+const skippedPriorFailure = "skipped: prior tool failed"
+
+// runTask runs one task, or skips its tools when the context is already done.
+func (o *Orchestrator) runTask(ctx context.Context, task PlannedTask, executor Executor, summary *CollectionSummary) {
+	if ctx.Err() != nil {
+		o.logger.Warn("context cancelled, skipping task",
+			logger.String("task_ref", task.TaskRef),
+			logger.String("reason", ctx.Err().Error()),
+		)
+	}
+	o.executeTask(ctx, task, executor, summary)
+}
+
 // executeTask runs all tools for a single task, recording results into summary.
 func (o *Orchestrator) executeTask(
 	ctx context.Context,
 	task PlannedTask,
-	executor func(ctx context.Context, toolName string, params map[string]interface{}) (string, error),
+	executor Executor,
 	summary *CollectionSummary,
 ) {
 	taskFailed := false
@@ -216,7 +274,7 @@ func (o *Orchestrator) executeTask(
 				TaskRef:   task.TaskRef,
 				ToolName:  tool.ToolName,
 				Success:   false,
-				Error:     "skipped: prior tool failed",
+				Error:     skippedPriorFailure,
 				StartedAt: time.Now(),
 			})
 			summary.Skipped++

@@ -80,11 +80,11 @@ func ParseCadence(raw string) (Cadence, error) {
 
 // PolicyReview is one policy inside the review reminder window, or past due.
 type PolicyReview struct {
-	Ref      string
-	Name     string
-	Interval string
-	Status   string
-	Due      time.Time
+	Ref      string    `json:"ref"`
+	Name     string    `json:"name"`
+	Interval string    `json:"interval"`
+	Status   string    `json:"status"`
+	Due      time.Time `json:"due"`
 }
 
 // PolicyReviewsDue returns policies that have never been approved, have an
@@ -144,12 +144,12 @@ func PolicyReviewsDue(policies []domain.Policy, defaultInterval, reminder string
 
 // ControlTestFlag is a control whose last test is missing or older than its cadence.
 type ControlTestFlag struct {
-	Ref        string
-	Name       string
-	Cadence    string
-	Status     string
-	LastTested time.Time
-	Due        time.Time
+	Ref        string    `json:"ref"`
+	Name       string    `json:"name"`
+	Cadence    string    `json:"cadence"`
+	Status     string    `json:"status"`
+	LastTested time.Time `json:"last_tested"`
+	Due        time.Time `json:"due"`
 }
 
 // ControlsOverdueForTesting returns controls that have never been tested, have

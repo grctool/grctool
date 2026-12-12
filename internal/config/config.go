@@ -92,6 +92,9 @@ type TaskMappingConfig struct {
 
 // SchedulesConfig holds configuration for all scheduled tasks
 type SchedulesConfig struct {
+	// Parallel is how many evidence tasks `schedule run` collects at once.
+	// Zero means 1. `schedule run --parallel` overrides it.
+	Parallel     int                 `yaml:"parallel,omitempty" mapstructure:"parallel"`
 	Schedules    []ScheduleConfig    `yaml:"schedules,omitempty" mapstructure:"schedules"`
 	TaskMappings []TaskMappingConfig `yaml:"task_mappings,omitempty" mapstructure:"task_mappings"`
 }

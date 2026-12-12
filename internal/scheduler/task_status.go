@@ -32,11 +32,15 @@ const (
 
 // TaskDueDetail captures a single evidence task's due status.
 type TaskDueDetail struct {
-	TaskRef   string          `json:"task_ref"`
-	TaskName  string          `json:"task_name"`
-	Category  TaskDueCategory `json:"category"`
-	DueDate   *time.Time      `json:"due_date,omitempty"`
-	DaysUntil int             `json:"days_until"` // negative = overdue
+	TaskRef  string `json:"task_ref"`
+	TaskName string `json:"task_name"`
+	// Schedule is the schedule the task's tool mapping names, if any.
+	Schedule string `json:"schedule,omitempty"`
+	// LastCollected is when evidence for the task was last collected, if ever.
+	LastCollected *time.Time      `json:"last_collected,omitempty"`
+	Category      TaskDueCategory `json:"category"`
+	DueDate       *time.Time      `json:"due_date,omitempty"`
+	DaysUntil     int             `json:"days_until"` // negative = overdue
 }
 
 // TaskDueGrouping groups evidence tasks by due urgency.

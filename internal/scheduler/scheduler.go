@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
@@ -173,8 +174,16 @@ func (s *Scheduler) SchedulesForEvent(event string) []Schedule {
 	return matched
 }
 
+// stateMu serializes read-modify-write of the schedule state file within one
+// process, so concurrent MarkCompleted and MarkFailed calls cannot overwrite
+// each other. It does not coordinate separate grctool processes.
+var stateMu sync.Mutex
+
 // MarkCompleted records a successful schedule execution.
 func (s *Scheduler) MarkCompleted(name string, now time.Time) error {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
 	state, err := s.LoadState()
 	if err != nil {
 		return fmt.Errorf("loading state: %w", err)
@@ -207,6 +216,9 @@ func (s *Scheduler) MarkCompleted(name string, now time.Time) error {
 
 // MarkFailed records a failed schedule execution.
 func (s *Scheduler) MarkFailed(name string, now time.Time, errMsg string) error {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
 	state, err := s.LoadState()
 	if err != nil {
 		return fmt.Errorf("loading state: %w", err)
@@ -286,9 +298,23 @@ func (s *Scheduler) SaveState(state *SchedulerState) error {
 	}
 
 	// Atomic write: write to temp file then rename.
-	tmp := s.statePath() + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(s.stateDir, stateFileName+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("creating temp state file: %w", err)
+	}
+	tmp := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
 		return fmt.Errorf("writing temp state file: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("closing temp state file: %w", err)
+	}
+	if err := os.Chmod(tmp, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("setting state file mode: %w", err)
 	}
 
 	if err := os.Rename(tmp, s.statePath()); err != nil {

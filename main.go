@@ -16,7 +16,7 @@
 package main
 
 import (
-	"log"
+	"os"
 
 	"github.com/grctool/grctool/cmd"
 )
@@ -33,6 +33,7 @@ func main() {
 	cmd.SetVersionInfo(Version, BuildTime, GitCommit)
 
 	if err := cmd.Execute(); err != nil {
-		log.Fatal(err)
+		// Cobra has already printed the error.
+		os.Exit(cmd.ExitCodeFor(err))
 	}
 }
