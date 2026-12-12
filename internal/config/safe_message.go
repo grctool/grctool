@@ -144,7 +144,7 @@ func WriteNewFile(path string, data []byte, mode os.FileMode) (err error) {
 		}
 	}()
 	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Chmod(mode), tmp.Close()); err != nil {
+	if err := errors.Join(writeErr, tmp.Chmod(mode), tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {

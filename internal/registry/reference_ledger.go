@@ -28,6 +28,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/logger"
 )
 
@@ -237,7 +238,7 @@ func (l *referenceLedger) load() error {
 		// Reject rows that would rebind an already-loaded allocation.
 		if existing, exists := l.entries[entityID]; exists {
 			if l.k(existing.Reference) != l.k(reference) {
-				l.recordConflictLocked(ReferenceConflict{
+				_ = l.recordConflictLocked(ReferenceConflict{ // #nosec G104 -- This records and logs the rejected row, then replay continues with the existing binding.
 					TaskID:             entityID,
 					ExistingReference:  existing.Reference,
 					AttemptedReference: reference,
@@ -250,7 +251,7 @@ func (l *referenceLedger) load() error {
 		// A reference already allocated to a different entity is never rebound,
 		// whether that entity is still live or the reference is retired.
 		if holder, exists := l.allocated[l.k(reference)]; exists && holder != entityID {
-			l.recordConflictLocked(ReferenceConflict{
+			_ = l.recordConflictLocked(ReferenceConflict{ // #nosec G104 -- The conflicting row is already logged and skipped, so the held reference stays allocated.
 				TaskID:             entityID,
 				ExistingReference:  "",
 				AttemptedReference: reference,
@@ -287,7 +288,7 @@ func (l *referenceLedger) loadRetiredLocked(entry *LedgerEntry) {
 	}
 
 	if holder, exists := l.allocated[l.k(entry.Reference)]; exists && holder != entry.EntityID {
-		l.recordConflictLocked(ReferenceConflict{
+		_ = l.recordConflictLocked(ReferenceConflict{ // #nosec G104 -- The rejected retirement is logged and the existing allocation is kept.
 			TaskID:             entry.EntityID,
 			ExistingReference:  "",
 			AttemptedReference: entry.Reference,
@@ -318,7 +319,7 @@ func (l *referenceLedger) save() error {
 	defer l.mu.Unlock()
 
 	dir := filepath.Dir(l.filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed to create registry directory: %w", err)
 	}
 
@@ -349,13 +350,7 @@ func (l *referenceLedger) save() error {
 		return fmt.Errorf("failed to flush registry: %w", err)
 	}
 
-	tmp := fmt.Sprintf("%s.%d.tmp", l.filePath, os.Getpid())
-	if err := writeFileSynced(tmp, buf.Bytes()); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("failed to write registry temp file: %w", err)
-	}
-	if err := os.Rename(tmp, l.filePath); err != nil {
-		_ = os.Remove(tmp)
+	if err := config.WriteNewFile(l.filePath, buf.Bytes(), 0o600); err != nil {
 		return fmt.Errorf("failed to replace registry file: %w", err)
 	}
 	l.dirty = false
@@ -832,22 +827,4 @@ func trailingNumber(reference string) int {
 		return 0
 	}
 	return num
-}
-
-// writeFileSynced writes data and flushes it to disk before returning, so the
-// rename that follows cannot publish a file whose content is still in cache.
-func writeFileSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
 }

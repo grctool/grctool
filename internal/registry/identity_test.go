@@ -44,12 +44,30 @@ func TestPolicyRegistry_SaveDoesNotTruncateLiveFile(t *testing.T) {
 	tmp := filepath.Join(dir, "docs", "policy_registry.csv.tmp")
 	_, err := os.Stat(tmp)
 	require.True(t, os.IsNotExist(err), "atomic save must not leave a temp file behind")
+	for _, path := range []string{filepath.Dir(tmp), filepath.Join(dir, "docs", "policy_registry.csv")} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 
 	reloaded := registry.NewPolicyRegistry(dir)
 	require.NoError(t, reloaded.LoadRegistry())
 	require.True(t, reloaded.IsReferenceAllocated("POL-0001"))
 	require.True(t, reloaded.IsReferenceAllocated("POL-0002"))
 	require.Equal(t, "POL-0003", reloaded.RegisterPolicy(&domain.Policy{ID: "3"}))
+}
+
+func TestAllocatorRestoreRejectsAnUnrelatedPath(t *testing.T) {
+	dir := t.TempDir()
+	allocator, err := registry.OpenAllocator(dir, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, allocator.Close()) })
+	unrelated := filepath.Join(dir, "unrelated.txt")
+	require.NoError(t, os.WriteFile(unrelated, []byte("unchanged"), 0600))
+	require.ErrorContains(t, allocator.Restore(registry.LedgerSnapshot{unrelated: nil}), "unexpected ledger path")
+	data, err := os.ReadFile(unrelated)
+	require.NoError(t, err)
+	require.Equal(t, "unchanged", string(data))
 }
 
 func TestPolicyRegistry_EmptyLiveFileDoesNotReissueAfterSuccessfulSave(t *testing.T) {

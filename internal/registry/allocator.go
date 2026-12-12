@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/logger"
 )
@@ -213,22 +214,20 @@ func (a *Allocator) Snapshot() (LedgerSnapshot, error) {
 // Restore writes every ledger file back to what Snapshot read. It tries all of
 // them and reports each one it could not restore.
 func (a *Allocator) Restore(snap LedgerSnapshot) error {
+	paths := map[string]bool{a.Policies.ledger.filePath: true, a.Controls.ledger.filePath: true, a.Tasks.ledger.filePath: true}
 	var failed []string
 	for path, data := range snap {
+		if !paths[path] {
+			failed = append(failed, fmt.Sprintf("%s: unexpected ledger path", path))
+			continue
+		}
 		var err error
 		if data == nil {
 			if err = os.Remove(path); os.IsNotExist(err) {
 				err = nil
 			}
-		} else if cur, rerr := os.ReadFile(path); rerr != nil || !bytes.Equal(cur, data) {
-			tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-			if err = writeFileSynced(tmp, data); err == nil {
-				if err = os.Rename(tmp, path); err != nil {
-					_ = os.Remove(tmp)
-				}
-			} else {
-				_ = os.Remove(tmp)
-			}
+		} else if cur, rerr := os.ReadFile(path); rerr != nil || !bytes.Equal(cur, data) { // #nosec G304 -- The path must equal one of this allocator's three fixed registry paths above.
+			err = config.WriteNewFile(path, data, 0o600)
 		}
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", path, err))
