@@ -37,8 +37,9 @@ import (
 
 // scheduleCmd is the parent command for schedule management.
 var scheduleCmd = &cobra.Command{
-	Use:   "schedule",
-	Short: "Manage evidence collection schedules",
+	Use:          "schedule",
+	SilenceUsage: true,
+	Short:        "Manage evidence collection schedules",
 	Long: `Manage cron-based evidence collection schedules.
 
 Schedules define when evidence collection tasks run automatically.
@@ -117,12 +118,13 @@ Exit codes:
   0  every schedule that ran succeeded (skipped schedules are not failures)
   1  partial failure: at least one schedule had a failing task; the others ran
   2  config error: bad flag value, unknown schedule, or unreadable config`,
-	Args: cobra.MaximumNArgs(1),
+	Args: configArgs(cobra.MaximumNArgs(1)),
 	RunE: runScheduleRun,
 }
 
 func init() {
 	scheduleStatusCmd.Flags().String("output", "", "output format: json (default: human text)")
+	scheduleCmd.SetFlagErrorFunc(configFlagError)
 	rootCmd.AddCommand(scheduleCmd)
 	scheduleCmd.AddCommand(scheduleListCmd)
 	scheduleCmd.AddCommand(scheduleStatusCmd)
@@ -150,7 +152,7 @@ func scheduleStateDir(cfg *config.Config) string {
 func loadScheduler() (*scheduler.Scheduler, error) {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil, fmt.Errorf("loading config: %w", err)
+		return nil, configError(fmt.Errorf("loading config: %w", err))
 	}
 
 	if err := scheduler.ValidateConfig(cfg.Schedules); err != nil {
@@ -163,7 +165,7 @@ func loadScheduler() (*scheduler.Scheduler, error) {
 
 	periods, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, time.Now().UTC())
 	if err != nil {
-		return nil, fmt.Errorf("loading audit periods: %w", err)
+		return nil, configError(fmt.Errorf("loading audit periods: %w", err))
 	}
 	s.SetAuditPeriods(periods)
 	return s, nil
@@ -219,7 +221,10 @@ type scheduleRunRecord struct {
 func runScheduleList(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return configError(fmt.Errorf("loading config: %w", err))
+	}
+	if err := scheduler.ValidateConfig(cfg.Schedules); err != nil {
+		return configError(err)
 	}
 
 	schedules := cfg.Schedules.Schedules
@@ -281,7 +286,7 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 func runScheduleStatus(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
+		return configError(fmt.Errorf("loading config: %w", err))
 	}
 
 	s, err := loadScheduler()
@@ -679,15 +684,14 @@ func runScheduleRun(cmd *cobra.Command, args []string) error {
 	if len(names) > 0 && (eventName != "" || controlRef != "") {
 		return configError(fmt.Errorf("a schedule name cannot be combined with --event or --control"))
 	}
-	if parallelFlag < 0 {
+	if cmd.Flags().Changed("parallel") && parallelFlag < 1 {
 		return configError(fmt.Errorf("--parallel must be 1 or more, got %d", parallelFlag))
 	}
 	asJSON := format == "json"
-	cmd.SilenceUsage = true
 
 	s, err := loadScheduler()
 	if err != nil {
-		return configError(err)
+		return err
 	}
 	cfg, err := config.Load()
 	if err != nil {

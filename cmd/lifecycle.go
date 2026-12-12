@@ -37,8 +37,9 @@ var validEntityTypes = map[string]bool{
 
 // lifecycleCmd is the parent command for lifecycle management.
 var lifecycleCmd = &cobra.Command{
-	Use:   "lifecycle",
-	Short: "Manage compliance entity lifecycles",
+	Use:          "lifecycle",
+	SilenceUsage: true,
+	Short:        "Manage compliance entity lifecycles",
 	Long: `Manage lifecycle states for compliance entities (policies, controls, evidence tasks, audit periods).
 
 Each entity type has a defined state machine with valid states and transitions.
@@ -77,7 +78,7 @@ each control it links to; policies and unlinked tasks are under "(none)".
 Audit periods are not counted. Empty scope prints "n/a".
 
 Exit codes: 0 status shown, 2 config error (bad filter, unreadable config).`,
-	Args: cobra.MaximumNArgs(1),
+	Args: configArgs(cobra.MaximumNArgs(1)),
 	RunE: runLifecycleStatus,
 }
 
@@ -92,7 +93,7 @@ Policy, control, and evidence task state is persisted on the entity.
 Audit period state is persisted in the period store.
 
 Valid entity types: policy, control, evidence_task, audit_period`,
-	Args: cobra.ExactArgs(3),
+	Args: configArgs(cobra.ExactArgs(3)),
 	RunE: runLifecycleTransition,
 }
 
@@ -101,6 +102,7 @@ func init() {
 	lifecycleStatusCmd.Flags().String("framework", "", "only entities of this framework")
 	lifecycleStatusCmd.Flags().String("state", "", "only entities in this lifecycle state")
 	lifecycleStatusCmd.Flags().String("output", "", "output format: json (default: human text)")
+	lifecycleCmd.SetFlagErrorFunc(configFlagError)
 	rootCmd.AddCommand(lifecycleCmd)
 	lifecycleCmd.AddCommand(lifecycleStatusCmd)
 	lifecycleCmd.AddCommand(lifecycleTransitionCmd)
@@ -146,16 +148,16 @@ func runLifecycleStatus(cmd *cobra.Command, args []string) error {
 		return configError(fmt.Errorf("unsupported --output %q (want json)", format))
 	}
 	f.asJSON = format == "json"
-	cmd.SilenceUsage = true
 	if f.asJSON || f.any() {
 		return runLifecycleStatusFiltered(cmd, entityTypes, f)
 	}
 
 	// Load config and storage once for all entity types.
-	var store *storage.Storage
-	if cfg, err := config.Load(); err == nil {
-		store, _ = storage.NewStorage(cfg.Storage)
+	cfg, err := config.Load()
+	if err != nil {
+		return configError(fmt.Errorf("failed to load config: %w", err))
 	}
+	store, _ := storage.NewStorage(cfg.Storage)
 
 	for i, et := range entityTypes {
 		if err := printStateMachine(cmd, et); err != nil {
@@ -287,13 +289,13 @@ func printEntityStates(cmd *cobra.Command, entityType string, store *storage.Sto
 func printAuditPeriodStates(cmd *cobra.Command) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return nil
+		return configError(fmt.Errorf("failed to load config: %w", err))
 	}
 
 	stateDir := scheduleStateDir(cfg)
 	now := time.Now().UTC()
 	if _, err := scheduler.LoadAuditPeriods(cfg.Lifecycle.AuditPeriods, stateDir, now); err != nil {
-		return fmt.Errorf("loading audit periods: %w", err)
+		return configError(fmt.Errorf("loading audit periods: %w", err))
 	}
 
 	store := lifecycle.NewPeriodStore(stateDir)

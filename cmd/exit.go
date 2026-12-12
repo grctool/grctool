@@ -15,7 +15,11 @@
 
 package cmd
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/spf13/cobra"
+)
 
 // Exit codes shared by commands that follow the GRCTool convention.
 const (
@@ -56,4 +60,14 @@ func ExitCodeFor(err error) int {
 		return ee.Code
 	}
 	return ExitPartialFailure
+}
+
+// configFlagError reports a bad flag or flag value as a config error. Set it
+// on a command with SetFlagErrorFunc; subcommands inherit it.
+func configFlagError(_ *cobra.Command, err error) error { return configError(err) }
+
+// configArgs wraps a positional-argument validator so a bad argument count is
+// a config error.
+func configArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error { return configError(v(cmd, args)) }
 }

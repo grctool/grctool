@@ -176,3 +176,39 @@ func TestFEAT003_LifecycleStatusFilters(t *testing.T) {
 		})
 	}
 }
+
+// Review finding 2: every invocation error in these commands is a config error (2).
+func TestFEAT003_InvocationErrorsExitTwo(t *testing.T) {
+	dir := feat003Workspace(t)
+	for name, args := range map[string][]string{
+		"bad flag value":         {"schedule", "run", "healthy", "--parallel", "abc"},
+		"unknown flag":           {"schedule", "run", "healthy", "--no-such-flag"},
+		"too many args":          {"schedule", "run", "a", "b"},
+		"parallel zero":          {"schedule", "run", "healthy", "--force", "--parallel", "0"},
+		"lifecycle too many":     {"lifecycle", "status", "policy", "control"},
+		"lifecycle unknown flag": {"lifecycle", "status", "--bogus"},
+		"transition arg count":   {"lifecycle", "transition", "policy"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, code := runGrctool(t, dir, args...)
+			assert.Equal(t, 2, code, "stdout: %s\nstderr: %s", stdout, stderr)
+		})
+	}
+
+	broken := t.TempDir()
+	bad := strings.ReplaceAll(feat003Config, "__DATA__", filepath.Join(broken, "data")) + `
+    - {name: bad, start: "not-a-date", end: "2026-12-31"}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(broken, ".grctool.yaml"), []byte(bad), 0o600))
+	for name, args := range map[string][]string{
+		"schedule status bad period":  {"schedule", "status"},
+		"schedule list bad period":    {"schedule", "list"},
+		"lifecycle status bad period": {"lifecycle", "status"},
+		"lifecycle typed bad period":  {"lifecycle", "status", "audit_period"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdout, stderr, code := runGrctool(t, broken, args...)
+			assert.Equal(t, 2, code, "stdout: %s\nstderr: %s", stdout, stderr)
+		})
+	}
+}

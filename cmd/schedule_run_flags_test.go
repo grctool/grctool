@@ -109,6 +109,7 @@ func runSchedule(t *testing.T, args []string, flags map[string]string) (string, 
 		for _, k := range []string{"dry-run", "force", "output", "event", "control", "parallel"} {
 			f := scheduleRunCmd.Flags().Lookup(k)
 			_ = scheduleRunCmd.Flags().Set(k, f.DefValue)
+			f.Changed = false
 		}
 		if sv, ok := scheduleRunCmd.Flags().Lookup("schedule").Value.(pflag.SliceValue); ok {
 			_ = sv.Replace(nil)
@@ -337,6 +338,7 @@ func TestScheduleRun_ConfigErrorsExitTwo(t *testing.T) {
 		"unknown positional":  {[]string{"nope"}, nil, `schedule "nope" not found`},
 		"unknown --schedule":  {nil, map[string]string{"schedule": "nightly,nope"}, `schedule "nope" not found`},
 		"negative --parallel": {[]string{"nightly"}, map[string]string{"parallel": "-1"}, "--parallel must be 1 or more"},
+		"zero --parallel":     {[]string{"nightly"}, map[string]string{"parallel": "0"}, "--parallel must be 1 or more"},
 		"bad output":          {nil, map[string]string{"output": "xml"}, "unsupported --output"},
 		"event and control":   {nil, map[string]string{"event": "x", "control": "y"}, "cannot be combined"},
 		"schedule with event": {nil, map[string]string{"schedule": "nightly", "event": "post_sync"}, "cannot be combined"},
