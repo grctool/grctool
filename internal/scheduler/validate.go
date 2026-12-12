@@ -72,9 +72,21 @@ func ValidateConfig(cfg config.SchedulesConfig) error {
 			problems = append(problems, fmt.Sprintf("%s: unknown trigger %q (want periodic, event, or manual)", label, sc.Trigger))
 		}
 	}
-	for _, m := range cfg.TaskMappings {
-		if m.Schedule != "" && !names[m.Schedule] {
-			problems = append(problems, fmt.Sprintf("task mapping %q: unknown schedule %q", m.TaskRef, m.Schedule))
+	for i, m := range cfg.TaskMappings {
+		label := fmt.Sprintf("task mapping %q", m.TaskRef)
+		switch {
+		case strings.TrimSpace(m.TaskRef) == "" && !m.IsGroup():
+			label = fmt.Sprintf("task_mappings[%d]", i)
+			problems = append(problems, label+": needs task_ref, or family, framework, or tag")
+		case strings.TrimSpace(m.TaskRef) != "" && m.IsGroup():
+			problems = append(problems, label+": task_ref cannot be combined with family, framework, or tag")
+		case strings.TrimSpace(m.TaskRef) == "":
+			label = fmt.Sprintf("task mapping %d (group)", i)
+		}
+		for _, n := range m.ScheduleNames() {
+			if !names[n] {
+				problems = append(problems, fmt.Sprintf("%s: unknown schedule %q", label, n))
+			}
 		}
 	}
 	if cfg.Parallel < 0 {

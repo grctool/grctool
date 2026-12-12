@@ -58,6 +58,9 @@ func TestValidateConfig(t *testing.T) {
 		TaskMappings: []config.TaskMappingConfig{{TaskRef: "ET-1", Schedule: "a"}, {TaskRef: "ET-2"}},
 		Parallel:     2,
 	}
+	ok.TaskMappings = append(ok.TaskMappings,
+		config.TaskMappingConfig{TaskRef: "ET-3", Schedules: []string{"a", "b"}},
+		config.TaskMappingConfig{Family: "CC", Framework: "SOC2", Schedule: "a", Schedules: []string{"b"}})
 	require.NoError(t, ValidateConfig(ok))
 	require.NoError(t, ValidateConfig(config.SchedulesConfig{}))
 
@@ -65,14 +68,17 @@ func TestValidateConfig(t *testing.T) {
 		cfg  config.SchedulesConfig
 		want []string
 	}{
-		"bad cron":      {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "* * *"}}}, []string{`schedule "a"`, "5 fields"}},
-		"missing cron":  {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a"}}}, []string{"cron is required"}},
-		"missing name":  {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Cron: "daily"}}}, []string{"name is required"}},
-		"duplicate":     {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "daily"}, {Name: "a", Cron: "daily"}}}, []string{"duplicate name"}},
-		"bad trigger":   {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Trigger: "whenever"}}}, []string{`unknown trigger "whenever"`}},
-		"event no name": {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Trigger: "event"}}}, []string{"event is required"}},
-		"mapping":       {config.SchedulesConfig{TaskMappings: []config.TaskMappingConfig{{TaskRef: "ET-1", Schedule: "gone"}}}, []string{`unknown schedule "gone"`}},
-		"parallel":      {config.SchedulesConfig{Parallel: -1}, []string{"schedules.parallel"}},
+		"bad cron":       {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "* * *"}}}, []string{`schedule "a"`, "5 fields"}},
+		"missing cron":   {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a"}}}, []string{"cron is required"}},
+		"missing name":   {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Cron: "daily"}}}, []string{"name is required"}},
+		"duplicate":      {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "daily"}, {Name: "a", Cron: "daily"}}}, []string{"duplicate name"}},
+		"bad trigger":    {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Trigger: "whenever"}}}, []string{`unknown trigger "whenever"`}},
+		"event no name":  {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Trigger: "event"}}}, []string{"event is required"}},
+		"mapping":        {config.SchedulesConfig{TaskMappings: []config.TaskMappingConfig{{TaskRef: "ET-1", Schedule: "gone"}}}, []string{`unknown schedule "gone"`}},
+		"mapping empty":  {config.SchedulesConfig{TaskMappings: []config.TaskMappingConfig{{Tools: []string{"x"}}}}, []string{"needs task_ref, or family, framework, or tag"}},
+		"mapping both":   {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "daily"}}, TaskMappings: []config.TaskMappingConfig{{TaskRef: "ET-1", Tag: "x", Schedule: "a"}}}, []string{"cannot be combined"}},
+		"schedules list": {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "daily"}}, TaskMappings: []config.TaskMappingConfig{{Family: "CC", Schedules: []string{"a", "gone"}}}}, []string{`unknown schedule "gone"`}},
+		"parallel":       {config.SchedulesConfig{Parallel: -1}, []string{"schedules.parallel"}},
 		"reports all": {config.SchedulesConfig{Schedules: []config.ScheduleConfig{{Name: "a", Cron: "x"}, {Name: "b", Trigger: "nope"}}},
 			[]string{`schedule "a"`, `schedule "b"`}},
 	}

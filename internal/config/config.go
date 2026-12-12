@@ -84,10 +84,43 @@ type AuditPeriodConfig struct {
 }
 
 // TaskMappingConfig maps an evidence task to the tools that collect its evidence.
+//
+// An entry names one task with task_ref, or a group of tasks with any of
+// family, framework, and tag (all that are set must match). It runs under every
+// schedule named by schedule and schedules together. An entry with task_ref
+// takes precedence over a group entry for the same task and schedule.
 type TaskMappingConfig struct {
-	TaskRef  string   `yaml:"task_ref" mapstructure:"task_ref"`
+	TaskRef  string   `yaml:"task_ref,omitempty" mapstructure:"task_ref"`
 	Tools    []string `yaml:"tools" mapstructure:"tools"`
 	Schedule string   `yaml:"schedule,omitempty" mapstructure:"schedule"`
+	// Schedules lists more schedules for the same mapping. It adds to Schedule.
+	Schedules []string `yaml:"schedules,omitempty" mapstructure:"schedules"`
+	// Family selects tasks linked to a control of this family, such as CC.
+	Family string `yaml:"family,omitempty" mapstructure:"family"`
+	// Framework selects tasks of this framework, such as SOC2.
+	Framework string `yaml:"framework,omitempty" mapstructure:"framework"`
+	// Tag selects tasks carrying this tag.
+	Tag string `yaml:"tag,omitempty" mapstructure:"tag"`
+}
+
+// ScheduleNames returns the schedules the mapping belongs to: Schedule and
+// Schedules, trimmed, without blanks or repeats, in order.
+func (m TaskMappingConfig) ScheduleNames() []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, n := range append([]string{m.Schedule}, m.Schedules...) {
+		n = strings.TrimSpace(n)
+		if n != "" && !seen[n] {
+			seen[n] = true
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+// IsGroup reports whether the mapping selects tasks by family, framework, or tag.
+func (m TaskMappingConfig) IsGroup() bool {
+	return strings.TrimSpace(m.Family) != "" || strings.TrimSpace(m.Framework) != "" || strings.TrimSpace(m.Tag) != ""
 }
 
 // SchedulesConfig holds configuration for all scheduled tasks

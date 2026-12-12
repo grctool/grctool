@@ -78,11 +78,18 @@ type stubExecutor struct {
 	mu   sync.Mutex
 	ran  []string
 	hook func()
+	// record keeps "task_ref:tool" for each call in calls, sorted by arrival.
+	record bool
+	calls  []string
 }
 
-func (s *stubExecutor) exec(_ context.Context, tool string, _ map[string]interface{}) (string, error) {
+func (s *stubExecutor) exec(_ context.Context, tool string, params map[string]interface{}) (string, error) {
 	s.mu.Lock()
 	s.ran = append(s.ran, tool)
+	if s.record {
+		ref, _ := params["task_ref"].(string)
+		s.calls = append(s.calls, ref+":"+tool)
+	}
 	s.mu.Unlock()
 	if s.hook != nil {
 		s.hook()

@@ -446,26 +446,21 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 		return
 	}
 
-	grouping := groupEvidenceTasks(cfg, tasks, now)
+	grouping := groupEvidenceTasks(cfg, tasks, loadTaskMappings(cfg), now)
 	if grouping == nil {
 		return
 	}
 	printTaskGrouping(out, grouping)
 }
 
-// taskScheduleName is the schedule a task's tool mapping names, or "".
+// taskScheduleName lists the schedules the explicit task_ref mappings give a task.
 func taskScheduleName(cfg *config.Config, ref string) string {
-	for _, m := range cfg.Schedules.TaskMappings {
-		if lifecycle.CanonicalTaskKey(m.TaskRef) == lifecycle.CanonicalTaskKey(ref) {
-			return m.Schedule
-		}
-	}
-	return ""
+	return scheduleNamesFor(resolveTaskMappings(cfg.Schedules.TaskMappings, nil, nil), ref)
 }
 
 // groupEvidenceTasks groups scheduled evidence tasks by due urgency.
 // It returns nil when no task has a due date.
-func groupEvidenceTasks(cfg *config.Config, tasks []domain.EvidenceTask, now time.Time) *scheduler.TaskDueGrouping {
+func groupEvidenceTasks(cfg *config.Config, tasks []domain.EvidenceTask, mappings []scheduler.TaskToolMapping, now time.Time) *scheduler.TaskDueGrouping {
 	var details []scheduler.TaskDueDetail
 	for _, t := range tasks {
 		ref := t.ReferenceID
@@ -479,7 +474,7 @@ func groupEvidenceTasks(cfg *config.Config, tasks []domain.EvidenceTask, now tim
 		details = append(details, scheduler.TaskDueDetail{
 			TaskRef:       ref,
 			TaskName:      t.Name,
-			Schedule:      taskScheduleName(cfg, ref),
+			Schedule:      scheduleNamesFor(mappings, ref),
 			LastCollected: t.LastCollected,
 			Category:      category,
 			DueDate:       t.NextDue,
@@ -657,7 +652,7 @@ func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Sch
 
 	if store, err := storage.NewStorage(cfg.Storage); err == nil {
 		if tasks, err := store.GetAllEvidenceTasks(); err == nil {
-			report.Tasks = groupEvidenceTasks(cfg, tasks, now)
+			report.Tasks = groupEvidenceTasks(cfg, tasks, loadTaskMappings(cfg), now)
 		}
 		if policies, err := store.GetAllPolicies(); err == nil {
 			if items := scheduler.PolicyReviewsDue(policies, cfg.Lifecycle.PolicyReviewCadence, cfg.Lifecycle.PolicyReviewReminder, now); items != nil {
@@ -1101,14 +1096,7 @@ func loadOrchestrator(_ *scheduler.Scheduler) *scheduler.Orchestrator {
 		return scheduler.NewOrchestrator(nil, log)
 	}
 
-	var mappings []scheduler.TaskToolMapping
-	for _, tm := range cfg.Schedules.TaskMappings {
-		mappings = append(mappings, scheduler.TaskToolMapping{
-			TaskRef:  tm.TaskRef,
-			Tools:    tm.Tools,
-			Schedule: tm.Schedule,
-		})
-	}
+	mappings := loadTaskMappings(cfg)
 
 	return scheduler.NewOrchestrator(mappings, log)
 }

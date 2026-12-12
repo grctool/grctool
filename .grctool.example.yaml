@@ -145,10 +145,20 @@ schedules:
       trigger: event
       event: post_sync
       scope: evidence
+  # A mapping names one task (task_ref) or a group (family, framework, tag;
+  # all that are set must match), and one or more schedules. task_ref wins over
+  # a group for the same task and schedule.
   task_mappings:
     - task_ref: ET-0001
       tools: []
       schedule: nightly
+    # - task_ref: ET-0002
+    #   tools: ["evidence-task-details"]
+    #   schedules: [nightly, after-sync]
+    # - framework: SOC2
+    #   family: CC
+    #   tools: ["evidence-task-details"]
+    #   schedule: nightly
 
 # Audit periods group evidence collection into a review cycle. A period that
 # lists tasks scopes those tasks plus their controls and policies; a schedule
