@@ -142,7 +142,11 @@ func TestSaveState_ReadOnly_Dir(t *testing.T) {
 	if err := os.Chmod(dir, 0o444); err != nil {
 		t.Fatalf("failed to chmod: %v", err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
 
 	cfgs := []config.ScheduleConfig{}
 	s := NewScheduler(cfgs, dir, testhelpers.NewStubLogger())

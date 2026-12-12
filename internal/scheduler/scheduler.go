@@ -179,12 +179,12 @@ func (s *Scheduler) SchedulesForEvent(event string) []Schedule {
 // updateState loads the schedule state, applies fn, and saves it while holding
 // a cross-process lock, so concurrent MarkCompleted and MarkFailed calls, in
 // this or another grctool process, cannot overwrite each other.
-func (s *Scheduler) updateState(fn func(*SchedulerState)) error {
+func (s *Scheduler) updateState(fn func(*SchedulerState)) (resultErr error) {
 	lock, err := filelock.Acquire(s.statePath()+".lock", filelock.DefaultTimeout)
 	if err != nil {
 		return err
 	}
-	defer lock.Release()
+	defer lock.ReleaseInto(&resultErr)
 	state, err := s.LoadState()
 	if err != nil {
 		return fmt.Errorf("loading state: %w", err)
