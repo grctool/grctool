@@ -285,17 +285,17 @@ func (us *Storage) AddSubmissionHistoryToSubfolder(taskRef, window string, entry
 	}
 	defer lock.Release()
 	metadataDir := filepath.Join(us.getEvidenceSubfolderDir(taskRef, window, subfolder), submissionMetadataDir)
-	if err := os.MkdirAll(metadataDir, 0700); err != nil {
-		return fmt.Errorf("create submission metadata directory: %w", err)
+	if mkdirErr := os.MkdirAll(metadataDir, 0700); mkdirErr != nil {
+		return fmt.Errorf("create submission metadata directory: %w", mkdirErr)
 	}
 	path := filepath.Join(metadataDir, historyFilename)
 	history := &models.SubmissionHistory{TaskRef: taskRef, Window: window}
-	if data, err := os.ReadFile(path); err == nil {
-		if err := yaml.Unmarshal(data, history); err != nil {
-			return fmt.Errorf("decode submission history: %w", err)
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		if unmarshalErr := yaml.Unmarshal(data, history); unmarshalErr != nil {
+			return fmt.Errorf("decode submission history: %w", unmarshalErr)
 		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("read submission history: %w", err)
+	} else if !os.IsNotExist(readErr) {
+		return fmt.Errorf("read submission history: %w", readErr)
 	}
 	for _, previous := range history.Entries {
 		if previous.SubmissionID == entry.SubmissionID && previous.SubmittedBy == entry.SubmittedBy {

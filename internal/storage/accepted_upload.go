@@ -40,8 +40,8 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 		return file, fmt.Errorf("%s is not a readable regular file", file.Filename)
 	}
 	cache := us.uploadCache(taskRef, window)
-	if err := os.MkdirAll(cache, 0700); err != nil {
-		return file, err
+	if mkdirErr := os.MkdirAll(cache, 0700); mkdirErr != nil {
+		return file, mkdirErr
 	}
 	tmp, err := os.CreateTemp(cache, ".snapshot-*")
 	if err != nil {
@@ -50,16 +50,16 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	defer os.Remove(tmp.Name())
 	hash := sha256.New()
 	size, copyErr := io.Copy(io.MultiWriter(tmp, hash), source)
-	if err := errors.Join(copyErr, tmp.Sync(), tmp.Close()); err != nil {
-		return file, err
+	if joinErr := errors.Join(copyErr, tmp.Sync(), tmp.Close()); joinErr != nil {
+		return file, joinErr
 	}
 	file.SizeBytes, file.ChecksumSHA256 = size, hex.EncodeToString(hash.Sum(nil))
 	dest := us.uploadSnapshot(taskRef, window, file.Filename, file.ChecksumSHA256)
-	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-		return file, err
+	if mkdirErr := os.MkdirAll(filepath.Dir(dest), 0700); mkdirErr != nil {
+		return file, mkdirErr
 	}
-	if err := os.Rename(tmp.Name(), dest); err != nil {
-		return file, err
+	if renameErr := os.Rename(tmp.Name(), dest); renameErr != nil {
+		return file, renameErr
 	}
 	file.RelativePath, err = filepath.Rel(us.dataDir, dest)
 	return file, err
@@ -152,11 +152,11 @@ func (us *Storage) copyAcceptedSnapshot(snapshot, dest, digest string) error {
 			return os.ErrExist
 		}
 		// Protect an unrelated replacement, even if an old receipt is present.
-		if err := compareArchivePrefix(snapshot, dest); err != nil {
-			return err
+		if compareErr := compareArchivePrefix(snapshot, dest); compareErr != nil {
+			return compareErr
 		}
-		if err := os.Remove(dest); err != nil {
-			return err
+		if removeErr := os.Remove(dest); removeErr != nil {
+			return removeErr
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -166,8 +166,8 @@ func (us *Storage) copyAcceptedSnapshot(snapshot, dest, digest string) error {
 		return err
 	}
 	defer source.Close()
-	if err := publishSubmissionMetadata(receipt, []byte(digest)); err != nil {
-		return err
+	if publishErr := publishSubmissionMetadata(receipt, []byte(digest)); publishErr != nil {
+		return publishErr
 	}
 	target, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -175,8 +175,8 @@ func (us *Storage) copyAcceptedSnapshot(snapshot, dest, digest string) error {
 		return err
 	}
 	_, copyErr := io.Copy(target, source)
-	if err := errors.Join(copyErr, target.Sync(), target.Close()); err != nil {
-		return err
+	if joinErr := errors.Join(copyErr, target.Sync(), target.Close()); joinErr != nil {
+		return joinErr
 	}
 	actual, err := us.CalculateFileChecksum(dest)
 	if err != nil {
@@ -320,7 +320,7 @@ func cleanCache(cache string, drop func(path, digest, filename string) (bool, er
 		dir := filepath.Join(cache, digest.Name())
 		if !digest.IsDir() {
 			if suffix, ok := strings.CutPrefix(digest.Name(), ".snapshot-"); ok && digest.Type().IsRegular() {
-				if _, err := strconv.ParseUint(suffix, 10, 64); err == nil {
+				if _, parseErr := strconv.ParseUint(suffix, 10, 64); parseErr == nil {
 					if err := os.Remove(dir); err != nil {
 						return err
 					}
@@ -328,11 +328,11 @@ func cleanCache(cache string, drop func(path, digest, filename string) (bool, er
 			}
 			continue
 		}
-		if raw, err := hex.DecodeString(digest.Name()); err != nil || len(raw) != sha256.Size {
+		if raw, decodeErr := hex.DecodeString(digest.Name()); decodeErr != nil || len(raw) != sha256.Size {
 			continue
 		}
-		if _, err := cleanSnapshots(dir, "", digest.Name(), drop); err != nil {
-			return err
+		if _, cleanupErr := cleanSnapshots(dir, "", digest.Name(), drop); cleanupErr != nil {
+			return cleanupErr
 		}
 	}
 	entries, err := os.ReadDir(cache)
