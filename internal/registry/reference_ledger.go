@@ -80,6 +80,19 @@ type ledgerSpec struct {
 
 	// sortNumber returns the number used to order entries in the ledger file.
 	sortNumber func(reference string) int
+
+	// key, when set, replaces ReferenceKey as the comparison key. Two
+	// references with the same key are one reference. The spelling a user
+	// typed is stored as given; only comparisons use the key.
+	key func(reference string) string
+}
+
+// k returns the comparison key of a reference for this spec.
+func (l *referenceLedger) k(reference string) string {
+	if l.spec.key != nil {
+		return l.spec.key(reference)
+	}
+	return ReferenceKey(reference)
 }
 
 // referenceLedger is the append-only allocation ledger shared by every entity
@@ -105,6 +118,7 @@ type referenceLedger struct {
 	retired    map[string]*LedgerEntry // Retired reference -> last known entry of its owner
 	conflicts  []ReferenceConflict     // Rejected reassignment attempts, in detection order
 	nextRefNum int                     // Next candidate reference number
+	dirty      bool                    // State changed since the last save
 	log        logger.Logger           // Optional explicit logger
 }
 
@@ -222,12 +236,12 @@ func (l *referenceLedger) load() error {
 
 		// Reject rows that would rebind an already-loaded allocation.
 		if existing, exists := l.entries[entityID]; exists {
-			if existing.Reference != reference {
+			if l.k(existing.Reference) != l.k(reference) {
 				l.recordConflictLocked(ReferenceConflict{
 					TaskID:             entityID,
 					ExistingReference:  existing.Reference,
 					AttemptedReference: reference,
-					HolderTaskID:       l.allocated[reference],
+					HolderTaskID:       l.allocated[l.k(reference)],
 					Reason:             ReasonRebindEntity,
 				})
 			}
@@ -235,7 +249,7 @@ func (l *referenceLedger) load() error {
 		}
 		// A reference already allocated to a different entity is never rebound,
 		// whether that entity is still live or the reference is retired.
-		if holder, exists := l.allocated[reference]; exists && holder != entityID {
+		if holder, exists := l.allocated[l.k(reference)]; exists && holder != entityID {
 			l.recordConflictLocked(ReferenceConflict{
 				TaskID:             entityID,
 				ExistingReference:  "",
@@ -268,11 +282,11 @@ func (l *referenceLedger) loadRetiredLocked(entry *LedgerEntry) {
 	}
 
 	// A live binding for this reference always wins over a retirement row.
-	if _, live := l.references[entry.Reference]; live {
+	if _, live := l.references[l.k(entry.Reference)]; live {
 		return
 	}
 
-	if holder, exists := l.allocated[entry.Reference]; exists && holder != entry.EntityID {
+	if holder, exists := l.allocated[l.k(entry.Reference)]; exists && holder != entry.EntityID {
 		l.recordConflictLocked(ReferenceConflict{
 			TaskID:             entry.EntityID,
 			ExistingReference:  "",
@@ -283,8 +297,8 @@ func (l *referenceLedger) loadRetiredLocked(entry *LedgerEntry) {
 		return
 	}
 
-	l.allocated[entry.Reference] = entry.EntityID
-	l.retired[entry.Reference] = entry
+	l.allocated[l.k(entry.Reference)] = entry.EntityID
+	l.retired[l.k(entry.Reference)] = entry
 	l.advanceAllocationLocked(entry.Reference)
 }
 
@@ -335,15 +349,29 @@ func (l *referenceLedger) save() error {
 		return fmt.Errorf("failed to flush registry: %w", err)
 	}
 
-	tmp := l.filePath + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0644); err != nil {
+	tmp := fmt.Sprintf("%s.%d.tmp", l.filePath, os.Getpid())
+	if err := writeFileSynced(tmp, buf.Bytes()); err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to write registry temp file: %w", err)
 	}
 	if err := os.Rename(tmp, l.filePath); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to replace registry file: %w", err)
 	}
+	l.dirty = false
 	return nil
+}
+
+// saveIfDirty saves the ledger only when something changed since it was loaded
+// or last saved.
+func (l *referenceLedger) saveIfDirty() error {
+	l.mu.RLock()
+	dirty := l.dirty
+	l.mu.RUnlock()
+	if !dirty {
+		return nil
+	}
+	return l.save()
 }
 
 // register binds entityID to its authoritative native reference and returns it.
@@ -365,17 +393,18 @@ func (l *referenceLedger) registerLocked(entityID, claimed string, info entityIn
 
 	// Known entity: its native reference is already allocated and immutable.
 	if entry, exists := l.entries[entityID]; exists {
-		if claimed != "" && claimed != entry.Reference {
+		if claimed != "" && l.k(claimed) != l.k(entry.Reference) {
 			return entry.Reference, l.recordConflictLocked(ReferenceConflict{
 				TaskID:             entityID,
 				ExistingReference:  entry.Reference,
 				AttemptedReference: claimed,
-				HolderTaskID:       l.allocated[claimed],
+				HolderTaskID:       l.allocated[l.k(claimed)],
 				Reason:             ReasonRebindEntity,
 			})
 		}
 
 		// Update existing entry metadata (the reference is never touched)
+		l.dirty = true
 		entry.Name = info.Name
 		entry.Framework = info.Framework
 		entry.Status = info.Status
@@ -386,7 +415,7 @@ func (l *referenceLedger) registerLocked(entityID, claimed string, info entityIn
 	// the ledger is rebuilt from entities that were allocated in an earlier
 	// run: re-record the existing allocation instead of handing out a new one.
 	if claimed != "" {
-		holder, isAllocated := l.allocated[claimed]
+		holder, isAllocated := l.allocated[l.k(claimed)]
 
 		switch {
 		case isAllocated && holder != entityID:
@@ -414,6 +443,7 @@ func (l *referenceLedger) registerLocked(entityID, claimed string, info entityIn
 
 		default:
 			l.bindLocked(entityID, claimed, info)
+			l.advanceAllocationLocked(claimed)
 			return claimed, nil
 		}
 	}
@@ -435,13 +465,81 @@ func (l *referenceLedger) bindLocked(entityID, reference string, info entityInfo
 		Status:    info.Status,
 	}
 
+	l.dirty = true
 	l.entries[entityID] = entry
-	l.references[reference] = entityID
-	l.allocated[reference] = entityID
+	l.references[l.k(reference)] = entityID
+	l.allocated[l.k(reference)] = entityID
 
 	// The reference is live again, so it is no longer retired. The allocation
 	// itself is untouched: it stays bound to this same entity either way.
-	delete(l.retired, reference)
+	delete(l.retired, l.k(reference))
+}
+
+// bindExisting records the reference an entity on disk already carries. A
+// claim that is not well-formed is ignored (the file keeps what it says; the
+// ledger does not spend a reference on it). A claim held by another entity is
+// rejected and reported; unlike register, no replacement reference is
+// allocated.
+func (l *referenceLedger) bindExisting(entityID, claimed string, info entityInfo) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	claimed = strings.TrimSpace(claimed)
+	if entityID == "" || claimed == "" || !l.spec.valid(claimed) {
+		return nil
+	}
+	if entry, ok := l.entries[entityID]; ok {
+		if l.k(entry.Reference) == l.k(claimed) {
+			entry.Name, entry.Framework, entry.Status = info.Name, info.Framework, info.Status
+			return nil
+		}
+		return l.recordConflictLocked(ReferenceConflict{
+			TaskID: entityID, ExistingReference: entry.Reference,
+			AttemptedReference: claimed, HolderTaskID: l.allocated[l.k(claimed)], Reason: ReasonRebindEntity,
+		})
+	}
+	if holder, taken := l.allocated[l.k(claimed)]; taken && holder != entityID {
+		if !strings.HasPrefix(holder, reservedPrefix) {
+			return l.recordConflictLocked(ReferenceConflict{
+				TaskID: entityID, AttemptedReference: claimed, HolderTaskID: holder, Reason: ReasonReferenceHeld,
+			})
+		}
+		// A reservation made for an id-less file: the file now has an id.
+		delete(l.allocated, l.k(claimed))
+		delete(l.retired, l.k(claimed))
+		l.dirty = true
+	}
+	l.bindLocked(entityID, claimed, info)
+	l.advanceAllocationLocked(claimed)
+	return nil
+}
+
+// reservedPrefix marks the synthetic owner of a reservation: a reference that
+// an entity file names (in its body or its file name) but that no ledger entity
+// owns. The reservation is persisted as a retired row, so it outlives the file.
+const reservedPrefix = "reserved:"
+
+// reserve marks references as allocated without binding them to an entity, so
+// allocation can never return them. Well-formed references only. The
+// reservation is persisted with the ledger.
+func (l *referenceLedger) reserve(references []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	for _, reference := range references {
+		reference = strings.TrimSpace(reference)
+		if reference == "" || !l.spec.valid(reference) {
+			continue
+		}
+		key := l.k(reference)
+		if _, taken := l.allocated[key]; !taken {
+			l.dirty = true
+			owner := reservedPrefix + reference
+			l.allocated[key] = owner
+			l.retired[key] = &LedgerEntry{EntityID: owner, Reference: reference}
+		}
+		l.advanceAllocationLocked(reference)
+	}
 }
 
 // allocateReferenceLocked returns the next never-allocated native reference.
@@ -450,7 +548,7 @@ func (l *referenceLedger) allocateReferenceLocked() string {
 	for {
 		reference := l.spec.format(l.nextRefNum)
 		l.nextRefNum++
-		if _, taken := l.allocated[reference]; !taken {
+		if _, taken := l.allocated[l.k(reference)]; !taken {
 			return reference
 		}
 	}
@@ -512,7 +610,7 @@ func (l *referenceLedger) entityID(reference string) (string, bool) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
-	entityID, exists := l.references[reference]
+	entityID, exists := l.references[l.k(reference)]
 	return entityID, exists
 }
 
@@ -522,7 +620,7 @@ func (l *referenceLedger) isAllocated(reference string) bool {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
-	_, exists := l.allocated[reference]
+	_, exists := l.allocated[l.k(reference)]
 	return exists
 }
 
@@ -614,6 +712,7 @@ func (l *referenceLedger) updateInfo(entityID string, info entityInfo) {
 		entry.Name = info.Name
 		entry.Framework = info.Framework
 		entry.Status = info.Status
+		l.dirty = true
 	}
 }
 
@@ -631,13 +730,14 @@ func (l *referenceLedger) remove(entityID string) bool {
 		return false
 	}
 
+	l.dirty = true
 	delete(l.entries, entityID)
-	delete(l.references, entry.Reference)
+	delete(l.references, l.k(entry.Reference))
 
 	// Retire the reference: remember its last known metadata so the retirement
 	// can be persisted and replayed on the next load.
 	retired := *entry
-	l.retired[entry.Reference] = &retired
+	l.retired[l.k(entry.Reference)] = &retired
 	return true
 }
 
@@ -732,4 +832,22 @@ func trailingNumber(reference string) int {
 		return 0
 	}
 	return num
+}
+
+// writeFileSynced writes data and flushes it to disk before returning, so the
+// rename that follows cannot publish a file whose content is still in cache.
+func writeFileSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

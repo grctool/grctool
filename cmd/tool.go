@@ -100,6 +100,17 @@ type ToolContext struct {
 	OutputWriter  tools.OutputWriter
 	Validator     *tools.Validator
 	StartTime     time.Time
+	cmd           *cobra.Command
+}
+
+// toolFailed is returned after an ok:false result has been written, so the
+// process exits non-zero. The JSON on stdout is the full report; usage text
+// would only bury it.
+func (tc *ToolContext) toolFailed(code, message string) error {
+	if tc.cmd != nil {
+		tc.cmd.SilenceUsage = true
+	}
+	return &ExitError{Code: ExitPartialFailure, Err: fmt.Errorf("tool failed (%s): %s", code, message)}
 }
 
 // NewToolContext creates a new tool context with common setup
@@ -145,6 +156,7 @@ func NewToolContext(cmd *cobra.Command, ctx context.Context) (*ToolContext, erro
 		OutputWriter:  outputWriter,
 		Validator:     validator,
 		StartTime:     startTime,
+		cmd:           cmd,
 	}
 
 	// Log tool invocation
@@ -191,7 +203,10 @@ func (tc *ToolContext) WriteError(code, message, toolName string, details map[st
 		logger.Int("duration_ms", int(duration.Milliseconds())),
 	)
 
-	return tc.OutputWriter.WriteOutput(output, quiet)
+	if err := tc.OutputWriter.WriteOutput(output, quiet); err != nil {
+		return err
+	}
+	return tc.toolFailed(code, message)
 }
 
 // WriteSuccessWithAuth writes a successful tool output including auth metadata
@@ -226,7 +241,10 @@ func (tc *ToolContext) WriteErrorWithAuth(code, message, toolName string, detail
 		logger.String("error_message", message),
 		logger.Int("duration_ms", int(duration.Milliseconds())),
 	)
-	return tc.OutputWriter.WriteOutput(output, quiet)
+	if err := tc.OutputWriter.WriteOutput(output, quiet); err != nil {
+		return err
+	}
+	return tc.toolFailed(code, message)
 }
 
 // ValidateTaskRef validates and normalizes the task reference
@@ -304,6 +322,11 @@ func ValidateAndExecuteTool(cmd *cobra.Command, toolName string, params map[stri
 		if normalized, exists := taskResult.Normalized["task_ref"]; exists {
 			toolCtx.TaskRef = normalized
 			params["task_ref"] = normalized
+			// The resolver has already accepted this reference and replaced it
+			// with the task's internal ID, which is not shaped like ET-NNNN for
+			// native tasks (local-<ns>). Do not hold that ID to the reference
+			// pattern.
+			validationRules = withoutTaskRefPattern(validationRules)
 		}
 	}
 
@@ -358,6 +381,22 @@ func ValidateAndExecuteTool(cmd *cobra.Command, toolName string, params map[stri
 	}
 
 	return toolCtx.WriteSuccess(data, toolName)
+}
+
+// withoutTaskRefPattern returns rules with the task_ref format pattern removed.
+// The input map is not modified.
+func withoutTaskRefPattern(rules map[string]tools.ValidationRule) map[string]tools.ValidationRule {
+	rule, ok := rules["task_ref"]
+	if !ok || rule.Pattern == "" {
+		return rules
+	}
+	out := make(map[string]tools.ValidationRule, len(rules))
+	for k, v := range rules {
+		out[k] = v
+	}
+	rule.Pattern = ""
+	out["task_ref"] = rule
+	return out
 }
 
 // Common validation rules for reuse across tools

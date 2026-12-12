@@ -14,6 +14,8 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
@@ -49,6 +51,13 @@ func loadRequestContext() (*config.Config, *storage.Storage, requests.Catalog, [
 		tasks = append(tasks, requests.Task{Reference: ref, Name: task.Name, Interval: task.CollectionInterval})
 	}
 	return cfg, store, cat, tasks, nil
+}
+
+// withDataLock runs fn holding the data-directory lock that the allocator
+// uses (<data_dir>/docs/.allocator.lock). It is the only lock a command
+// takes, so locks cannot be taken in different orders.
+func withDataLock(dataDir string, fn func() error) error {
+	return filelock.With(registry.LockPath(dataDir), 30*time.Second, fn)
 }
 
 func saveCatalog(dataDir string, cat requests.Catalog) error {

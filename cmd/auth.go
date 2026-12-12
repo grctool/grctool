@@ -289,7 +289,7 @@ func countCredentialFields(configData map[string]interface{}) int {
 
 func writeSecureConfig(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
 	if err := os.WriteFile(path, data, 0600); err != nil {

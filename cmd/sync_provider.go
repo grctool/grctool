@@ -460,7 +460,11 @@ func attachNativeIdentity(orch *syncengine.SyncOrchestrator, cfg *config.Config,
 	if orch == nil || cfg == nil {
 		return
 	}
-	binder, err := registry.LoadLedgerBinder(cfg.Storage.DataDir, log)
+	var scanner registry.Scanner
+	if store, serr := storage.NewStorage(cfg.Storage); serr == nil {
+		scanner = store
+	}
+	binder, err := registry.LoadLedgerBinderWithScanner(cfg.Storage.DataDir, log, scanner)
 	if err != nil {
 		if log != nil {
 			log.Warn("native identity ledgers unavailable; first-time pulls will keep provider IDs",

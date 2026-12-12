@@ -314,7 +314,7 @@ func (lds *LocalDataStore) SavePolicy(policy *domain.Policy) error {
 		"json",
 	)
 
-	return lds.fileStorage.Save(lds.policiesPath, filename[:len(filename)-5], policy)
+	return saveEntity(lds.fileStorage, lds.policiesPath, filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID })
 }
 
 func (lds *LocalDataStore) GetPolicy(id string) (*domain.Policy, error) {
@@ -353,24 +353,11 @@ func (lds *LocalDataStore) GetPolicyByReferenceAndID(referenceID, numericID stri
 }
 
 func (lds *LocalDataStore) GetAllPolicies() ([]domain.Policy, error) {
-	var policies []domain.Policy
-
-	files, err := lds.fileStorage.List(lds.policiesPath)
-	if err != nil {
-		if lds.fallbackEnabled {
-			return policies, nil // Return empty slice instead of error
-		}
-		return nil, err
+	items, _, err := loadCollection[domain.Policy](lds.fileStorage, lds.policiesPath)
+	if err != nil && lds.fallbackEnabled {
+		return nil, nil // Return empty slice instead of error
 	}
-
-	for _, file := range files {
-		var policy domain.Policy
-		if err := lds.fileStorage.Load(lds.policiesPath, file, &policy); err == nil {
-			policies = append(policies, policy)
-		}
-	}
-
-	return policies, nil
+	return items, err
 }
 
 func (lds *LocalDataStore) GetPolicySummary() (*domain.PolicySummary, error) {
@@ -407,7 +394,7 @@ func (lds *LocalDataStore) SaveControl(control *domain.Control) error {
 		"json",
 	)
 
-	return lds.fileStorage.Save(lds.controlsPath, filename[:len(filename)-5], control)
+	return saveEntity(lds.fileStorage, lds.controlsPath, filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID })
 }
 
 func (lds *LocalDataStore) GetControl(id string) (*domain.Control, error) {
@@ -446,24 +433,11 @@ func (lds *LocalDataStore) GetControlByReferenceAndID(referenceID, numericID str
 }
 
 func (lds *LocalDataStore) GetAllControls() ([]domain.Control, error) {
-	var controls []domain.Control
-
-	files, err := lds.fileStorage.List(lds.controlsPath)
-	if err != nil {
-		if lds.fallbackEnabled {
-			return controls, nil // Return empty slice instead of error
-		}
-		return nil, err
+	items, _, err := loadCollection[domain.Control](lds.fileStorage, lds.controlsPath)
+	if err != nil && lds.fallbackEnabled {
+		return nil, nil // Return empty slice instead of error
 	}
-
-	for _, file := range files {
-		var control domain.Control
-		if err := lds.fileStorage.Load(lds.controlsPath, file, &control); err == nil {
-			controls = append(controls, control)
-		}
-	}
-
-	return controls, nil
+	return items, err
 }
 
 func (lds *LocalDataStore) GetControlSummary() (*domain.ControlSummary, error) {
@@ -504,7 +478,7 @@ func (lds *LocalDataStore) SaveEvidenceTask(task *domain.EvidenceTask) error {
 		"json",
 	)
 
-	return lds.fileStorage.Save(lds.evidenceTasksPath, filename[:len(filename)-5], task)
+	return saveEntity(lds.fileStorage, lds.evidenceTasksPath, filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID })
 }
 
 // GetEvidenceTask retrieves an evidence task by ID, native reference
@@ -540,24 +514,11 @@ func (lds *LocalDataStore) GetEvidenceTaskByReferenceAndID(referenceID, numericI
 }
 
 func (lds *LocalDataStore) GetAllEvidenceTasks() ([]domain.EvidenceTask, error) {
-	var tasks []domain.EvidenceTask
-
-	files, err := lds.fileStorage.List(lds.evidenceTasksPath)
-	if err != nil {
-		if lds.fallbackEnabled {
-			return tasks, nil // Return empty slice instead of error
-		}
-		return nil, err
+	items, _, err := loadCollection[domain.EvidenceTask](lds.fileStorage, lds.evidenceTasksPath)
+	if err != nil && lds.fallbackEnabled {
+		return nil, nil // Return empty slice instead of error
 	}
-
-	for _, file := range files {
-		var task domain.EvidenceTask
-		if err := lds.fileStorage.Load(lds.evidenceTasksPath, file, &task); err == nil {
-			tasks = append(tasks, task)
-		}
-	}
-
-	return tasks, nil
+	return items, err
 }
 
 func (lds *LocalDataStore) GetEvidenceTaskSummary() (*domain.EvidenceTaskSummary, error) {

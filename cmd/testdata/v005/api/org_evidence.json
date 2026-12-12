@@ -1,0 +1,41 @@
+{
+ "max_page_size": 100,
+ "page_size": 100,
+ "num_pages": 1,
+ "page_number": 1,
+ "count": 2,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "id": 301,
+   "name": "Quarterly access review",
+   "description": "d",
+   "collection_interval": "quarter",
+   "completed": false,
+   "priority": "high",
+   "framework": "SOC2",
+   "controls": [],
+   "assignees": [],
+   "tags": [],
+   "status": "pending",
+   "created_at": "2025-01-01T00:00:00Z",
+   "updated_at": "2025-01-02T00:00:00Z"
+  },
+  {
+   "id": 302,
+   "name": "Yearly pen test",
+   "description": "d",
+   "collection_interval": "year",
+   "completed": false,
+   "priority": "low",
+   "framework": "SOC2",
+   "controls": [],
+   "assignees": [],
+   "tags": [],
+   "status": "pending",
+   "created_at": "2025-01-01T00:00:00Z",
+   "updated_at": "2025-01-02T00:00:00Z"
+  }
+ ]
+}

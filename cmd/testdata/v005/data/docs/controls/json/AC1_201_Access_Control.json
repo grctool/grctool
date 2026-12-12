@@ -1,0 +1,30 @@
+{
+  "id": "201",
+  "reference_id": "AC1",
+  "name": "Access Control",
+  "description": "b",
+  "category": "Access",
+  "framework": "SOC2",
+  "status": "implemented",
+  "is_auto_implemented": false,
+  "master_version_num": 0,
+  "master_control_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "recommended_evidence_count": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "tugboat": "201"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "tugboat": "2026-12-11T23:49:46.817184-05:00"
+    },
+    "content_hash": {
+      "tugboat": "26b33a288dcaa3c2e921a55ea215084d1ee2c51823333f5f35435847f43a2dcd"
+    }
+  }
+}

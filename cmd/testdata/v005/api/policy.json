@@ -1,0 +1,43 @@
+{
+ "max_page_size": 100,
+ "page_size": 100,
+ "num_pages": 1,
+ "page_number": 1,
+ "count": 3,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "id": 101,
+   "name": "Access Control Policy",
+   "description": "d1",
+   "framework": "SOC2",
+   "status": "published",
+   "controls": [],
+   "created_at": "2025-01-01T00:00:00Z",
+   "updated_at": "2025-01-02T00:00:00Z",
+   "master_policy_id": 36
+  },
+  {
+   "id": 102,
+   "name": "Data Retention Policy",
+   "description": "d2",
+   "framework": "SOC2",
+   "status": "published",
+   "controls": [],
+   "created_at": "2025-01-01T00:00:00Z",
+   "updated_at": "2025-01-02T00:00:00Z",
+   "master_policy_id": 40
+  },
+  {
+   "id": 103,
+   "name": "Home-grown Policy",
+   "description": "d3",
+   "framework": "SOC2",
+   "status": "draft",
+   "controls": [],
+   "created_at": "2025-01-01T00:00:00Z",
+   "updated_at": "2025-01-02T00:00:00Z"
+  }
+ ]
+}

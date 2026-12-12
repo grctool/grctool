@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
@@ -31,12 +32,12 @@ const controlRegistryComponent = "control-registry"
 // controlReferencePattern matches a well-formed control native reference: the
 // framework-derived prefixes carried in control names (AC1, AA2, CSM15) and the
 // C<n> references GRCTool allocates for controls that have none.
-var controlReferencePattern = regexp.MustCompile(`^[A-Z]{1,3}\d+$`)
+var controlReferencePattern = regexp.MustCompile(`(?i)^[A-Z]{1,4}[-.]?\d+(\.\d+)*(\(\d+\))?$`)
 
 // allocatedControlReferencePattern matches only the references this registry
 // allocates itself (C1, C42), so that framework-derived references such as AC1
 // never advance the C<n> allocation counter.
-var allocatedControlReferencePattern = regexp.MustCompile(`^C\d+$`)
+var allocatedControlReferencePattern = regexp.MustCompile(`(?i)^C\d+$`)
 
 // controlLedgerSpec is the control reference vocabulary (C<n>).
 var controlLedgerSpec = ledgerSpec{
@@ -182,6 +183,49 @@ func (r *ControlRegistry) InitializeFromControls(controls []domain.Control) {
 		_, _ = r.RegisterControlChecked(&controlsCopy[i])
 	}
 }
+
+// BindExisting records the references that controls already carry (from files
+// on disk), so no later allocation returns one. A claim held by another control
+// is returned as a conflict; malformed claims are ignored.
+func (r *ControlRegistry) BindExisting(controls []domain.Control) []ReferenceConflict {
+	var conflicts []ReferenceConflict
+	for i := range controls {
+		c := &controls[i]
+		err := r.ledger.bindExisting(c.ID, c.ReferenceID, entityInfo{Name: c.Name, Framework: c.Framework, Status: c.Status})
+		if rc, ok := err.(*ReferenceConflict); ok {
+			conflicts = append(conflicts, *rc)
+		}
+	}
+	return conflicts
+}
+
+// ReserveReferences marks references as taken without binding them, for files
+// that exist but cannot be parsed.
+func (r *ControlRegistry) ReserveReferences(references []string) {
+	r.ledger.reserve(references)
+}
+
+// ValidControlReference reports whether reference is a well-formed control reference
+// (a framework code such as CC6.1, CC-06.1, AC1 or SO-19).
+func ValidControlReference(reference string) bool {
+	return controlReferencePattern.MatchString(reference)
+}
+
+// CheckNativeControlReference says whether a person may claim reference for a
+// new control. It must be a framework code (CC6.1, AC1, A.5.1, AC-2(1)). The C<n>
+// series is refused because provider sync issues it.
+func CheckNativeControlReference(reference string) error {
+	reference = strings.TrimSpace(reference)
+	if !controlReferencePattern.MatchString(reference) {
+		return fmt.Errorf("reference %q is not a framework code; use one like CC6.1, CC-06.1, AC1, A.5.1 or AC-2(1)", reference)
+	}
+	if syncSeriesPattern.MatchString(reference) {
+		return fmt.Errorf("reference %q is in the C<n> series, which provider sync issues; use a framework code like CC6.1", reference)
+	}
+	return nil
+}
+
+var syncSeriesPattern = regexp.MustCompile(`(?i)^C[-.]?\d+$`)
 
 // allocatedControlReferenceNumber extracts the numeric part of a C<n> reference
 // allocated by this registry, or 0 for any other reference.

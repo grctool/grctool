@@ -555,3 +555,38 @@ func (f evaluatorFunc) Evaluate(_ context.Context, taskRef, _ string) (float64, 
 func stringsOf(files []string) string {
 	return filepath.ToSlash(filepath.Join(files...))
 }
+
+// Review 2: collecting can take a long time and the collection file is not
+// locked then. A record that another run saves meanwhile must survive.
+func TestRunUpdate_KeepsRecordsSavedByAParallelRun(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	a, _ := cat.Add("Q1-2026", "one", "")
+	_, _ = cat.Map(a.ID, "ET-0002")
+
+	_, _, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir:  dir,
+		Now:      time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
+		Period:   "Q1-2026",
+		Catalog:  cat,
+		Tasks:    []Task{{Reference: "ET-0002", Interval: "quarterly"}},
+		Mappings: map[string][]string{"ET-0002": {"github-permissions"}},
+		Collect: collectorFunc(func(taskRef string) error {
+			// Another process finishes its own task while this tool runs.
+			require.NoError(t, SaveCollections(dir, Collections{Records: []Collection{
+				{TaskRef: "ET-0001", Window: "2026-Q1", Evaluated: true, Score: 90, Pass: true},
+			}}))
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "evidence", taskRef, "2026-Q1"), 0o755))
+			return os.WriteFile(filepath.Join(dir, "evidence", taskRef, "2026-Q1", "out.txt"), []byte("raw"), 0o644)
+		}),
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+	})
+	require.NoError(t, err)
+	got, err := LoadCollections(dir)
+	require.NoError(t, err)
+	_, hasOther := got.Find("ET-0001", "2026-Q1")
+	_, hasOwn := got.Find("ET-0002", "2026-Q1")
+	assert.True(t, hasOther, "the parallel run's record was overwritten")
+	assert.True(t, hasOwn)
+}

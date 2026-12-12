@@ -301,29 +301,59 @@ func (s *SyncService) syncPoliciesFromProvider(ctx context.Context, provider int
 	stats.Total = len(allPolicies)
 	stats.Detailed = len(allPolicies)
 
-	// Process reference IDs for all policies
+	// Process reference IDs for all policies. The processor only proposes
+	// references: master-derived ones (P36) are claims, and the allocator, which
+	// knows every ledger row and entity file, decides what each policy gets.
 	refProcessor := domain.NewPolicyReferenceProcessor()
 	processedPolicies := refProcessor.ProcessPolicyReferences(allPolicies)
 
-	// Save all processed policies
-	for i := range processedPolicies {
-		policy := &processedPolicies[i]
+	err = s.withAllocator(func(a *registry.Allocator) error {
+		for i := range processedPolicies {
+			policy := &processedPolicies[i]
 
-		// Save complete policy info
-		if err := s.savePolicyThroughDataService(ctx, policy); err != nil {
-			stats.Errors++
-			continue
+			if policy.MasterPolicyID == "" {
+				policy.ReferenceID = "" // auto-assigned: let the ledger allocate
+			}
+			if ref, ok := a.Policies.GetReference(policy.ID); ok {
+				policy.ReferenceID = ref // re-sync keeps the reference it has
+			}
+			if stored, twin := s.storedTwinReference("policy", policy.ID, a.Policies.GetReference, a.Policies.GetPolicyID, func(id string) (string, bool) {
+				p, err := s.storage.GetPolicy(id)
+				if err != nil || p == nil {
+					return "", false
+				}
+				return p.ReferenceID, true
+			}); twin {
+				policy.ReferenceID = stored
+			} else {
+				ref, regErr := a.Policies.RegisterPolicyChecked(policy)
+				policy.ReferenceID = ref
+				if regErr != nil {
+					s.logger.Warn("policy reference claim rejected; using the ledger's reference",
+						logger.String("policy_id", policy.ID), logger.Error(regErr))
+				}
+			}
+
+			// Save complete policy info
+			if err := s.savePolicyThroughDataService(ctx, policy); err != nil {
+				stats.Errors++
+				continue
+			}
+
+			// Generate policy document
+			if err := s.generatePolicyDocument(policy); err != nil {
+				s.logger.Warn("Failed to generate policy document",
+					logger.String("policy_id", policy.ID),
+					logger.String("provider", provider.Name()),
+					logger.Error(err))
+			}
+
+			stats.Synced++
 		}
-
-		// Generate policy document
-		if err := s.generatePolicyDocument(policy); err != nil {
-			s.logger.Warn("Failed to generate policy document",
-				logger.String("policy_id", policy.ID),
-				logger.String("provider", provider.Name()),
-				logger.Error(err))
-		}
-
-		stats.Synced++
+		return nil
+	})
+	if err != nil {
+		return stats, fmt.Errorf("allocate policy references: %w", err)
 	}
 
 	return stats, nil
@@ -343,27 +373,58 @@ func (s *SyncService) syncControlsFromProvider(ctx context.Context, provider int
 	stats.Total = len(allControls)
 	stats.Detailed = len(allControls)
 
-	// Process reference IDs for all controls
+	// Process reference IDs for all controls. A framework prefix in the name
+	// (AC1 - ...) is a claim; the rest get their reference from the ledger.
 	refProcessor := domain.NewControlReferenceProcessor()
 	processedControls := refProcessor.ProcessControlReferences(allControls)
 
-	// Save all processed controls
-	for _, domainControl := range processedControls {
-		// Save complete control info
-		if err := s.saveControlThroughDataService(ctx, &domainControl); err != nil {
-			stats.Errors++
-			continue
-		}
+	err = s.withAllocator(func(a *registry.Allocator) error {
+		for i := range processedControls {
+			control := &processedControls[i]
 
-		// Generate control document
-		if err := s.generateControlDocument(&domainControl); err != nil {
-			s.logger.Warn("Failed to generate control document",
-				logger.String("control_id", domainControl.ID),
-				logger.String("provider", provider.Name()),
-				logger.Error(err))
-		}
+			if _, _, hasPrefix := refProcessor.ExtractReferenceID(allControls[i].Name); !hasPrefix {
+				control.ReferenceID = ""
+			}
+			if ref, ok := a.Controls.GetReference(control.ID); ok {
+				control.ReferenceID = ref
+			}
+			if stored, twin := s.storedTwinReference("control", control.ID, a.Controls.GetReference, a.Controls.GetControlID, func(id string) (string, bool) {
+				c, err := s.storage.GetControl(id)
+				if err != nil || c == nil {
+					return "", false
+				}
+				return c.ReferenceID, true
+			}); twin {
+				control.ReferenceID = stored
+			} else {
+				ref, regErr := a.Controls.RegisterControlChecked(control)
+				control.ReferenceID = ref
+				if regErr != nil {
+					s.logger.Warn("control reference claim rejected; using the ledger's reference",
+						logger.String("control_id", control.ID), logger.Error(regErr))
+				}
+			}
 
-		stats.Synced++
+			// Save complete control info
+			if err := s.saveControlThroughDataService(ctx, control); err != nil {
+				stats.Errors++
+				continue
+			}
+
+			// Generate control document
+			if err := s.generateControlDocument(control); err != nil {
+				s.logger.Warn("Failed to generate control document",
+					logger.String("control_id", control.ID),
+					logger.String("provider", provider.Name()),
+					logger.Error(err))
+			}
+
+			stats.Synced++
+		}
+		return nil
+	})
+	if err != nil {
+		return stats, fmt.Errorf("allocate control references: %w", err)
 	}
 
 	return stats, nil
@@ -403,34 +464,94 @@ func (s *SyncService) syncEvidenceTasksFromProvider(ctx context.Context, provide
 		stats.Detailed++
 	}
 
-	// Register all tasks in the registry and update their information
-	for i := range domainTasks {
-		// Register/update the task in the registry (this modifies the task)
-		s.evidenceTaskFormatter.RegisterTask(&domainTasks[i])
+	// Register all tasks in the ledger and update their information. The
+	// allocator holds the lock and every held reference for the whole step.
+	err = s.withAllocator(func(a *registry.Allocator) error {
+		s.evidenceTaskRegistry = a.Tasks
+		s.evidenceTaskFormatter.SetRegistry(a.Tasks)
 
-		// Save the updated task with its reference ID
-		if err := s.saveEvidenceTaskThroughDataService(ctx, &domainTasks[i]); err != nil {
-			s.logger.Warn("Failed to save updated evidence task",
-				logger.String("task_id", domainTasks[i].ID),
-				logger.String("provider", provider.Name()),
-				logger.Error(err))
+		for i := range domainTasks {
+			// Register/update the task in the registry (this modifies the task)
+			if stored, twin := s.storedTwinReference("evidence task", domainTasks[i].ID, a.Tasks.GetReference, a.Tasks.GetTaskID, func(id string) (string, bool) {
+				t, err := s.storage.GetEvidenceTask(id)
+				if err != nil || t == nil {
+					return "", false
+				}
+				return t.ReferenceID, true
+			}); twin {
+				domainTasks[i].ReferenceID = stored
+			} else {
+				s.evidenceTaskFormatter.RegisterTask(&domainTasks[i])
+			}
+
+			// Save the updated task with its reference ID
+			if err := s.saveEvidenceTaskThroughDataService(ctx, &domainTasks[i]); err != nil {
+				s.logger.Warn("Failed to save updated evidence task",
+					logger.String("task_id", domainTasks[i].ID),
+					logger.String("provider", provider.Name()),
+					logger.Error(err))
+			}
+
+			// Generate evidence task document
+			if err := s.generateEvidenceTaskDocument(&domainTasks[i]); err != nil {
+				s.logger.Warn("Failed to generate evidence task document",
+					logger.String("task_id", domainTasks[i].ID),
+					logger.String("provider", provider.Name()),
+					logger.Error(err))
+			}
 		}
-
-		// Generate evidence task document
-		if err := s.generateEvidenceTaskDocument(&domainTasks[i]); err != nil {
-			s.logger.Warn("Failed to generate evidence task document",
-				logger.String("task_id", domainTasks[i].ID),
-				logger.String("provider", provider.Name()),
-				logger.Error(err))
-		}
-	}
-
-	// Save the updated registry
-	if err := s.evidenceTaskRegistry.SaveRegistry(); err != nil {
-		s.logger.Warn("Failed to save evidence task registry", logger.Error(err))
+		return nil
+	})
+	if err != nil {
+		return stats, fmt.Errorf("allocate evidence task references: %w", err)
 	}
 
 	return stats, nil
+}
+
+// storedTwinReference handles a stored record whose reference the ledger gave
+// to a different record because the two are the same reference under the
+// current comparison (v0.0.5 compared as typed, so AC-1 and AC1 could both be
+// stored for two provider records). The ledger can bind only one of them.
+// Giving the other a new reference would rename its file and change what an
+// auditor was already shown, so the record keeps the reference it has, both
+// records stay as they are, and the user is told how to resolve it.
+func (s *SyncService) storedTwinReference(kind, id string, boundRef func(string) (string, bool), holderOf func(string) (string, bool), stored func(string) (string, bool)) (string, bool) {
+	if _, bound := boundRef(id); bound {
+		return "", false
+	}
+	ref, ok := stored(id)
+	if !ok || strings.TrimSpace(ref) == "" {
+		return "", false
+	}
+	holder, held := holderOf(ref)
+	if !held || holder == id {
+		return "", false
+	}
+	heldRef, _ := boundRef(holder)
+	s.logger.Warn(fmt.Sprintf("%s %s keeps its reference %s, which counts as the same reference as %s of %s %s. "+
+		"Both records are unchanged. To resolve it, give one of them a different reference_id in its file under docs/ "+
+		"(and rename the file to match), or remove the file you do not want", kind, id, ref, heldRef, kind, holder))
+	return ref, true
+}
+
+// withAllocator runs fn with the reference allocator open: the cross-process
+// lock held, every ledger row and entity file counted, and the ledgers saved
+// when fn returns.
+func (s *SyncService) withAllocator(fn func(a *registry.Allocator) error) error {
+	a, err := registry.OpenAllocator(s.baseDir, s.storage, s.logger)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	for _, w := range a.Warnings {
+		s.logger.Warn(w)
+	}
+	fnErr := fn(a)
+	if err := a.Save(); err != nil {
+		return err
+	}
+	return fnErr
 }
 
 // fetchAllPolicies retrieves all policies from a DataProvider, handling pagination.

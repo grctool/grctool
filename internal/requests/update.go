@@ -8,8 +8,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
+
+	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/registry"
 )
 
 // UpdateAction is what evidence update did, or would do, for one task.
@@ -74,6 +78,7 @@ func RunUpdate(ctx context.Context, req UpdateRequest) ([]UpdateRow, int, error)
 	if err != nil {
 		return nil, 2, err
 	}
+	before := Collections{Records: append([]Collection(nil), cols.Records...)}
 	var rows []UpdateRow
 	code := 0
 	for _, task := range selected {
@@ -89,10 +94,31 @@ func RunUpdate(ctx context.Context, req UpdateRequest) ([]UpdateRow, int, error)
 	if req.DryRun {
 		return rows, code, nil
 	}
-	if err := SaveCollections(req.DataDir, cols); err != nil {
+	if err := mergeCollections(req.DataDir, before, cols); err != nil {
 		return rows, 2, err
 	}
 	return rows, code, nil
+}
+
+// mergeCollections saves the records this run added or changed into the
+// current file. Collecting can take a long time, so the file is not locked
+// then; it is read again here, under the data-directory lock, and only the
+// records that differ from what the run first loaded are written. A parallel
+// run's records are kept.
+func mergeCollections(dataDir string, before, after Collections) error {
+	return filelock.With(registry.LockPath(dataDir), 30*time.Second, func() error {
+		current, err := LoadCollections(dataDir)
+		if err != nil {
+			return err
+		}
+		for _, rec := range after.Records {
+			if old, ok := before.Find(rec.TaskRef, rec.Window); ok && reflect.DeepEqual(old, rec) {
+				continue
+			}
+			current.Put(rec)
+		}
+		return SaveCollections(dataDir, current)
+	})
 }
 
 func selectTasks(req UpdateRequest) ([]Task, error) {

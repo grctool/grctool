@@ -1,0 +1,3 @@
+task_id,reference,name,framework,status
+301,ET-0001,Quarterly access review,SOC2,pending
+302,ET-0002,Yearly pen test,SOC2,pending

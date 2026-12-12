@@ -1,0 +1,39 @@
+{
+  "id": "302",
+  "reference_id": "ET-0002",
+  "name": "Yearly pen test",
+  "description": "d",
+  "guidance": "",
+  "collection_interval": "year",
+  "priority": "low",
+  "framework": "SOC2",
+  "status": "pending",
+  "completed": false,
+  "category": "Process",
+  "complexity_level": "Moderate",
+  "collection_type": "Manual",
+  "due_days_before": 0,
+  "ad_hoc": false,
+  "sensitive": false,
+  "created_at": "2025-01-01T00:00:00Z",
+  "updated_at": "2025-01-02T00:00:00Z",
+  "master_version_num": 0,
+  "master_evidence_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "tugboat": "302"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "tugboat": "2026-12-11T23:49:46.91596-05:00"
+    },
+    "content_hash": {
+      "tugboat": "d87681e191f43f426ff314093c6a97803b90a33e843cdbe4b5281d8b64b0210c"
+    }
+  }
+}

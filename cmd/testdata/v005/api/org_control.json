@@ -1,0 +1,43 @@
+{
+ "max_page_size": 100,
+ "page_size": 100,
+ "num_pages": 1,
+ "page_number": 1,
+ "count": 4,
+ "next": null,
+ "previous": null,
+ "results": [
+  {
+   "id": 201,
+   "name": "AC1 - Access Control",
+   "body": "b",
+   "category": "Access",
+   "status": "implemented",
+   "framework": "SOC2"
+  },
+  {
+   "id": 202,
+   "name": "CC6.1 - Logical access",
+   "body": "b",
+   "category": "Access",
+   "status": "implemented",
+   "framework": "SOC2"
+  },
+  {
+   "id": 203,
+   "name": "Encryption at rest",
+   "body": "b",
+   "category": "Crypto",
+   "status": "implemented",
+   "framework": "SOC2"
+  },
+  {
+   "id": 204,
+   "name": "Backups tested",
+   "body": "b",
+   "category": "Ops",
+   "status": "na",
+   "framework": "SOC2"
+  }
+ ]
+}

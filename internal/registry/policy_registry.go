@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
@@ -28,14 +29,17 @@ import (
 // policyRegistryComponent is the logging component name for the policy registry.
 const policyRegistryComponent = "policy-registry"
 
-// policyReferencePattern matches a well-formed policy native reference (P36,
-// P1000). Both master-derived and auto-allocated policy references share it.
-var policyReferencePattern = regexp.MustCompile(`^P\d+$`)
+// policyReferencePattern matches a well-formed policy native reference:
+// POL-0001, which this registry allocates, and P36, the master-policy-derived
+// form that provider sync still brings in and that stays valid for lookup.
+var policyReferencePattern = regexp.MustCompile(`(?i)^(POL-?\d+|P\d+)$`)
+
+// allocatedPolicyReferencePattern matches only the references this registry
+// allocates (POL-0001), so P<n> references never advance the POL counter.
+var allocatedPolicyReferencePattern = regexp.MustCompile(`(?i)^POL-?\d+$`)
 
 // firstAutoPolicyRefNum is the first auto-allocated policy reference number.
-// Auto-allocation starts at P1000 so it can never collide with the low
-// master-policy-derived references (P1..P999).
-const firstAutoPolicyRefNum = 1000
+const firstAutoPolicyRefNum = 1
 
 // policyLedgerSpec is the policy reference vocabulary (P<n>).
 var policyLedgerSpec = ledgerSpec{
@@ -43,9 +47,9 @@ var policyLedgerSpec = ledgerSpec{
 	fileName:     "policy_registry.csv",
 	entityColumn: "policy_id",
 	firstRefNum:  firstAutoPolicyRefNum,
-	format:       func(num int) string { return fmt.Sprintf("P%d", num) },
+	format:       func(num int) string { return fmt.Sprintf("POL-%04d", num) },
 	valid:        policyReferencePattern.MatchString,
-	allocNumber:  policyReferenceNumber,
+	allocNumber:  allocatedPolicyReferenceNumber,
 	sortNumber:   policyReferenceNumber,
 }
 
@@ -182,8 +186,38 @@ func (r *PolicyRegistry) InitializeFromPolicies(policies []domain.Policy) {
 	}
 }
 
+// allocatedPolicyReferenceNumber extracts the number of a POL-NNNN reference, or
+// 0 for any other reference (P36 does not advance the POL counter).
+func allocatedPolicyReferenceNumber(reference string) int {
+	if !allocatedPolicyReferencePattern.MatchString(reference) {
+		return 0
+	}
+	return trailingNumber(reference)
+}
+
+// BindExisting records the references that policies already carry (from files
+// on disk), so no later allocation returns one. A claim held by another policy
+// is returned as a conflict; malformed claims are ignored.
+func (r *PolicyRegistry) BindExisting(policies []domain.Policy) []ReferenceConflict {
+	var conflicts []ReferenceConflict
+	for i := range policies {
+		p := &policies[i]
+		err := r.ledger.bindExisting(p.ID, p.ReferenceID, entityInfo{Name: p.Name, Framework: p.Framework, Status: p.Status})
+		if c, ok := err.(*ReferenceConflict); ok {
+			conflicts = append(conflicts, *c)
+		}
+	}
+	return conflicts
+}
+
+// ReserveReferences marks references as taken without binding them, for files
+// that exist but cannot be parsed.
+func (r *PolicyRegistry) ReserveReferences(references []string) {
+	r.ledger.reserve(references)
+}
+
 // policyReferenceNumber extracts the numeric part of a policy reference such as
-// "P36", or 0 for anything that is not a policy reference.
+// "P36" or "POL-0007", or 0 for anything that is not a policy reference.
 func policyReferenceNumber(reference string) int {
 	if !policyReferencePattern.MatchString(reference) {
 		return 0
@@ -194,3 +228,9 @@ func policyReferenceNumber(reference string) int {
 // Compile-time assertion that the registry satisfies the domain-side ledger
 // contract used by PolicyReferenceProcessor.
 var _ domain.PolicyReferenceLedger = (*PolicyRegistry)(nil)
+
+// ValidPolicyReference reports whether reference is a well-formed policy
+// reference (POL-0001, or the older P36 form).
+func ValidPolicyReference(reference string) bool {
+	return policyReferencePattern.MatchString(strings.TrimSpace(reference))
+}

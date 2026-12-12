@@ -303,8 +303,25 @@ func (fs *FileStorage) saveJSONFile(path string, data interface{}) error {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	if err := os.WriteFile(path, jsonData, 0600); err != nil {
+	// Write beside the target and rename, so a crash cannot leave a truncated
+	// entity file in place of a good one. Each write has its own temp file
+	// (mode 0600), so two processes saving one entity cannot collide. The temp
+	// name does not end in .json, so List never reports it.
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("failed to write file %s: %w", path, err)
+	}
+	_, err = tmp.Write(jsonData)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("failed to write file %s: %w", path, err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		_ = os.Remove(tmp.Name())
+		return fmt.Errorf("failed to replace file %s: %w", path, err)
 	}
 
 	return nil

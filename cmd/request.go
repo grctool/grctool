@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/requests"
+	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
 )
 
@@ -136,56 +138,29 @@ func runRequestList(cmd *cobra.Command, _ []string) error {
 }
 
 func runRequestAdd(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, _, err := loadRequestContext()
-	if err != nil {
-		return err
-	}
-	period, err := resolvePeriod(cmd, cfg)
-	if err != nil {
-		return exitCoded(cmd, 2, err)
-	}
-	statement, _ := cmd.Flags().GetString("statement")
-	notes, _ := cmd.Flags().GetString("notes")
-	req, err := cat.Add(period, statement, notes)
-	if err != nil {
-		return err
-	}
-	if err := saveCatalog(cfg.Storage.DataDir, cat); err != nil {
-		return err
-	}
-	return writeJSON(cmd.OutOrStdout(), req)
+	return mutateCatalog(cmd, func(cfg *config.Config, _ *storage.Storage, cat *requests.Catalog) (any, error) {
+		period, err := resolvePeriod(cmd, cfg)
+		if err != nil {
+			return nil, exitCoded(cmd, 2, err)
+		}
+		statement, _ := cmd.Flags().GetString("statement")
+		notes, _ := cmd.Flags().GetString("notes")
+		return cat.Add(period, statement, notes)
+	})
 }
 
 func runRequestEdit(cmd *cobra.Command, args []string) error {
-	cfg, _, cat, _, err := loadRequestContext()
-	if err != nil {
-		return err
-	}
-	statement, _ := cmd.Flags().GetString("statement")
-	notes, _ := cmd.Flags().GetString("notes")
-	req, err := cat.Edit(args[0], statement, notes, cmd.Flags().Changed("notes"))
-	if err != nil {
-		return err
-	}
-	if err := saveCatalog(cfg.Storage.DataDir, cat); err != nil {
-		return err
-	}
-	return writeJSON(cmd.OutOrStdout(), req)
+	return mutateCatalog(cmd, func(_ *config.Config, _ *storage.Storage, cat *requests.Catalog) (any, error) {
+		statement, _ := cmd.Flags().GetString("statement")
+		notes, _ := cmd.Flags().GetString("notes")
+		return cat.Edit(args[0], statement, notes, cmd.Flags().Changed("notes"))
+	})
 }
 
 func runRequestRemove(cmd *cobra.Command, args []string) error {
-	cfg, _, cat, _, err := loadRequestContext()
-	if err != nil {
-		return err
-	}
-	req, err := cat.Remove(args[0])
-	if err != nil {
-		return err
-	}
-	if err := saveCatalog(cfg.Storage.DataDir, cat); err != nil {
-		return err
-	}
-	return writeJSON(cmd.OutOrStdout(), req)
+	return mutateCatalog(cmd, func(_ *config.Config, _ *storage.Storage, cat *requests.Catalog) (any, error) {
+		return cat.Remove(args[0])
+	})
 }
 
 func runRequestMap(cmd *cobra.Command, args []string) error {
@@ -197,30 +172,46 @@ func runRequestUnmap(cmd *cobra.Command, args []string) error {
 }
 
 func mutateMapping(cmd *cobra.Command, args []string, link bool) error {
-	cfg, store, cat, _, err := loadRequestContext()
+	return mutateCatalog(cmd, func(_ *config.Config, store *storage.Storage, cat *requests.Catalog) (any, error) {
+		all, err := store.GetAllEvidenceTasks()
+		if err != nil {
+			return nil, err
+		}
+		if findEvidenceTask(all, args[1]) == nil {
+			return nil, fmt.Errorf("task %s not found", args[1])
+		}
+		if link {
+			return cat.Map(args[0], args[1])
+		}
+		return cat.Unmap(args[0], args[1])
+	})
+}
+
+// mutateCatalog changes the request catalog while holding the data-directory
+// lock, which request task add and the allocator also use. The catalog is read
+// after the lock is taken and written before it is released, so parallel runs
+// each see the previous run's result. Nothing under the lock calls a network
+// service or runs a tool, and no second lock is taken.
+func mutateCatalog(cmd *cobra.Command, change func(*config.Config, *storage.Storage, *requests.Catalog) (any, error)) error {
+	cfg, _, _, _, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
-	all, err := store.GetAllEvidenceTasks()
+	var result any
+	err = withDataLock(cfg.Storage.DataDir, func() error {
+		cfg, store, cat, _, err := loadRequestContext()
+		if err != nil {
+			return err
+		}
+		if result, err = change(cfg, store, &cat); err != nil {
+			return err
+		}
+		return saveCatalog(cfg.Storage.DataDir, cat)
+	})
 	if err != nil {
 		return err
 	}
-	if findEvidenceTask(all, args[1]) == nil {
-		return fmt.Errorf("task %s not found", args[1])
-	}
-	var req requests.Request
-	if link {
-		req, err = cat.Map(args[0], args[1])
-	} else {
-		req, err = cat.Unmap(args[0], args[1])
-	}
-	if err != nil {
-		return err
-	}
-	if err := saveCatalog(cfg.Storage.DataDir, cat); err != nil {
-		return err
-	}
-	return writeJSON(cmd.OutOrStdout(), req)
+	return writeJSON(cmd.OutOrStdout(), result)
 }
 
 func runRequestCoverage(cmd *cobra.Command, _ []string) error {
@@ -272,27 +263,38 @@ func runRequestSuggest(cmd *cobra.Command, _ []string) error {
 }
 
 func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
-	cfg, store, cat, _, err := loadRequestContext()
+	cfg, store, _, _, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
 	requestID, _ := cmd.Flags().GetString("for")
 	name, _ := cmd.Flags().GetString("name")
 	interval, _ := cmd.Flags().GetString("interval")
+	alloc, err := registry.OpenAllocator(cfg.Storage.DataDir, store, nil)
+	if err != nil {
+		return err
+	}
+	defer alloc.Close() // the lock covers allocate, ledger save, the task file and the catalog
+	// Read the catalog only now that the lock is held, so a parallel run's
+	// mapping is not overwritten.
+	_, _, cat, _, err := loadRequestContext()
+	if err != nil {
+		return err
+	}
 	if _, err := cat.Find(requestID); err != nil {
 		return err
 	}
-	reg := registry.NewEvidenceTaskRegistry(cfg.Storage.DataDir)
-	if err := reg.LoadRegistry(); err != nil {
-		return err
+	for _, w := range alloc.Warnings {
+		fmt.Fprintln(cmd.ErrOrStderr(), "warning:", w)
 	}
+	reg := alloc.Tasks
 	task := &domain.EvidenceTask{
 		ID:                 fmt.Sprintf("local-%d", time.Now().UTC().UnixNano()),
 		Name:               name,
 		CollectionInterval: interval,
 	}
 	task.ReferenceID = reg.RegisterTask(task)
-	if err := reg.SaveRegistry(); err != nil {
+	if err := alloc.Save(); err != nil {
 		return err
 	}
 	task.ExternalIDs = nil
@@ -310,30 +312,38 @@ func runRequestTaskAdd(cmd *cobra.Command, _ []string) error {
 }
 
 func runRequestTaskEdit(cmd *cobra.Command, args []string) error {
-	_, store, _, _, err := loadRequestContext()
+	cfg, _, _, _, err := loadRequestContext()
 	if err != nil {
 		return err
 	}
-	all, err := store.GetAllEvidenceTasks()
-	if err != nil {
-		return err
-	}
-	task := findEvidenceTask(all, args[0])
-	if task == nil {
-		return fmt.Errorf("task %s not found", args[0])
-	}
-	if name, _ := cmd.Flags().GetString("name"); name != "" {
-		task.Name = name
-	}
-	if interval, _ := cmd.Flags().GetString("interval"); interval != "" {
-		task.CollectionInterval = interval
-	}
-	if err := store.SaveEvidenceTask(task); err != nil {
-		return err
-	}
-	return writeJSON(cmd.OutOrStdout(), map[string]string{
-		"task_ref": task.ReferenceID,
-		"name":     task.Name,
-		"interval": task.CollectionInterval,
+	var out map[string]string
+	err = withDataLock(cfg.Storage.DataDir, func() error {
+		_, store, _, _, err := loadRequestContext()
+		if err != nil {
+			return err
+		}
+		all, err := store.GetAllEvidenceTasks()
+		if err != nil {
+			return err
+		}
+		task := findEvidenceTask(all, args[0])
+		if task == nil {
+			return fmt.Errorf("task %s not found", args[0])
+		}
+		if name, _ := cmd.Flags().GetString("name"); name != "" {
+			task.Name = name
+		}
+		if interval, _ := cmd.Flags().GetString("interval"); interval != "" {
+			task.CollectionInterval = interval
+		}
+		if err := store.SaveEvidenceTask(task); err != nil {
+			return err
+		}
+		out = map[string]string{"task_ref": task.ReferenceID, "name": task.Name, "interval": task.CollectionInterval}
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return writeJSON(cmd.OutOrStdout(), out)
 }

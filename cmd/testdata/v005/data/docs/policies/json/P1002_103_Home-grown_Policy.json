@@ -1,0 +1,28 @@
+{
+  "id": "103",
+  "name": "Home-grown Policy",
+  "description": "d3",
+  "framework": "SOC2",
+  "status": "draft",
+  "created_at": "2025-01-01T00:00:00Z",
+  "updated_at": "2025-01-02T00:00:00Z",
+  "reference_id": "P1002",
+  "control_count": 0,
+  "procedure_count": 0,
+  "evidence_count": 0,
+  "risk_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "tugboat": "103"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "tugboat": "2026-12-11T23:49:46.71624-05:00"
+    },
+    "content_hash": {
+      "tugboat": "5ca2bb6a515ce15ba74153b2402a26fdda3ae587a586c3b6531ceeb1c670c854"
+    }
+  }
+}

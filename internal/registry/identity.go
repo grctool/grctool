@@ -10,80 +10,92 @@ import (
 	"github.com/grctool/grctool/internal/logger"
 )
 
-// LedgerBinder allocates native references through the append-only policy,
-// control, and evidence-task ledgers and persists each allocation. It is the
-// production NativeIdentity for provider sync.
+// LedgerBinder allocates native references for provider sync. Every bind opens
+// the Allocator (cross-process lock, ledgers, entity files), allocates, saves
+// the ledger and releases the lock, so a reference it issues is already on disk
+// in the ledger before the caller writes the entity file.
+//
+// Policies, Controls and Tasks are the registries as of the last bind.
 type LedgerBinder struct {
 	Policies *PolicyRegistry
 	Controls *ControlRegistry
 	Tasks    *EvidenceTaskRegistry
+
+	dataDir string
+	scan    Scanner
+	log     logger.Logger
 }
 
 // LoadLedgerBinder loads the three ledgers rooted at dataDir. A missing file
-// is not fatal: the ledger starts empty and is created on first save.
+// is not fatal: the ledger starts empty and is created on first save. Without a
+// scanner, only ledger rows protect references; production callers use
+// LoadLedgerBinderWithScanner.
 func LoadLedgerBinder(dataDir string, log logger.Logger) (*LedgerBinder, error) {
-	if dataDir == "" {
-		return nil, fmt.Errorf("data directory is required to allocate native IDs")
+	return LoadLedgerBinderWithScanner(dataDir, log, nil)
+}
+
+// LoadLedgerBinderWithScanner is LoadLedgerBinder with entity files as a second
+// source of held references.
+func LoadLedgerBinderWithScanner(dataDir string, log logger.Logger, scan Scanner) (*LedgerBinder, error) {
+	a, err := OpenAllocator(dataDir, scan, log)
+	if err != nil {
+		return nil, err
 	}
-	policies := NewPolicyRegistry(dataDir)
-	if log != nil {
-		policies.SetLogger(log)
+	defer a.Close()
+	return &LedgerBinder{Policies: a.Policies, Controls: a.Controls, Tasks: a.Tasks, dataDir: dataDir, scan: scan, log: log}, nil
+}
+
+func (b *LedgerBinder) with(fn func(a *Allocator) error) error {
+	a, err := OpenAllocator(b.dataDir, b.scan, b.log)
+	if err != nil {
+		return err
 	}
-	if err := policies.LoadRegistry(); err != nil && log != nil {
-		log.Warn("failed to load policy registry", logger.Error(err))
+	defer a.Close()
+	for _, w := range a.Warnings {
+		if b.log != nil {
+			b.log.Warn(w)
+		}
 	}
-	controls := NewControlRegistry(dataDir)
-	if log != nil {
-		controls.SetLogger(log)
+	err = fn(a)
+	if saveErr := a.Save(); saveErr != nil {
+		return saveErr
 	}
-	if err := controls.LoadRegistry(); err != nil && log != nil {
-		log.Warn("failed to load control registry", logger.Error(err))
-	}
-	tasks := NewEvidenceTaskRegistry(dataDir)
-	if log != nil {
-		tasks.SetLogger(log)
-	}
-	if err := tasks.LoadRegistry(); err != nil && log != nil {
-		log.Warn("failed to load evidence task registry", logger.Error(err))
-	}
-	return &LedgerBinder{Policies: policies, Controls: controls, Tasks: tasks}, nil
+	b.Policies, b.Controls, b.Tasks = a.Policies, a.Controls, a.Tasks
+	return err
 }
 
 // BindPolicy assigns the authoritative native reference and persists the ledger.
 func (b *LedgerBinder) BindPolicy(policy *domain.Policy) error {
-	if b == nil || b.Policies == nil {
+	if b == nil {
 		return fmt.Errorf("policy ledger is not configured")
 	}
-	ref, err := b.Policies.RegisterPolicyChecked(policy)
-	policy.ReferenceID = ref
-	if saveErr := b.Policies.SaveRegistry(); saveErr != nil {
-		return saveErr
-	}
-	return err
+	return b.with(func(a *Allocator) error {
+		ref, err := a.Policies.RegisterPolicyChecked(policy)
+		policy.ReferenceID = ref
+		return err
+	})
 }
 
 // BindControl assigns the authoritative native reference and persists the ledger.
 func (b *LedgerBinder) BindControl(control *domain.Control) error {
-	if b == nil || b.Controls == nil {
+	if b == nil {
 		return fmt.Errorf("control ledger is not configured")
 	}
-	ref, err := b.Controls.RegisterControlChecked(control)
-	control.ReferenceID = ref
-	if saveErr := b.Controls.SaveRegistry(); saveErr != nil {
-		return saveErr
-	}
-	return err
+	return b.with(func(a *Allocator) error {
+		ref, err := a.Controls.RegisterControlChecked(control)
+		control.ReferenceID = ref
+		return err
+	})
 }
 
 // BindEvidenceTask assigns the authoritative native reference and persists the ledger.
 func (b *LedgerBinder) BindEvidenceTask(task *domain.EvidenceTask) error {
-	if b == nil || b.Tasks == nil {
+	if b == nil {
 		return fmt.Errorf("evidence-task ledger is not configured")
 	}
-	ref, err := b.Tasks.RegisterTaskChecked(task)
-	task.ReferenceID = ref
-	if saveErr := b.Tasks.SaveRegistry(); saveErr != nil {
-		return saveErr
-	}
-	return err
+	return b.with(func(a *Allocator) error {
+		ref, err := a.Tasks.RegisterTaskChecked(task)
+		task.ReferenceID = ref
+		return err
+	})
 }

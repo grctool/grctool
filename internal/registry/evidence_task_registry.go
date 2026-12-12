@@ -16,29 +16,36 @@
 package registry
 
 import (
-	"encoding/csv"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
 )
 
-// EvidenceTaskRegistry manages the mapping between evidence task IDs and their reference codes
-type EvidenceTaskRegistry struct {
-	filePath   string
-	entries    map[string]*RegistryEntry // Maps task ID to registry entry
-	references map[string]string         // Maps reference (ET1, ET2, etc.) to task ID
-	nextRefNum int                       // Next available reference number
-	log        logger.Logger
+// evidenceTaskRegistryComponent is the logging component name for the
+// evidence-task registry.
+const evidenceTaskRegistryComponent = "evidence-task-registry"
+
+// evidenceTaskReferencePattern matches a well-formed evidence task native
+// reference: ET-0001 and the older ET1 spelling.
+var evidenceTaskReferencePattern = regexp.MustCompile(`(?i)^ET-?\d+$`)
+
+// evidenceTaskLedgerSpec is the evidence task reference vocabulary (ET-NNNN).
+var evidenceTaskLedgerSpec = ledgerSpec{
+	component:    evidenceTaskRegistryComponent,
+	fileName:     "evidence_task_registry.csv",
+	entityColumn: "task_id",
+	firstRefNum:  1,
+	format:       func(num int) string { return fmt.Sprintf("ET-%04d", num) },
+	valid:        evidenceTaskReferencePattern.MatchString,
+	allocNumber:  evidenceTaskReferenceNumber,
+	sortNumber:   evidenceTaskReferenceNumber,
 }
 
-// RegistryEntry represents a single entry in the evidence task registry
+// RegistryEntry represents a single entry in the evidence task registry.
 type RegistryEntry struct {
 	TaskID    string `json:"task_id"`
 	Reference string `json:"reference"`
@@ -47,286 +54,144 @@ type RegistryEntry struct {
 	Status    string `json:"status"`
 }
 
-// NewEvidenceTaskRegistry creates a new evidence task registry
-func NewEvidenceTaskRegistry(dataDir string) *EvidenceTaskRegistry {
-	registryPath := filepath.Join(dataDir, "docs", "evidence_task_registry.csv")
-	return &EvidenceTaskRegistry{
-		filePath:   registryPath,
-		entries:    make(map[string]*RegistryEntry),
-		references: make(map[string]string),
-		nextRefNum: 1,
-	}
+// EvidenceTaskRegistry manages the mapping between evidence task IDs and their
+// reference codes (ET-0001).
+//
+// Allocation is append-only: a reference is allocated once, stays bound to the
+// task it was allocated for, and is never reused or moved. Attempts to rebind
+// an allocated reference are rejected and recorded via Conflicts. Removing a
+// task retires its reference rather than freeing it.
+type EvidenceTaskRegistry struct {
+	ledger *referenceLedger
 }
 
-// SetLogger installs an explicit logger. The evidence-task registry does not
-// yet report through it; policy and control registries do.
+// NewEvidenceTaskRegistry creates a new evidence task registry
+func NewEvidenceTaskRegistry(dataDir string) *EvidenceTaskRegistry {
+	return &EvidenceTaskRegistry{ledger: newReferenceLedger(dataDir, evidenceTaskLedgerSpec)}
+}
+
+// SetLogger installs an explicit logger for reassignment reporting.
 func (r *EvidenceTaskRegistry) SetLogger(log logger.Logger) {
 	if r != nil {
-		r.log = log
+		r.ledger.setLogger(log)
 	}
 }
 
 // LoadRegistry loads the registry from the CSV file
 func (r *EvidenceTaskRegistry) LoadRegistry() error {
-	// Check if file exists
-	if _, err := os.Stat(r.filePath); os.IsNotExist(err) {
-		// File doesn't exist, start with empty registry
-		return nil
-	}
-
-	file, err := os.Open(r.filePath)
-	if err != nil {
-		return fmt.Errorf("failed to open registry file: %w", err)
-	}
-	defer file.Close()
-
-	reader := csv.NewReader(file)
-
-	// Read header row
-	header, err := reader.Read()
-	if err != nil {
-		if err == io.EOF {
-			// Empty file, that's okay
-			return nil
-		}
-		return fmt.Errorf("failed to read header: %w", err)
-	}
-
-	// Validate header
-	expectedHeader := []string{"task_id", "reference", "name", "framework", "status"}
-	if len(header) != len(expectedHeader) {
-		return fmt.Errorf("invalid header: expected %v, got %v", expectedHeader, header)
-	}
-
-	// Read entries
-	for {
-		record, err := reader.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("failed to read registry entry: %w", err)
-		}
-
-		if len(record) != 5 {
-			continue // Skip malformed rows
-		}
-
-		taskID := strings.TrimSpace(record[0])
-		if taskID == "" {
-			continue // Skip rows with empty task ID
-		}
-
-		entry := &RegistryEntry{
-			TaskID:    taskID,
-			Reference: record[1],
-			Name:      record[2],
-			Framework: record[3],
-			Status:    record[4],
-		}
-
-		r.entries[taskID] = entry
-		r.references[entry.Reference] = taskID
-
-		// Update next reference number
-		if refNum := r.extractReferenceNumber(entry.Reference); refNum >= r.nextRefNum {
-			r.nextRefNum = refNum + 1
-		}
-	}
-
-	return nil
+	return r.ledger.load()
 }
 
 // SaveRegistry saves the registry to the CSV file
 func (r *EvidenceTaskRegistry) SaveRegistry() error {
-	// Create directory if it doesn't exist
-	dir := filepath.Dir(r.filePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create registry directory: %w", err)
-	}
-
-	file, err := os.Create(r.filePath)
-	if err != nil {
-		return fmt.Errorf("failed to create registry file: %w", err)
-	}
-	defer file.Close()
-
-	writer := csv.NewWriter(file)
-	defer writer.Flush()
-
-	// Write header
-	header := []string{"task_id", "reference", "name", "framework", "status"}
-	if err := writer.Write(header); err != nil {
-		return fmt.Errorf("failed to write header: %w", err)
-	}
-
-	// Sort entries by reference number for consistent ordering
-	var entries []*RegistryEntry
-	for _, entry := range r.entries {
-		entries = append(entries, entry)
-	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		refNumI := r.extractReferenceNumber(entries[i].Reference)
-		refNumJ := r.extractReferenceNumber(entries[j].Reference)
-		return refNumI < refNumJ
-	})
-
-	// Write entries
-	for _, entry := range entries {
-		record := []string{
-			entry.TaskID,
-			entry.Reference,
-			entry.Name,
-			entry.Framework,
-			entry.Status,
-		}
-		if err := writer.Write(record); err != nil {
-			return fmt.Errorf("failed to write registry entry: %w", err)
-		}
-	}
-
-	return nil
+	return r.ledger.save()
 }
 
-// RegisterTask registers a new evidence task or updates an existing one
+func taskInfo(task *domain.EvidenceTask) entityInfo {
+	return entityInfo{Name: task.Name, Framework: task.Framework, Status: task.Status}
+}
+
+// RegisterTask registers a new evidence task or updates an existing one. The
+// reference is always allocated by the ledger; any ReferenceID already on the
+// task is ignored. Use BindExisting for tasks that arrive with a reference.
 func (r *EvidenceTaskRegistry) RegisterTask(task *domain.EvidenceTask) string {
-	// Check if task is already registered
-	if entry, exists := r.entries[task.ID]; exists {
-		// Update existing entry
-		entry.Name = task.Name
-		entry.Framework = task.Framework
-		entry.Status = task.Status
-		return entry.Reference
-	}
-
-	// Create new entry with next available reference
-	reference := fmt.Sprintf("ET-%04d", r.nextRefNum)
-	r.nextRefNum++
-
-	entry := &RegistryEntry{
-		TaskID:    task.ID,
-		Reference: reference,
-		Name:      task.Name,
-		Framework: task.Framework,
-		Status:    task.Status,
-	}
-
-	r.entries[task.ID] = entry
-	r.references[reference] = task.ID
-
+	reference, _ := r.ledger.register(task.ID, "", taskInfo(task))
 	return reference
 }
 
-// RegisterTaskChecked registers a task and reports a rejected reassignment.
-// This registry still accepts the assignment; the returned error is nil.
+// RegisterTaskChecked behaves like RegisterTask and also reports a rejected
+// reassignment.
 func (r *EvidenceTaskRegistry) RegisterTaskChecked(task *domain.EvidenceTask) (string, error) {
-	if r.log != nil && task != nil {
-		r.log.Debug("register evidence task", logger.Field{Key: "task_id", Value: task.ID})
+	return r.ledger.register(task.ID, "", taskInfo(task))
+}
+
+// BindExisting records the references that tasks already carry (for example
+// from files on disk, hand-placed or synced earlier) so that no later
+// allocation can return one of them. A task whose reference is already held by
+// another task is not bound: the claim is rejected, the clash is returned, and
+// the task's file is left as it is. Tasks without a reference are left alone.
+func (r *EvidenceTaskRegistry) BindExisting(tasks []domain.EvidenceTask) []ReferenceConflict {
+	var conflicts []ReferenceConflict
+	for i := range tasks {
+		task := &tasks[i]
+		if task.ID == "" || task.ReferenceID == "" {
+			continue
+		}
+		if err := r.ledger.bindExisting(task.ID, task.ReferenceID, taskInfo(task)); err != nil {
+			if c, ok := err.(*ReferenceConflict); ok {
+				conflicts = append(conflicts, *c)
+			}
+		}
 	}
-	return r.RegisterTask(task), nil
+	return conflicts
+}
+
+// ReserveReferences marks references as taken without binding them to a task.
+// It is used for files that exist on disk but cannot be parsed: their names
+// still say which reference they hold.
+func (r *EvidenceTaskRegistry) ReserveReferences(references []string) {
+	r.ledger.reserve(references)
+}
+
+// Conflicts returns the rejected reassignment attempts, in detection order.
+func (r *EvidenceTaskRegistry) Conflicts() []ReferenceConflict {
+	return r.ledger.conflictList()
+}
+
+// IsReferenceAllocated reports whether a reference has ever been allocated,
+// including retired and reserved ones.
+func (r *EvidenceTaskRegistry) IsReferenceAllocated(reference string) bool {
+	return r.ledger.isAllocated(reference)
 }
 
 // GetReference returns the reference for a given task ID
 func (r *EvidenceTaskRegistry) GetReference(taskID string) (string, bool) {
-	entry, exists := r.entries[taskID]
-	if !exists {
-		return "", false
-	}
-	return entry.Reference, true
+	return r.ledger.reference(taskID)
 }
 
 // GetTaskID returns the task ID for a given reference
 func (r *EvidenceTaskRegistry) GetTaskID(reference string) (string, bool) {
-	taskID, exists := r.references[reference]
-	return taskID, exists
+	return r.ledger.entityID(reference)
+}
+
+func toRegistryEntry(e *LedgerEntry) *RegistryEntry {
+	return &RegistryEntry{TaskID: e.EntityID, Reference: e.Reference, Name: e.Name, Framework: e.Framework, Status: e.Status}
 }
 
 // GetEntry returns the full registry entry for a given task ID
 func (r *EvidenceTaskRegistry) GetEntry(taskID string) (*RegistryEntry, bool) {
-	entry, exists := r.entries[taskID]
-	return entry, exists
+	entry, ok := r.ledger.entry(taskID)
+	if !ok {
+		return nil, false
+	}
+	return toRegistryEntry(entry), true
 }
 
 // GetAllEntries returns all registry entries sorted by reference number
 func (r *EvidenceTaskRegistry) GetAllEntries() []*RegistryEntry {
-	var entries []*RegistryEntry
-	for _, entry := range r.entries {
-		entries = append(entries, entry)
+	var out []*RegistryEntry
+	for _, e := range r.ledger.allEntries() {
+		out = append(out, toRegistryEntry(e))
 	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		refNumI := r.extractReferenceNumber(entries[i].Reference)
-		refNumJ := r.extractReferenceNumber(entries[j].Reference)
-		return refNumI < refNumJ
-	})
-
-	return entries
+	return out
 }
 
 // UpdateTaskInfo updates the task information in the registry
 func (r *EvidenceTaskRegistry) UpdateTaskInfo(task *domain.EvidenceTask) {
-	if entry, exists := r.entries[task.ID]; exists {
-		entry.Name = task.Name
-		entry.Framework = task.Framework
-		entry.Status = task.Status
-	}
+	r.ledger.updateInfo(task.ID, taskInfo(task))
 }
 
-// RemoveTask removes a task from the registry (use with caution)
+// RemoveTask removes a task from the registry. Its reference is retired, not
+// freed.
 func (r *EvidenceTaskRegistry) RemoveTask(taskID string) bool {
-	entry, exists := r.entries[taskID]
-	if !exists {
-		return false
-	}
-
-	delete(r.entries, taskID)
-	delete(r.references, entry.Reference)
-	return true
+	return r.ledger.remove(taskID)
 }
 
 // GetStats returns registry statistics
 func (r *EvidenceTaskRegistry) GetStats() map[string]interface{} {
-	return map[string]interface{}{
-		"total_entries":      len(r.entries),
-		"next_reference_num": r.nextRefNum,
-		"highest_task_id":    r.getHighestTaskID(),
-		"registry_file_path": r.filePath,
-	}
-}
-
-// extractReferenceNumber extracts the numeric part from a reference like "ET-0123" or "ET123"
-func (r *EvidenceTaskRegistry) extractReferenceNumber(reference string) int {
-	if !strings.HasPrefix(reference, "ET") {
-		return 0
-	}
-
-	// Remove "ET" prefix
-	numStr := strings.TrimPrefix(reference, "ET")
-	// Remove hyphen if present (for new format ET-0123)
-	numStr = strings.TrimPrefix(numStr, "-")
-
-	num, err := strconv.Atoi(numStr)
-	if err != nil {
-		return 0
-	}
-
-	return num
-}
-
-// getHighestTaskID returns the highest task ID in the registry (as string)
-func (r *EvidenceTaskRegistry) getHighestTaskID() string {
-	highest := 0
-	highestStr := ""
-	for taskID := range r.entries {
-		if num, err := strconv.Atoi(taskID); err == nil && num > highest {
-			highest = num
-			highestStr = taskID
-		} else if highestStr == "" {
-			highestStr = taskID
-		}
-	}
-	return highestStr
+	stats := r.ledger.stats()
+	stats["highest_task_id"] = r.ledger.highestEntityID()
+	return stats
 }
 
 // InitializeFromTasks creates initial registry from existing evidence tasks
@@ -336,7 +201,6 @@ func (r *EvidenceTaskRegistry) InitializeFromTasks(tasks []domain.EvidenceTask) 
 	copy(tasksCopy, tasks)
 
 	sort.Slice(tasksCopy, func(i, j int) bool {
-		// Try numeric comparison first, fall back to string comparison
 		numI, errI := strconv.Atoi(tasksCopy[i].ID)
 		numJ, errJ := strconv.Atoi(tasksCopy[j].ID)
 		if errI == nil && errJ == nil {
@@ -345,8 +209,16 @@ func (r *EvidenceTaskRegistry) InitializeFromTasks(tasks []domain.EvidenceTask) 
 		return tasksCopy[i].ID < tasksCopy[j].ID
 	})
 
-	// Register each task
-	for _, task := range tasksCopy {
-		r.RegisterTask(&task)
+	for i := range tasksCopy {
+		r.RegisterTask(&tasksCopy[i])
 	}
+}
+
+// evidenceTaskReferenceNumber extracts the numeric part of a reference like
+// "ET-0123" or "ET123", or 0 for anything else.
+func evidenceTaskReferenceNumber(reference string) int {
+	if !evidenceTaskReferencePattern.MatchString(reference) {
+		return 0
+	}
+	return trailingNumber(reference)
 }

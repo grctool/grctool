@@ -99,7 +99,7 @@ func (us *Storage) SavePolicy(policy *domain.Policy) error {
 	)
 
 	// Save using the new filename pattern
-	return us.fileStorage.Save(us.policiesPath(), filename[:len(filename)-5], policy) // Remove .json extension
+	return saveEntity(us.fileStorage, us.policiesPath(), filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID })
 }
 
 // SaveControl saves a control with unified filename pattern
@@ -117,7 +117,7 @@ func (us *Storage) SaveControl(control *domain.Control) error {
 	)
 
 	// Save using the new filename pattern
-	return us.fileStorage.Save(us.controlsPath(), filename[:len(filename)-5], control) // Remove .json extension
+	return saveEntity(us.fileStorage, us.controlsPath(), filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID })
 }
 
 // SaveEvidenceTask saves an evidence task with unified filename pattern
@@ -135,7 +135,7 @@ func (us *Storage) SaveEvidenceTask(task *domain.EvidenceTask) error {
 	)
 
 	// Save using the new filename pattern
-	return us.fileStorage.Save(us.evidenceTasksPath(), filename[:len(filename)-5], task) // Remove .json extension
+	return saveEntity(us.fileStorage, us.evidenceTasksPath(), filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID })
 }
 
 // GetPolicyByReferenceAndID retrieves a policy by reference ID and numeric ID
@@ -327,59 +327,38 @@ func (us *Storage) GetEvidenceTask(id string) (*domain.EvidenceTask, error) {
 
 // GetAllPolicies retrieves all policies regardless of filename format
 func (us *Storage) GetAllPolicies() ([]domain.Policy, error) {
-	var policies []domain.Policy
+	items, _, err := loadCollection[domain.Policy](us.fileStorage, us.policiesPath())
+	return items, err
+}
 
-	ids, err := us.fileStorage.List(us.policiesPath())
-	if err != nil {
-		return nil, err
-	}
-
-	for _, id := range ids {
-		var policy domain.Policy
-		if err := us.fileStorage.Load(us.policiesPath(), id, &policy); err == nil {
-			policies = append(policies, policy)
-		}
-	}
-
-	return policies, nil
+// PolicyFileProblems lists the policy files that exist but cannot be parsed.
+func (us *Storage) PolicyFileProblems() ([]FileProblem, error) {
+	_, problems, err := loadCollection[domain.Policy](us.fileStorage, us.policiesPath())
+	return problems, err
 }
 
 // GetAllControls retrieves all controls regardless of filename format
 func (us *Storage) GetAllControls() ([]domain.Control, error) {
-	var controls []domain.Control
+	items, _, err := loadCollection[domain.Control](us.fileStorage, us.controlsPath())
+	return items, err
+}
 
-	ids, err := us.fileStorage.List(us.controlsPath())
-	if err != nil {
-		return nil, err
-	}
-
-	for _, id := range ids {
-		var control domain.Control
-		if err := us.fileStorage.Load(us.controlsPath(), id, &control); err == nil {
-			controls = append(controls, control)
-		}
-	}
-
-	return controls, nil
+// ControlFileProblems lists the control files that exist but cannot be parsed.
+func (us *Storage) ControlFileProblems() ([]FileProblem, error) {
+	_, problems, err := loadCollection[domain.Control](us.fileStorage, us.controlsPath())
+	return problems, err
 }
 
 // GetAllEvidenceTasks retrieves all evidence tasks regardless of filename format
 func (us *Storage) GetAllEvidenceTasks() ([]domain.EvidenceTask, error) {
-	var tasks []domain.EvidenceTask
+	items, _, err := loadCollection[domain.EvidenceTask](us.fileStorage, us.evidenceTasksPath())
+	return items, err
+}
 
-	ids, err := us.fileStorage.List(us.evidenceTasksPath())
-	if err != nil {
-		return nil, err
-	}
-
-	for _, id := range ids {
-		var task domain.EvidenceTask
-		if err := us.fileStorage.Load(us.evidenceTasksPath(), id, &task); err == nil {
-			tasks = append(tasks, task)
-		}
-	}
-
-	return tasks, nil
+// EvidenceTaskFileProblems lists the task files that exist but cannot be parsed.
+func (us *Storage) EvidenceTaskFileProblems() ([]FileProblem, error) {
+	_, problems, err := loadCollection[domain.EvidenceTask](us.fileStorage, us.evidenceTasksPath())
+	return problems, err
 }
 
 // SaveEvidenceRecord saves an evidence record (no unified naming needed for records)

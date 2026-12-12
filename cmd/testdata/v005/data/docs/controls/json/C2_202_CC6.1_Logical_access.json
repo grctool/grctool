@@ -1,0 +1,30 @@
+{
+  "id": "202",
+  "reference_id": "C2",
+  "name": "CC6.1 - Logical access",
+  "description": "b",
+  "category": "Access",
+  "framework": "SOC2",
+  "status": "implemented",
+  "is_auto_implemented": false,
+  "master_version_num": 0,
+  "master_control_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "recommended_evidence_count": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "tugboat": "202"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "tugboat": "2026-12-11T23:49:46.8172-05:00"
+    },
+    "content_hash": {
+      "tugboat": "26b260747d6c641520595acb63ce2e6034c0992404e63ed8c8fd723671c1b8bb"
+    }
+  }
+}

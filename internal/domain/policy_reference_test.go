@@ -47,8 +47,8 @@ func TestPolicyReferenceProcessor_ProcessPolicyReferences(t *testing.T) {
 				{ID: "2", Name: "Custom Policy B"},
 			},
 			expected: map[string]string{
-				"Custom Policy A": "P1000", // Auto-assigned starting from 1000
-				"Custom Policy B": "P1001",
+				"Custom Policy A": "POL-0001", // auto-assigned POL-NNNN
+				"Custom Policy B": "POL-0002",
 			},
 		},
 		{
@@ -61,7 +61,7 @@ func TestPolicyReferenceProcessor_ProcessPolicyReferences(t *testing.T) {
 			expected: map[string]string{
 				"Acceptable Use": "P1",
 				"Access Control": "P36",
-				"Custom Policy":  "P1000",
+				"Custom Policy":  "POL-0001",
 			},
 		},
 	}
@@ -204,5 +204,28 @@ func TestPolicyReferenceProcessor_GetReferenceIDStats(t *testing.T) {
 
 	if stats.ByCategory["Access Control"] != 1 {
 		t.Errorf("Expected 1 Access Control policy, got %d", stats.ByCategory["Access Control"])
+	}
+}
+
+// Policies without a master ID get POL-NNNN that skips references already
+// stored; a stored policy keeps the reference it has.
+func TestPolicyReferenceProcessor_ReserveExisting(t *testing.T) {
+	processor := NewPolicyReferenceProcessor()
+	processor.ReserveExisting([]Policy{
+		{ID: "hand", ReferenceID: "POL-0001"},
+		{ID: "old", ReferenceID: "P1000"},
+		{ID: "again", ReferenceID: "POL-0002"},
+	})
+	got := processor.ProcessPolicyReferences([]Policy{
+		{ID: "again", Name: "Seen before"},
+		{ID: "new", Name: "New"},
+		{ID: "master", Name: "Master", MasterPolicyID: "36"},
+	})
+	refs := map[string]string{}
+	for _, p := range got {
+		refs[p.ID] = p.ReferenceID
+	}
+	if refs["again"] != "POL-0002" || refs["new"] != "POL-0003" || refs["master"] != "P36" {
+		t.Errorf("unexpected references: %v", refs)
 	}
 }

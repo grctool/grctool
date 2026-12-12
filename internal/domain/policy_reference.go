@@ -21,7 +21,25 @@ import (
 )
 
 // PolicyReferenceProcessor handles the assignment of reference IDs to policies
-type PolicyReferenceProcessor struct{}
+type PolicyReferenceProcessor struct {
+	// existing holds the references of policies already stored, by policy ID.
+	// A policy that is already stored keeps its reference; no other policy is
+	// given it.
+	existing map[string]string
+}
+
+// ReserveExisting tells the processor which policies are already stored, so a
+// re-sync keeps their references and new auto-allocations skip them.
+func (p *PolicyReferenceProcessor) ReserveExisting(policies []Policy) {
+	if p.existing == nil {
+		p.existing = make(map[string]string)
+	}
+	for _, pol := range policies {
+		if pol.ReferenceID != "" {
+			p.existing[pol.ID] = pol.ReferenceID
+		}
+	}
+}
 
 // NewPolicyReferenceProcessor creates a new policy reference processor
 func NewPolicyReferenceProcessor() *PolicyReferenceProcessor {
@@ -38,9 +56,27 @@ func (p *PolicyReferenceProcessor) ProcessPolicyReferences(policies []Policy) []
 	usedRefs := make(map[string]bool)
 	policiesWithoutRefs := make([]*Policy, 0)
 
+	// References of stored policies other than the ones being processed are
+	// taken; ones being processed keep what they have.
+	incoming := make(map[string]bool, len(processedPolicies))
+	for i := range processedPolicies {
+		incoming[processedPolicies[i].ID] = true
+	}
+	for id, ref := range p.existing {
+		if !incoming[id] {
+			usedRefs[ref] = true
+		}
+	}
+
 	// First pass: assign reference IDs based on master_policy_id
 	for i := range processedPolicies {
 		policy := &processedPolicies[i]
+
+		if ref, ok := p.existing[policy.ID]; ok && !usedRefs[ref] {
+			policy.ReferenceID = ref
+			usedRefs[ref] = true
+			continue
+		}
 
 		if policy.MasterPolicyID != "" {
 			// Use master policy ID as the reference (e.g., "P1", "P36")
@@ -67,18 +103,27 @@ func (p *PolicyReferenceProcessor) ProcessPolicyReferences(policies []Policy) []
 			return policiesWithoutRefs[i].Name < policiesWithoutRefs[j].Name
 		})
 
-		// Find the next available P number
-		nextPNumber := p.findNextAvailablePNumber(usedRefs)
+		// Policies the provider gave no master policy ID get POL-NNNN.
+		next := p.findNextAvailablePolNumber(usedRefs)
 
 		for _, policy := range policiesWithoutRefs {
-			refID := fmt.Sprintf("P%d", nextPNumber)
+			refID := fmt.Sprintf("POL-%04d", next)
 			policy.ReferenceID = refID
 			usedRefs[refID] = true
-			nextPNumber++
+			next = p.findNextAvailablePolNumber(usedRefs)
 		}
 	}
 
 	return processedPolicies
+}
+
+// findNextAvailablePolNumber returns the lowest POL-NNNN number not in usedRefs.
+func (p *PolicyReferenceProcessor) findNextAvailablePolNumber(usedRefs map[string]bool) int {
+	for n := 1; ; n++ {
+		if !usedRefs[fmt.Sprintf("POL-%04d", n)] {
+			return n
+		}
+	}
 }
 
 // findNextAvailablePNumber finds the next available P number that's not already used
@@ -121,8 +166,8 @@ func (p *PolicyReferenceProcessor) ValidateReferenceIDs(policies []Policy) []str
 			continue
 		}
 
-		// Check for valid format (P followed by numbers)
-		if len(policy.ReferenceID) < 2 || policy.ReferenceID[0] != 'P' {
+		// Check for valid format (POL-NNNN, or P followed by numbers)
+		if len(policy.ReferenceID) < 2 || (policy.ReferenceID[0] != 'P') {
 			errors = append(errors, fmt.Sprintf("Policy %s (%s) has invalid reference ID format: %s", policy.ID, policy.Name, policy.ReferenceID))
 		}
 

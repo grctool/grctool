@@ -1,0 +1,30 @@
+{
+  "id": "203",
+  "reference_id": "C3",
+  "name": "Encryption at rest",
+  "description": "b",
+  "category": "Crypto",
+  "framework": "SOC2",
+  "status": "implemented",
+  "is_auto_implemented": false,
+  "master_version_num": 0,
+  "master_control_id": 0,
+  "org_id": 0,
+  "org_scope_id": 0,
+  "recommended_evidence_count": 0,
+  "open_incident_count": 0,
+  "view_count": 0,
+  "download_count": 0,
+  "reference_count": 0,
+  "external_ids": {
+    "tugboat": "203"
+  },
+  "sync_metadata": {
+    "last_sync_time": {
+      "tugboat": "2026-12-11T23:49:46.817217-05:00"
+    },
+    "content_hash": {
+      "tugboat": "e00341db25be4e05ebf87e48a851aa46d7b3380fc464a42fe502bd56924913b2"
+    }
+  }
+}
