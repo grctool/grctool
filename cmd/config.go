@@ -26,6 +26,7 @@ import (
 	"github.com/grctool/grctool/internal/services"
 	"github.com/grctool/grctool/internal/services/config"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 // configCmd represents the config command
@@ -129,10 +130,9 @@ func runConfigInit(cmd *cobra.Command, args []string) error {
 
 	// Print next steps
 	cmd.Println("\nNext steps:")
-	cmd.Println("1. Edit the configuration file to set your organization ID")
-	cmd.Println("2. Run 'grctool auth login' to authenticate with Tugboat Logic")
-	cmd.Println("3. Adjust paths and settings as needed")
-	cmd.Println("4. Run 'grctool config validate' to verify your configuration")
+	cmd.Println("1. Adjust storage.data_dir and other local paths as needed")
+	cmd.Println("2. To use Tugboat Logic, uncomment the tugboat example in .grctool.yaml and set tugboat.base_url")
+	cmd.Println("3. Run 'grctool config validate' to verify your configuration")
 	if !skipClaudeMd {
 		cmd.Println("\nCLAUDE.md has been generated with AI assistant instructions.")
 		cmd.Println("Agent documentation generated in .grctool/docs/ (use 'grctool agent-context' to view)")
@@ -148,8 +148,26 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+// configFileMissing reports that no config file was loaded. Keys already
+// present in viper count as a loaded file so callers that read the config
+// themselves are not sent to init.
+func configFileMissing() bool {
+	if viper.ConfigFileUsed() != "" {
+		return false
+	}
+	for _, key := range []string{"storage", "tugboat", "evidence", "logging", "providers"} {
+		if viper.InConfig(key) {
+			return false
+		}
+	}
+	return true
+}
+
 func runConfigValidate(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
+	if configFileMissing() {
+		return fmt.Errorf("%s", missingConfigMessage())
+	}
 
 	// Initialize config service
 	configService, err := initializeConfigService()
@@ -165,6 +183,7 @@ func runConfigValidate(cmd *cobra.Command, args []string) error {
 
 	// Print validation results
 	printValidationResults(cmd, result)
+	printEnvOverrides(cmd)
 
 	// Return error if validation failed
 	if !result.Valid {
@@ -189,6 +208,41 @@ func initializeConfigService() (config.Service, error) {
 	}
 
 	return config.NewService(log), nil
+}
+
+func missingConfigMessage() string {
+	msg := "no configuration file found; run 'grctool init' to create one"
+	if lines := envOverrideLines(); len(lines) > 0 {
+		msg += "\n" + strings.Join(lines, "\n")
+	}
+	return msg
+}
+
+func printEnvOverrides(cmd *cobra.Command) {
+	lines := envOverrideLines()
+	if len(lines) == 0 {
+		return
+	}
+	cmd.Println("Values from the environment:")
+	for _, line := range lines {
+		cmd.Printf("  %s\n", line)
+	}
+}
+
+// envOverrideLines names documented variables that are supplying a value.
+// LOG_LEVEL is omitted when an explicit --log-level flag wins.
+func envOverrideLines() []string {
+	var lines []string
+	if v, ok := os.LookupEnv("TUGBOAT_BASE_URL"); ok && v != "" {
+		lines = append(lines, "tugboat.base_url from TUGBOAT_BASE_URL")
+	}
+	if v, ok := os.LookupEnv("TUGBOAT_ORG_ID"); ok && v != "" {
+		lines = append(lines, "tugboat.org_id from TUGBOAT_ORG_ID")
+	}
+	if v, ok := os.LookupEnv("LOG_LEVEL"); ok && v != "" && !viper.IsSet("log-level") {
+		lines = append(lines, "logging.level from LOG_LEVEL")
+	}
+	return lines
 }
 
 func printValidationResults(cmd *cobra.Command, result *config.ValidationResult) {

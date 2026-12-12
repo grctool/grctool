@@ -49,9 +49,31 @@ func (s *ServiceImpl) InitializeConfig(outputPath string, force bool) error {
 	// Generate default configuration
 	defaultConfig := s.GenerateDefaultConfig()
 
-	// Save configuration file
-	return s.SaveConfigFile(defaultConfig, outputPath)
+	// Save configuration file, then append a commented Tugboat example.
+	// yaml encoding cannot carry comments, so the example is written as text.
+	if err := s.SaveConfigFile(defaultConfig, outputPath); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(outputPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("failed to append tugboat example: %w", err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(commentedTugboatExample); err != nil {
+		return fmt.Errorf("failed to append tugboat example: %w", err)
+	}
+	return os.Chmod(outputPath, 0o600)
 }
+
+// commentedTugboatExample is appended to init output. It is not live config.
+// YOUR_ORG_ID is intentionally absent; auth login can discover org_id.
+const commentedTugboatExample = `
+# Tugboat Logic is optional. Uncomment and set base_url to use sync and auth.
+# org_id can be omitted; 'grctool auth login' can discover it.
+# tugboat:
+#   base_url: https://app.tugboatlogic.com
+#   auth_mode: browser
+`
 
 // ValidateConfig performs comprehensive configuration validation
 func (s *ServiceImpl) ValidateConfig(ctx context.Context) (*ValidationResult, error) {
@@ -69,13 +91,6 @@ func (s *ServiceImpl) ValidateConfig(ctx context.Context) (*ValidationResult, er
 // GenerateDefaultConfig returns a default configuration structure
 func (s *ServiceImpl) GenerateDefaultConfig() map[string]interface{} {
 	return map[string]interface{}{
-		"tugboat": map[string]interface{}{
-			"base_url":   "https://api-my.tugboatlogic.com",
-			"org_id":     "YOUR_ORG_ID",
-			"timeout":    "30s",
-			"rate_limit": 10,
-			"auth_mode":  "browser",
-		},
 		"storage": map[string]interface{}{
 			"data_dir": "./",
 		},
@@ -84,16 +99,20 @@ func (s *ServiceImpl) GenerateDefaultConfig() map[string]interface{} {
 			"format": "text",
 		},
 		"evidence": map[string]interface{}{
-			"terraform": map[string]interface{}{
-				"include_patterns": []string{
-					"*.tf",
-					"*.yaml",
-					"*.yml",
-				},
-				"exclude_patterns": []string{
-					"*.secret",
-					"builds/",
-					"terraform.tfstate*",
+			"tools": map[string]interface{}{
+				"terraform": map[string]interface{}{
+					"enabled": false,
+					"include_patterns": []string{
+						"*.tf",
+						"*.yaml",
+						"*.yml",
+					},
+					"exclude_patterns": []string{
+						"*.secret",
+						"builds/",
+						"terraform.tfstate*",
+					},
+					"scan_paths": []string{},
 				},
 			},
 		},
@@ -105,10 +124,6 @@ func (s *ServiceImpl) GenerateConfigTemplate(templateType string) (map[string]in
 	switch templateType {
 	case "minimal":
 		return map[string]interface{}{
-			"tugboat": map[string]interface{}{
-				"base_url": "https://api-my.tugboatlogic.com",
-				"org_id":   "YOUR_ORG_ID",
-			},
 			"storage": map[string]interface{}{
 				"data_dir": "./",
 			},
@@ -153,20 +168,36 @@ func (s *ServiceImpl) SaveConfigFile(cfg map[string]interface{}, outputPath stri
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
 
-	// Write configuration to file
-	file, err := os.Create(outputPath)
+	// Write configuration to file. 0600 is below the umask so group and
+	// other cannot read credentials later written into this file.
+	file, err := os.OpenFile(outputPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("failed to create config file: %w", err)
 	}
 	defer file.Close()
 
 	encoder := yaml.NewEncoder(file)
-	defer encoder.Close()
 
 	if err := encoder.Encode(cfg); err != nil {
+		_ = encoder.Close()
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
+	if err := encoder.Close(); err != nil {
+		return fmt.Errorf("failed to close config file: %w", err)
+	}
+	if err := os.Chmod(outputPath, 0o600); err != nil {
+		return fmt.Errorf("failed to set config file mode: %w", err)
+	}
 
+	return nil
+}
+
+func firstErr(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -212,6 +243,7 @@ func (v *ConfigValidatorImpl) Validate(ctx context.Context) (*ValidationResult, 
 	v.ValidatePermissions(ctx, result)
 	v.ValidateEnvironmentVariables(ctx, result)
 	v.ValidateTugboatConnectivity(ctx, result)
+	v.ValidateProviderSettings(ctx, result)
 	v.ValidateToolConfigurations(ctx, result)
 	v.ValidateStorageConfiguration(ctx, result)
 
@@ -276,16 +308,26 @@ func (v *ConfigValidatorImpl) ValidatePermissions(ctx context.Context, result *V
 		Duration: 0,
 	}
 
-	// Check write permissions for data directory
+	// Check write permissions for data directory with an exclusive probe
+	// so an existing file in the directory is never replaced or removed.
 	if v.cfg.Storage.DataDir != "" {
-		testFile := filepath.Join(v.cfg.Storage.DataDir, ".grctool-test")
-		if err := os.WriteFile(testFile, []byte("test"), 0644); err != nil {
+		probe, err := os.CreateTemp(v.cfg.Storage.DataDir, ".grctool-perm-*")
+		if err != nil {
 			check.Status = "fail"
 			check.Message = fmt.Sprintf("Cannot write to data directory: %v", err)
 			result.Valid = false
 			result.Errors = append(result.Errors, fmt.Sprintf("Data directory not writable: %s", v.cfg.Storage.DataDir))
 		} else {
-			os.Remove(testFile) // Clean up
+			name := probe.Name()
+			_, writeErr := probe.Write([]byte("probe"))
+			closeErr := probe.Close()
+			removeErr := os.Remove(name)
+			if writeErr != nil || closeErr != nil || removeErr != nil {
+				check.Status = "fail"
+				check.Message = fmt.Sprintf("Cannot write to data directory: %v", firstErr(writeErr, closeErr, removeErr))
+				result.Valid = false
+				result.Errors = append(result.Errors, fmt.Sprintf("Data directory not writable: %s", v.cfg.Storage.DataDir))
+			}
 		}
 	}
 
@@ -305,6 +347,14 @@ func (v *ConfigValidatorImpl) ValidateEnvironmentVariables(ctx context.Context, 
 
 	var missing []string
 	var warnings []string
+
+	if !v.cfg.TugboatConfigured() {
+		check.Status = "pass"
+		check.Message = "Tugboat not configured"
+		check.Duration = time.Since(start)
+		result.Checks["environment"] = check
+		return
+	}
 
 	// Check for Tugboat authentication
 	if v.cfg.Tugboat.CookieHeader == "" && v.cfg.Tugboat.BearerToken == "" {
@@ -333,21 +383,47 @@ func (v *ConfigValidatorImpl) ValidateTugboatConnectivity(ctx context.Context, r
 	check := ValidationCheck{
 		Name:     "Tugboat Connectivity",
 		Status:   "pass",
-		Message:  "Tugboat Logic API is accessible",
+		Message:  "Tugboat not configured",
 		Duration: 0,
 	}
 
-	// Simple connectivity check - this is a placeholder
-	// In practice, you might want to make an actual API call
+	if !v.cfg.TugboatConfigured() {
+		check.Duration = time.Since(start)
+		result.Checks["tugboat_connectivity"] = check
+		return
+	}
 	if v.cfg.Tugboat.BaseURL == "" {
 		check.Status = "fail"
 		check.Message = "Tugboat base URL is not configured"
 		result.Valid = false
 		result.Errors = append(result.Errors, "Tugboat base URL is required")
+	} else {
+		check.Message = "Tugboat configured (connectivity not checked)"
 	}
 
 	check.Duration = time.Since(start)
 	result.Checks["tugboat_connectivity"] = check
+}
+
+// ValidateProviderSettings fails validation when an enabled provider is
+// missing settings its factory requires. Construction failures must not
+// be reported as a passing config.
+func (v *ConfigValidatorImpl) ValidateProviderSettings(ctx context.Context, result *ValidationResult) {
+	start := time.Now()
+	check := ValidationCheck{
+		Name:    "Provider Settings",
+		Status:  "pass",
+		Message: "Enabled providers have the settings they require",
+	}
+	errs := v.cfg.ProviderSettingErrors()
+	if len(errs) > 0 {
+		check.Status = "fail"
+		check.Message = "Enabled provider settings are incomplete"
+		result.Valid = false
+		result.Errors = append(result.Errors, errs...)
+	}
+	check.Duration = time.Since(start)
+	result.Checks["providers"] = check
 }
 
 // ValidateToolConfigurations validates tool-specific configurations

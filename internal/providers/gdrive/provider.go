@@ -29,6 +29,7 @@ var (
 
 // GDriveSyncProvider implements interfaces.SyncProvider for Google Drive.
 type GDriveSyncProvider struct {
+	name         string
 	rootFolderID string
 	logger       logger.Logger
 	auditLog     []SyncAuditEntry
@@ -140,7 +141,13 @@ func (p *GDriveSyncProvider) Scope() SyncScope {
 	return p.scope
 }
 
-func (p *GDriveSyncProvider) Name() string { return "gdrive" }
+// Name returns the provider type. Instances are keyed by type.
+func (p *GDriveSyncProvider) Name() string {
+	if p.name == "" {
+		return "gdrive"
+	}
+	return p.name
+}
 
 // Capabilities reports that GDrive supports policies (as Docs) and controls
 // and evidence tasks (as Sheets), with write and change detection.

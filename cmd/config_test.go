@@ -55,21 +55,16 @@ func TestConfigInitCommand(t *testing.T) {
 				require.NoError(t, err)
 
 				// Check required sections exist
-				assert.Contains(t, config, "tugboat")
+				assert.NotContains(t, config, "tugboat")
 				assert.Contains(t, config, "evidence")
 				assert.Contains(t, config, "storage")
 				assert.Contains(t, config, "logging")
-				assert.Contains(t, config, "evidence")
 
-				// Check tugboat section
-				tugboat, ok := config["tugboat"].(map[string]interface{})
+				evidence, ok := config["evidence"].(map[string]interface{})
 				require.True(t, ok)
-				assert.Contains(t, tugboat, "base_url")
-				assert.Contains(t, tugboat, "org_id")
-				assert.Contains(t, tugboat, "timeout")
-				assert.Contains(t, tugboat, "auth_mode")
-				assert.Equal(t, "browser", tugboat["auth_mode"])
-				assert.Equal(t, "30s", tugboat["timeout"])
+				tools, ok := evidence["tools"].(map[string]interface{})
+				require.True(t, ok)
+				assert.Contains(t, tools, "terraform")
 			},
 		},
 		{
@@ -126,7 +121,7 @@ func TestConfigInitCommand(t *testing.T) {
 				var config map[string]interface{}
 				err = yaml.Unmarshal(content, &config)
 				require.NoError(t, err)
-				assert.Contains(t, config, "tugboat")     // Should have new structure
+				assert.Contains(t, config, "storage")     // Should have new structure
 				assert.NotContains(t, config, "existing") // Should not have old content
 			},
 		},
@@ -364,15 +359,13 @@ func TestConfigInitDefaultValues(t *testing.T) {
 	err = yaml.Unmarshal(content, &config)
 	require.NoError(t, err)
 
-	// Test tugboat section defaults
-	tugboat := config["tugboat"].(map[string]interface{})
-	assert.Contains(t, tugboat["base_url"].(string), "tugboatlogic.com")
-	assert.Equal(t, "browser", tugboat["auth_mode"])
-	assert.Equal(t, "30s", tugboat["timeout"])
+	_, hasTugboat := config["tugboat"]
+	assert.False(t, hasTugboat, "provider-free default should not include tugboat block")
 
-	// Test evidence section defaults
+	// Test evidence.tools.terraform section defaults
 	evidence := config["evidence"].(map[string]interface{})
-	terraform := evidence["terraform"].(map[string]interface{})
+	tools := evidence["tools"].(map[string]interface{})
+	terraform := tools["terraform"].(map[string]interface{})
 
 	includePatterns := terraform["include_patterns"].([]interface{})
 	assert.Contains(t, includePatterns, "*.tf")

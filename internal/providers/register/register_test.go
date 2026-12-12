@@ -51,6 +51,20 @@ func TestNewTugboat_ConstructsWithoutNetwork(t *testing.T) {
 	assert.Equal(t, "tugboat", provider.Name())
 }
 
+func TestNewTugboat_OrgIDOptionalAndTypeKeyed(t *testing.T) {
+	log := testLogger(t)
+	provider, err := newTugboat(config.ProviderConfig{
+		Name: "east",
+		Type: "tugboat",
+		Settings: map[string]string{
+			"base_url": "https://example.invalid",
+			"org_id":   config.TugboatOrgPlaceholder,
+		},
+	}, log)
+	require.NoError(t, err)
+	assert.Equal(t, "tugboat", provider.Name())
+}
+
 func TestNewTugboat_ImplicitConfigSettings(t *testing.T) {
 	log := testLogger(t)
 	entries := providers.EffectiveProviders(&config.Config{

@@ -58,6 +58,7 @@ func TestNewClient(t *testing.T) {
 		"valid config": {
 			cfg: &config.TugboatConfig{
 				BaseURL:      "https://api.tugboat.com",
+				OrgID:        "4242",
 				CookieHeader: "session=abc123",
 			},
 			expectError: false,
@@ -103,6 +104,7 @@ func TestNewClient(t *testing.T) {
 				client := NewClient(tc.cfg, nil)
 				assert.NotNil(t, client)
 				assert.Equal(t, tc.cfg.BaseURL, client.baseURL)
+				assert.Equal(t, tc.cfg.OrgID, client.orgID)
 				assert.Equal(t, tc.cfg.CookieHeader, client.cookieHeader)
 				assert.NotNil(t, client.httpClient)
 				assert.NotNil(t, client.logger)

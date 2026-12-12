@@ -554,9 +554,20 @@ func validateConfigStructure() {
 	}
 }
 
+// BindDocumentedEnv binds the three environment names documented in the
+// README. Viper leaves an empty value unset, so a blank variable does not
+// override the file. No other variable names are bound.
+func BindDocumentedEnv() {
+	_ = viper.BindEnv("tugboat.base_url", "TUGBOAT_BASE_URL")
+	_ = viper.BindEnv("tugboat.org_id", "TUGBOAT_ORG_ID")
+	_ = viper.BindEnv("logging.level", "LOG_LEVEL")
+}
+
 // Load loads the configuration from viper
 func Load() (*Config, error) {
 	var config Config
+
+	BindDocumentedEnv()
 
 	// Validate structure before unmarshaling
 	validateConfigStructure()
@@ -587,6 +598,8 @@ func Load() (*Config, error) {
 // Useful for templates or incomplete configurations
 func LoadWithoutValidation() (*Config, error) {
 	var config Config
+
+	BindDocumentedEnv()
 
 	if err := viper.Unmarshal(&config); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal config: %w", err)
@@ -794,22 +807,13 @@ func (c *Config) Validate() error {
 }
 
 func (c *Config) validateCore() error {
-	// Validate Tugboat configuration
-	if c.Tugboat.BaseURL == "" {
-		return fmt.Errorf("tugboat.base_url is required")
+	if err := c.validateProviderEntries(); err != nil {
+		return err
 	}
-	// Note: org_id is only required for web scraping mode, not API mode
-	// This will be validated when used
-
-	// Validate auth mode
-	if c.Tugboat.AuthMode != "" && c.Tugboat.AuthMode != "form" && c.Tugboat.AuthMode != "browser" {
-		return fmt.Errorf("tugboat.auth_mode must be 'form' or 'browser', got: %s", c.Tugboat.AuthMode)
-	}
-	if c.Tugboat.Timeout <= 0 {
-		c.Tugboat.Timeout = 30 * time.Second // default
-	}
-	if c.Tugboat.RateLimit <= 0 {
-		c.Tugboat.RateLimit = 10 // default
+	if c.shouldValidateTugboatBlock() {
+		if err := c.validateTugboatBlock(); err != nil {
+			return err
+		}
 	}
 
 	// Validate Evidence configuration

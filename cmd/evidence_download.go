@@ -131,6 +131,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
+	if err := cfg.RequireTugboat("evidence download"); err != nil {
+		return err
+	}
 
 	// Initialize storage
 	stor, err := storage.NewStorage(cfg.Storage)
@@ -282,6 +285,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	if stats.Errors > 0 {
+		return fmt.Errorf("evidence download encountered %d error(s)", stats.Errors)
+	}
 	return nil
 }
 

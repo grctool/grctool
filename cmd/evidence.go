@@ -671,6 +671,14 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
+	if !dryRun {
+		if err := cfg.RequireTugboat("evidence submit"); err != nil {
+			return err
+		}
+		if err := cfg.RequireTugboatOrg("evidence submit"); err != nil {
+			return err
+		}
+	}
 
 	// Initialize storage
 	storage, err := storage.NewStorage(cfg.Storage)

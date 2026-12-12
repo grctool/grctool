@@ -264,7 +264,9 @@ func runTugboatSync(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	_ = cfg
+	if err := cfg.RequireTugboat("tool-management tugboat-sync"); err != nil {
+		return err
+	}
 
 	// Get tugboat sync wrapper tool from registry
 	tugboatSync, err := tools.GetTool("tugboat-sync-wrapper")

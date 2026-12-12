@@ -37,6 +37,7 @@ import (
 // Client represents the Tugboat Logic API client
 type Client struct {
 	baseURL      string
+	orgID        string
 	cookieHeader string
 	httpClient   *http.Client
 	rateLimiter  *time.Ticker
@@ -93,14 +94,11 @@ func NewClient(cfg *config.TugboatConfig, vcrConfig *vcr.Config) *Client {
 		httpTransport = vcr.New(vcrConfig)
 	}
 
-	// Get API key from environment variable for Custom Evidence Integration
 	apiKey := os.Getenv("TUGBOAT_API_KEY")
-	if apiKey == "" {
-		log.Warn("TUGBOAT_API_KEY environment variable not set - evidence submission will not be available")
-	}
 
 	client := &Client{
 		baseURL:      cfg.BaseURL,
+		orgID:        strings.TrimSpace(cfg.OrgID),
 		cookieHeader: cfg.CookieHeader,
 		httpClient: &http.Client{
 			Timeout:   cfg.Timeout,
@@ -291,10 +289,16 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 	return nil
 }
 
-// TestConnection tests the connection to Tugboat Logic API
+// TestConnection tests the connection to Tugboat Logic API using the
+// configured org. An empty or placeholder org returns an error and does
+// not send a request.
 func (c *Client) TestConnection(ctx context.Context) error {
-	// Test with the actual evidence endpoint to verify authentication
-	resp, err := c.makeRequest(ctx, "GET", "/api/org_evidence/?page=1&page_size=1&org=13888", nil)
+	org := strings.TrimSpace(c.orgID)
+	if config.IsPlaceholderOrgID(org) {
+		return fmt.Errorf("tugboat.org_id is required to test the connection")
+	}
+	endpoint := "/api/org_evidence/?page=1&page_size=1&org=" + url.QueryEscape(org)
+	resp, err := c.makeRequest(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("connection test failed: %w", err)
 	}

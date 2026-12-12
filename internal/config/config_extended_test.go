@@ -18,6 +18,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -265,8 +266,8 @@ func TestConfig_ValidateWithProviders(t *testing.T) {
 	}
 
 	err := cfg.Validate()
-	if err != nil {
-		t.Fatalf("Expected validation to pass with providers/schedules/lifecycle, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "top-level tugboat block") {
+		t.Fatalf("Expected an enabled tugboat provider entry to be rejected, got: %v", err)
 	}
 
 	// Verify providers are still intact after validation

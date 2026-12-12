@@ -108,6 +108,11 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
+	// The loader fills a default base URL. Login is allowed when the file
+	// itself has a base URL, or a real org_id that can use that default.
+	if err := cfg.AllowAuthLogin(authBaseURLConfigured()); err != nil {
+		return err
+	}
 
 	// Create browser auth handler (Safari only)
 	browserAuth := auth.NewBrowserAuth(cfg.Tugboat.BaseURL)
@@ -181,26 +186,119 @@ func runLogout(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to parse config file: %w", err)
 	}
 
-	// Remove authentication fields
-	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
-		delete(tugboat, "cookie_header")
-		delete(tugboat, "bearer_token")
-		delete(tugboat, "auth_expires")
+	removed, leftover := stripStoredCredentials(configData)
+	if leftover > 0 {
+		return fmt.Errorf("logout left %d stored credential field(s) in %s; they were not removed", leftover, configPath)
+	}
+	if removed == 0 {
+		cmd.Println("No stored credentials were found.")
+		cmd.Printf("Nothing was removed from: %s\n", configPath)
+		return nil
 	}
 
-	// Write back to file
 	updatedData, err := yaml.Marshal(configData)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
-
-	if err := os.WriteFile(configPath, updatedData, 0600); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
+	if err := writeSecureConfig(configPath, updatedData); err != nil {
+		return err
 	}
 
 	cmd.Println("✅ Logged out successfully!")
 	cmd.Printf("🔒 Credentials removed from: %s\n", configPath)
+	return nil
+}
 
+// credentialFields are removed by logout. auth_expires is cleared with the
+// session material the previous logout already deleted.
+var credentialFields = []string{
+	"cookie_header", "bearer_token", "auth_expires", "api_key", "password", "token",
+}
+
+// stripStoredCredentials deletes credential fields from the top-level tugboat
+// block and from every providers.providers settings map. leftover is the
+// number of those fields still present after the attempt.
+func stripStoredCredentials(configData map[string]interface{}) (removed, leftover int) {
+	if configData == nil {
+		return 0, 0
+	}
+	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
+		removed += deleteCredentialFields(tugboat)
+	}
+	if providers, ok := configData["providers"].(map[string]interface{}); ok {
+		if list, ok := providers["providers"].([]interface{}); ok {
+			for _, item := range list {
+				entry, ok := item.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				settings, ok := entry["settings"].(map[string]interface{})
+				if !ok {
+					if _, exists := entry["settings"]; exists {
+						leftover++
+					}
+					continue
+				}
+				removed += deleteCredentialFields(settings)
+			}
+		}
+	}
+	leftover += countCredentialFields(configData)
+	return removed, leftover
+}
+
+func deleteCredentialFields(section map[string]interface{}) int {
+	n := 0
+	for _, key := range credentialFields {
+		if _, ok := section[key]; ok {
+			delete(section, key)
+			n++
+		}
+	}
+	return n
+}
+
+func countCredentialFields(configData map[string]interface{}) int {
+	n := 0
+	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
+		for _, key := range credentialFields {
+			if _, ok := tugboat[key]; ok {
+				n++
+			}
+		}
+	}
+	providers, _ := configData["providers"].(map[string]interface{})
+	list, _ := providers["providers"].([]interface{})
+	for _, item := range list {
+		entry, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		settings, ok := entry["settings"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		for _, key := range credentialFields {
+			if _, ok := settings[key]; ok {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func writeSecureConfig(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("failed to create config directory: %w", err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		return fmt.Errorf("failed to write config file: %w", err)
+	}
+	// WriteFile's mode applies only when the file is created.
+	if err := os.Chmod(path, 0600); err != nil {
+		return fmt.Errorf("failed to tighten config file mode: %w", err)
+	}
 	return nil
 }
 
@@ -317,8 +415,9 @@ func loadConfigForAuth() (*config.Config, error) {
 	// Try to load existing config
 	cfg := &config.Config{}
 
-	// Set defaults
+	// Set defaults. A non-empty TUGBOAT_BASE_URL or TUGBOAT_ORG_ID overrides them.
 	viper.SetDefault("tugboat.base_url", "https://app.tugboatlogic.com")
+	config.BindDocumentedEnv()
 
 	// Read config file if it exists
 	configPath := getConfigPath()
@@ -383,29 +482,34 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 		tugboat["org_id"] = creds.OrgID
 	}
 
-	// Ensure base_url is set
-	if _, ok := tugboat["base_url"]; !ok {
+	// Keep a base URL that came only from the environment out of the file.
+	if _, ok := tugboat["base_url"]; !ok && !valueFromEnv("TUGBOAT_BASE_URL", cfg.Tugboat.BaseURL) {
 		tugboat["base_url"] = cfg.Tugboat.BaseURL
 	}
 
-	// Marshal to YAML
 	data, err := yaml.Marshal(configData)
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
-
-	// Ensure directory exists
-	dir := filepath.Dir(configPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
+	if err := writeSecureConfig(configPath, data); err != nil {
+		return err
 	}
-
-	// Write to file with secure permissions
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
-	}
-
 	return nil
+}
+
+// authBaseURLConfigured reports a base URL from the file or from
+// TUGBOAT_BASE_URL. The default injected by loadConfigForAuth does not count.
+func authBaseURLConfigured() bool {
+	if v, ok := os.LookupEnv("TUGBOAT_BASE_URL"); ok && v != "" {
+		return true
+	}
+	return viper.InConfig("tugboat.base_url")
+}
+
+// valueFromEnv reports that value is the non-empty environment variable.
+func valueFromEnv(name, value string) bool {
+	envValue, ok := os.LookupEnv(name)
+	return ok && envValue != "" && envValue == value
 }
 
 // getConfigPath returns the path to the config file

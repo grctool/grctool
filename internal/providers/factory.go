@@ -124,7 +124,7 @@ func EffectiveProviders(app *config.Config) []config.ProviderConfig {
 	if len(app.Providers.Providers) > 0 {
 		return app.Providers.Providers
 	}
-	if app.Tugboat.BaseURL == "" && app.Tugboat.OrgID == "" {
+	if !app.LegacyTugboatConfigured() {
 		return nil
 	}
 	return []config.ProviderConfig{implicitTugboat(app.Tugboat)}
@@ -138,7 +138,9 @@ func implicitTugboat(tb config.TugboatConfig) config.ProviderConfig {
 		}
 	}
 	set("base_url", tb.BaseURL)
-	set("org_id", tb.OrgID)
+	if !config.IsPlaceholderOrgID(tb.OrgID) {
+		set("org_id", tb.OrgID)
+	}
 	if tb.Timeout > 0 {
 		set("timeout", tb.Timeout.String())
 	}

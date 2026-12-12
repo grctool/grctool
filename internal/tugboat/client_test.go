@@ -267,13 +267,16 @@ func TestClient_ConnectivityAndErrors(t *testing.T) {
 	defer client.Close()
 
 	t.Run("TestConnection_Success", func(t *testing.T) {
+		// Cassettes were sanitized to org 12345. The file
+		// get_api_org_evidence_a90b7c8d8d0b.json is the playback for
+		// GET /api/org_evidence/?page=1&page_size=1&org=12345. The old
+		// hard-coded org 13888 never matched that name, so this test
+		// pins the configured org to the recorded value instead of
+		// recording a new cassette.
+		client.orgID = "12345"
 		err := client.TestConnection(ctx)
 		if err != nil {
-			// In VCR playback mode with recorded successful responses, this should work
-			// If it fails, it might be because we don't have a cassette for this specific test
-			t.Logf("Connection test result: %v", err)
-		} else {
-			t.Logf("✅ Connection test successful")
+			t.Fatalf("connection test should play back the org 12345 cassette: %v", err)
 		}
 	})
 
@@ -351,6 +354,7 @@ func setupTestClient(t *testing.T, testScenario string) *Client {
 		// Fallback to environment variable if config file not available
 		tugboatConfig = &config.TugboatConfig{
 			BaseURL:      "https://api-my.tugboatlogic.com",
+			OrgID:        "12345",
 			CookieHeader: os.Getenv("TUGBOAT_COOKIE_HEADER"),
 			Timeout:      30 * time.Second,
 			RateLimit:    10,

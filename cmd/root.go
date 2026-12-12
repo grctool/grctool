@@ -16,8 +16,10 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -30,6 +32,10 @@ import (
 )
 
 var cfgFile string
+
+// configFileErr is set when a config file exists but cannot be read or parsed.
+// A missing file is not an error; commands that need a file say so themselves.
+var configFileErr error
 
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
@@ -50,6 +56,9 @@ func Execute() error {
 
 func init() {
 	cobra.OnInitialize(initConfig, initToolRegistry)
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		return configFileErr
+	}
 
 	// Global flags
 	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default searches $PWD then $HOME for .grctool.yaml)")
@@ -69,6 +78,7 @@ func init() {
 
 // initConfig reads in config file and ENV variables if set.
 func initConfig() {
+	configFileErr = nil
 	if cfgFile != "" {
 		// Use config file from the flag.
 		viper.SetConfigFile(cfgFile)
@@ -87,12 +97,19 @@ func initConfig() {
 	}
 
 	viper.AutomaticEnv() // read in environment variables that match
+	// Bind only the documented names. A general replacer would let
+	// unrelated variables such as STORAGE_DATA_DIR change settings.
+	config.BindDocumentedEnv()
 
-	// If a config file is found, read it in.
-	if err := viper.ReadInConfig(); err == nil {
-		if viper.GetBool("verbose") {
-			fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
+	// A missing file leaves config empty so local commands still run.
+	// A file that cannot be read or parsed is an error for every command.
+	if err := viper.ReadInConfig(); err != nil {
+		var notFound viper.ConfigFileNotFoundError
+		if !errors.As(err, &notFound) {
+			configFileErr = fmt.Errorf("failed to read configuration: %w", err)
 		}
+	} else if viper.GetBool("verbose") {
+		fmt.Fprintln(os.Stderr, "Using config file:", viper.ConfigFileUsed())
 	}
 
 	// Initialize logging system
@@ -115,14 +132,15 @@ func initLogging() {
 
 		// Create default console logger
 		defaultConfig := logger.DefaultConfig()
-		if viper.IsSet("log-level") {
-			defaultConfig.Level = logger.ParseLogLevel(viper.GetString("log-level"))
+		if chosen := consoleLogLevel(""); chosen != "" {
+			defaultConfig.Level = logger.ParseLogLevel(chosen)
 		}
 
-		// For tool commands, use stderr and warn level by default
+		// For tool commands, use stderr and warn level by default.
+		// An explicit --log-level or LOG_LEVEL still wins.
 		if isToolCommand {
 			defaultConfig.Output = "stderr"
-			if !viper.IsSet("log-level") {
+			if consoleLogLevel("") == "" {
 				defaultConfig.Level = logger.WarnLevel
 			}
 		}
@@ -184,10 +202,10 @@ func initLogging() {
 		cfg.Logging = *config.DefaultLoggingConfig()
 	}
 
-	// Override console logger level from command line flag if provided
-	if viper.IsSet("log-level") && cfg.Logging.Loggers["console"].Enabled {
+	// --log-level wins over LOG_LEVEL. LOG_LEVEL wins over the file.
+	if cfg.Logging.Loggers["console"].Enabled {
 		consoleCfg := cfg.Logging.Loggers["console"]
-		consoleCfg.Level = viper.GetString("log-level")
+		consoleCfg.Level = consoleLogLevel(consoleCfg.Level)
 		cfg.Logging.Loggers["console"] = consoleCfg
 	}
 
@@ -224,7 +242,7 @@ func initLogging() {
 		// For tool commands, override console logger to use stderr and warn level
 		if isToolCommand && name == "console" {
 			loggerCfg.Output = "stderr"
-			if !viper.IsSet("log-level") {
+			if consoleLogLevel("") == "" {
 				loggerCfg.Level = "warn"
 			}
 		}
@@ -258,9 +276,48 @@ func initLogging() {
 	)
 }
 
+// consoleLogLevel returns an explicit --log-level, otherwise LOG_LEVEL.
+// An empty result means neither was set and the caller keeps its fallback.
+// The flag default does not count: viper.IsSet is false until the flag changes.
+func consoleLogLevel(fallback string) string {
+	if viper.IsSet("log-level") {
+		return viper.GetString("log-level")
+	}
+	if lvl, ok := os.LookupEnv("LOG_LEVEL"); ok && lvl != "" {
+		return lvl
+	}
+	return fallback
+}
+
+// skipStorageInitForMissingConfig keeps `config validate` from creating
+// default storage directories when no config file exists. The command
+// itself tells the user to run grctool init.
+func skipStorageInitForMissingConfig() bool {
+	if !configFileMissing() {
+		return false
+	}
+	sawConfig := false
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if arg == "config" {
+			sawConfig = true
+			continue
+		}
+		if sawConfig && arg == "validate" {
+			return true
+		}
+	}
+	return false
+}
+
 // initToolRegistry initializes the global tool registry and provider registry
 // after config and logging are ready.
 func initToolRegistry() {
+	if configFileErr != nil || skipStorageInitForMissingConfig() {
+		return
+	}
 	// Config and logger are already initialized by initConfig()
 	cfg, err := config.Load()
 	if err != nil {

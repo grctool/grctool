@@ -40,17 +40,16 @@ func TestGenerateDefaultConfig(t *testing.T) {
 	require.NotNil(t, cfg)
 
 	// Check top-level keys
-	assert.Contains(t, cfg, "tugboat")
 	assert.Contains(t, cfg, "storage")
 	assert.Contains(t, cfg, "logging")
 	assert.Contains(t, cfg, "evidence")
+	assert.NotContains(t, cfg, "tugboat")
 
-	// Check tugboat sub-keys
-	tugboat, ok := cfg["tugboat"].(map[string]interface{})
+	evidence, ok := cfg["evidence"].(map[string]interface{})
 	require.True(t, ok)
-	assert.Equal(t, "https://api-my.tugboatlogic.com", tugboat["base_url"])
-	assert.Equal(t, "YOUR_ORG_ID", tugboat["org_id"])
-	assert.Equal(t, "browser", tugboat["auth_mode"])
+	tools, ok := evidence["tools"].(map[string]interface{})
+	require.True(t, ok)
+	assert.Contains(t, tools, "terraform")
 }
 
 // ---------------------------------------------------------------------------
@@ -66,9 +65,9 @@ func TestGenerateConfigTemplate_Minimal(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
-	// Minimal config should have tugboat and storage only
-	assert.Contains(t, cfg, "tugboat")
+	// Minimal config should be storage-only
 	assert.Contains(t, cfg, "storage")
+	assert.NotContains(t, cfg, "tugboat")
 	assert.NotContains(t, cfg, "logging")
 }
 
@@ -110,7 +109,7 @@ func TestGenerateConfigTemplate_UnknownType(t *testing.T) {
 	cfg, err := svc.GenerateConfigTemplate("nonexistent")
 	require.NoError(t, err)
 	// Unknown types fall through to default
-	assert.Contains(t, cfg, "tugboat")
+	assert.Contains(t, cfg, "storage")
 }
 
 // ---------------------------------------------------------------------------
@@ -136,7 +135,7 @@ func TestSaveConfigFile(t *testing.T) {
 	var loaded map[string]interface{}
 	err = yaml.Unmarshal(data, &loaded)
 	require.NoError(t, err)
-	assert.Contains(t, loaded, "tugboat")
+	assert.Contains(t, loaded, "storage")
 }
 
 func TestSaveConfigFile_CreatesDirectory(t *testing.T) {
@@ -173,7 +172,14 @@ func TestInitializeConfig_NewFile(t *testing.T) {
 	// File should exist
 	data, err := os.ReadFile(outputPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "tugboat")
+	assert.Contains(t, string(data), "storage")
+	assert.Contains(t, string(data), "evidence")
+	assert.Contains(t, string(data), "# tugboat:")
+	assert.Contains(t, string(data), "base_url: https://app.tugboatlogic.com")
+	assert.NotContains(t, string(data), "YOUR_ORG_ID")
+	info, err := os.Stat(outputPath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 func TestInitializeConfig_ExistingFileNoForce(t *testing.T) {
@@ -213,7 +219,7 @@ func TestInitializeConfig_ExistingFileWithForce(t *testing.T) {
 	// File should be overwritten
 	data, err := os.ReadFile(outputPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "tugboat")
+	assert.Contains(t, string(data), "storage")
 }
 
 // ---------------------------------------------------------------------------
@@ -365,6 +371,41 @@ func TestValidatePermissions_WritableDir(t *testing.T) {
 	assert.Equal(t, "pass", result.Checks["permissions"].Status)
 }
 
+func TestValidateProviderSettings_MissingAPIKeyFails(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{
+		Providers: config.ProvidersConfig{Providers: []config.ProviderConfig{
+			{Name: "ahq", Type: "accountablehq", Enabled: true, Settings: map[string]string{
+				"base_url": "https://example.invalid",
+			}},
+		}},
+	}
+	v := NewConfigValidator(cfg).(*ConfigValidatorImpl)
+	result := &ValidationResult{Valid: true, Checks: make(map[string]ValidationCheck), Errors: []string{}}
+	v.ValidateProviderSettings(context.Background(), result)
+	assert.False(t, result.Valid)
+	require.NotEmpty(t, result.Errors)
+	assert.Contains(t, result.Errors[0], "api_key")
+	assert.Equal(t, "fail", result.Checks["providers"].Status)
+}
+
+func TestValidatePermissions_DoesNotRemoveExistingFile(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	keep := filepath.Join(tmpDir, ".grctool-test")
+	require.NoError(t, os.WriteFile(keep, []byte("keep-me"), 0o644))
+
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: tmpDir}}
+	v := NewConfigValidator(cfg).(*ConfigValidatorImpl)
+	result := &ValidationResult{Valid: true, Checks: make(map[string]ValidationCheck), Errors: []string{}}
+	v.ValidatePermissions(context.Background(), result)
+
+	assert.Equal(t, "pass", result.Checks["permissions"].Status)
+	data, err := os.ReadFile(keep)
+	require.NoError(t, err)
+	assert.Equal(t, "keep-me", string(data))
+}
+
 func TestValidateEnvironmentVariables_BrowserAuth(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{
@@ -389,6 +430,8 @@ func TestValidateEnvironmentVariables_MissingCredentials(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{
 		Tugboat: config.TugboatConfig{
+			BaseURL:      "https://api-my.tugboatlogic.com",
+			OrgID:        "acme",
 			AuthMode:     "form", // Not browser
 			CookieHeader: "",
 			BearerToken:  "",
@@ -407,12 +450,10 @@ func TestValidateEnvironmentVariables_MissingCredentials(t *testing.T) {
 	assert.False(t, result.Valid)
 }
 
-func TestValidateTugboatConnectivity_MissingURL(t *testing.T) {
+func TestValidateTugboatConnectivity_NotConfigured(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{
-		Tugboat: config.TugboatConfig{
-			BaseURL: "",
-		},
+		Storage: config.StorageConfig{DataDir: t.TempDir()},
 	}
 
 	v := NewConfigValidator(cfg).(*ConfigValidatorImpl)
@@ -423,15 +464,16 @@ func TestValidateTugboatConnectivity_MissingURL(t *testing.T) {
 	}
 	v.ValidateTugboatConnectivity(context.Background(), result)
 
-	assert.Equal(t, "fail", result.Checks["tugboat_connectivity"].Status)
-	assert.False(t, result.Valid)
+	assert.Equal(t, "pass", result.Checks["tugboat_connectivity"].Status)
+	assert.Equal(t, "Tugboat not configured", result.Checks["tugboat_connectivity"].Message)
 }
 
-func TestValidateTugboatConnectivity_ValidURL(t *testing.T) {
+func TestValidateTugboatConnectivity_ConfiguredNoNetworkCheck(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{
 		Tugboat: config.TugboatConfig{
 			BaseURL: "https://api-my.tugboatlogic.com",
+			OrgID:   "acme",
 		},
 	}
 
@@ -444,6 +486,7 @@ func TestValidateTugboatConnectivity_ValidURL(t *testing.T) {
 	v.ValidateTugboatConnectivity(context.Background(), result)
 
 	assert.Equal(t, "pass", result.Checks["tugboat_connectivity"].Status)
+	assert.Contains(t, result.Checks["tugboat_connectivity"].Message, "not checked")
 }
 
 func TestValidateStorageConfiguration_EmptyDataDir(t *testing.T) {

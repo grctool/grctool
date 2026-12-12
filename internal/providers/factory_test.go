@@ -227,6 +227,33 @@ func TestEffectiveProviders_ImplicitTugboatCarriesSettings(t *testing.T) {
 	assert.Equal(t, "not-a-secret", got[0].Settings["password"])
 }
 
+func TestEffectiveProviders_PlaceholderOrgOmitted(t *testing.T) {
+	t.Parallel()
+	app := &config.Config{
+		Tugboat: config.TugboatConfig{
+			BaseURL: "https://example.invalid",
+			OrgID:   config.TugboatOrgPlaceholder,
+		},
+	}
+	got := EffectiveProviders(app)
+	require.Len(t, got, 1)
+	assert.Equal(t, "tugboat", got[0].Type)
+	_, hasOrg := got[0].Settings["org_id"]
+	assert.False(t, hasOrg, "YOUR_ORG_ID counts as unset")
+}
+
+func TestEffectiveProviders_BaseURLOnly(t *testing.T) {
+	t.Parallel()
+	app := &config.Config{
+		Tugboat: config.TugboatConfig{BaseURL: "https://example.invalid"},
+	}
+	got := EffectiveProviders(app)
+	require.Len(t, got, 1)
+	assert.Equal(t, "https://example.invalid", got[0].Settings["base_url"])
+	_, hasOrg := got[0].Settings["org_id"]
+	assert.False(t, hasOrg)
+}
+
 func TestEffectiveProviders_ExplicitListUnchanged(t *testing.T) {
 	t.Parallel()
 	explicit := config.ProviderConfig{Name: "custom", Type: "tugboat", Enabled: true}

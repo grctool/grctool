@@ -69,6 +69,7 @@ func TestNewClient_Basic(t *testing.T) {
 
 	cfg := &config.TugboatConfig{
 		BaseURL:      "https://api-my.tugboatlogic.com",
+		OrgID:        "4242",
 		CookieHeader: "token=abc",
 		Timeout:      10 * time.Second,
 		RateLimit:    5,
@@ -77,6 +78,7 @@ func TestNewClient_Basic(t *testing.T) {
 	client := NewClient(cfg, nil)
 	require.NotNil(t, client)
 	assert.Equal(t, "https://api-my.tugboatlogic.com", client.baseURL)
+	assert.Equal(t, "4242", client.orgID)
 	assert.Equal(t, "token=abc", client.cookieHeader)
 	assert.NotNil(t, client.httpClient)
 	assert.NotNil(t, client.rateLimiter)
@@ -552,6 +554,7 @@ func TestTestConnection_Success(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
+	c.orgID = "42"
 	err := c.TestConnection(context.Background())
 	require.NoError(t, err)
 }
@@ -579,9 +582,52 @@ func TestTestConnection_AuthFailure(t *testing.T) {
 			defer server.Close()
 
 			c := newTestClient(t, server.URL)
+			c.orgID = "42"
 			err := c.TestConnection(context.Background())
 			assert.Error(t, err)
 			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestTestConnection_UsesConfiguredOrg(t *testing.T) {
+	t.Parallel()
+
+	var query string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"results":[]}`))
+	}))
+	defer server.Close()
+
+	c := newTestClient(t, server.URL)
+	c.orgID = "4242"
+	require.NoError(t, c.TestConnection(context.Background()))
+	assert.Contains(t, query, "org=4242")
+	assert.NotContains(t, query, "org=13888")
+}
+
+func TestTestConnection_UnsetOrgMakesNoRequest(t *testing.T) {
+	t.Parallel()
+
+	for _, orgID := range []string{"", "YOUR_ORG_ID", "YOUR-ORG-ID"} {
+		orgID := orgID
+		t.Run(orgID, func(t *testing.T) {
+			t.Parallel()
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+
+			c := newTestClient(t, server.URL)
+			c.orgID = orgID
+			err := c.TestConnection(context.Background())
+			require.Error(t, err)
+			assert.Equal(t, 0, requests)
+			assert.NotContains(t, err.Error(), "13888")
 		})
 	}
 }

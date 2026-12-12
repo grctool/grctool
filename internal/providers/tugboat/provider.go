@@ -33,6 +33,7 @@ var _ interfaces.DataProvider = (*TugboatDataProvider)(nil)
 // TugboatDataProvider implements interfaces.DataProvider by wrapping
 // the existing tugboat.Client and adapters.TugboatToDomain.
 type TugboatDataProvider struct {
+	name    string
 	client  *tugboatclient.Client
 	adapter *adapters.TugboatToDomain
 	orgID   string
@@ -42,6 +43,7 @@ type TugboatDataProvider struct {
 // NewTugboatDataProvider creates a provider wrapping an existing client.
 func NewTugboatDataProvider(client *tugboatclient.Client, adapter *adapters.TugboatToDomain, orgID string, log logger.Logger) *TugboatDataProvider {
 	return &TugboatDataProvider{
+		name:    "tugboat",
 		client:  client,
 		adapter: adapter,
 		orgID:   orgID,
@@ -49,9 +51,12 @@ func NewTugboatDataProvider(client *tugboatclient.Client, adapter *adapters.Tugb
 	}
 }
 
-// Name returns the unique identifier for this provider.
+// Name returns the provider type. Instances are keyed by type.
 func (p *TugboatDataProvider) Name() string {
-	return "tugboat"
+	if p.name == "" {
+		return "tugboat"
+	}
+	return p.name
 }
 
 // Capabilities reports that Tugboat supports all entity types (read-only).

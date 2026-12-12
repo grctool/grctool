@@ -107,6 +107,7 @@ type SyncAuditEntry struct {
 
 // AccountableHQSyncProvider implements interfaces.SyncProvider.
 type AccountableHQSyncProvider struct {
+	name     string
 	client   AccountableHQClient
 	logger   logger.Logger
 	auditLog []SyncAuditEntry // In-memory audit entries for the current sync cycle.
@@ -122,7 +123,13 @@ func (p *AccountableHQSyncProvider) RegisterWith(reg interfaces.ProviderRegistry
 	return reg.Register(p)
 }
 
-func (p *AccountableHQSyncProvider) Name() string { return "accountablehq" }
+// Name returns the provider type. Instances are keyed by type.
+func (p *AccountableHQSyncProvider) Name() string {
+	if p.name == "" {
+		return "accountablehq"
+	}
+	return p.name
+}
 
 // Capabilities reports that AccountableHQ supports policies, controls, and
 // evidence tasks, with write and change detection.

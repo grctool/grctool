@@ -108,7 +108,11 @@ func TestStoragePaths_ResolveRelativeTo(t *testing.T) {
 
 func TestConfig_Validate_BaseURL_Required(t *testing.T) {
 	t.Parallel()
-	cfg := &Config{}
+	cfg := &Config{
+		Tugboat: TugboatConfig{
+			OrgID: "configured-org",
+		},
+	}
 	err := cfg.Validate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tugboat.base_url is required")

@@ -97,6 +97,9 @@ func runSync(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
 	}
+	if err := cfg.RequireTugboat("sync"); err != nil {
+		return err
+	}
 	ctx = appcontext.WithConfig(ctx, cfg)
 
 	// Set up logger and add to context
@@ -132,6 +135,43 @@ func runSync(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("configuration has wrong type in context")
 	}
 
+	// Determine what to sync before any network call. Dry-run prints this
+	// preview and returns without a client, so a missing org never becomes
+	// a request for a hard-coded or empty org.
+	syncAll := !policies && !procedures && !evidence && !controls
+	syncOptions := services.SyncOptions{
+		OrgID:       cfg.Tugboat.OrgID,
+		Framework:   "", // Sync all frameworks
+		Policies:    syncAll || policies,
+		Controls:    syncAll || controls,
+		Evidence:    syncAll || evidence,
+		Submissions: syncAll, // Always sync submissions when doing a full sync
+	}
+
+	if dryRun {
+		cmd.Println("📋 Dry run - would sync:")
+		if syncOptions.Policies {
+			cmd.Println("  ✓ Policies")
+		}
+		if syncOptions.Controls {
+			cmd.Println("  ✓ Controls")
+		}
+		if syncOptions.Evidence {
+			cmd.Println("  ✓ Evidence tasks")
+		}
+		if syncOptions.Submissions {
+			cmd.Println("  ✓ Submissions")
+		}
+		if procedures {
+			cmd.Println("  ⚠️  Procedures (not yet implemented)")
+		}
+		return nil
+	}
+
+	if err := cfg.RequireTugboatOrg("sync"); err != nil {
+		return err
+	}
+
 	// Get VCR config from context (with type assertion) or environment
 	var vcrConfig *vcr.Config
 	vcrInterface := appcontext.GetVCRConfig(ctx)
@@ -164,39 +204,6 @@ func runSync(cmd *cobra.Command, args []string) error {
 
 	// Initialize sync service with logger from context
 	syncService := services.NewSyncService(client, storage, cfg, log)
-
-	// Determine what to sync
-	syncAll := !policies && !procedures && !evidence && !controls
-
-	// Prepare sync options
-	syncOptions := services.SyncOptions{
-		OrgID:       cfg.Tugboat.OrgID,
-		Framework:   "", // Sync all frameworks
-		Policies:    syncAll || policies,
-		Controls:    syncAll || controls,
-		Evidence:    syncAll || evidence,
-		Submissions: syncAll, // Always sync submissions when doing a full sync
-	}
-
-	if dryRun {
-		cmd.Println("📋 Dry run - would sync:")
-		if syncOptions.Policies {
-			cmd.Println("  ✓ Policies")
-		}
-		if syncOptions.Controls {
-			cmd.Println("  ✓ Controls")
-		}
-		if syncOptions.Evidence {
-			cmd.Println("  ✓ Evidence tasks")
-		}
-		if syncOptions.Submissions {
-			cmd.Println("  ✓ Submissions")
-		}
-		if procedures {
-			cmd.Println("  ⚠️  Procedures (not yet implemented)")
-		}
-		return nil
-	}
 
 	// Perform the sync using the new service
 	cmd.Println("🚀 Starting sync with new service architecture...")
@@ -264,6 +271,12 @@ func runSyncValidate(cmd *cobra.Command, args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("failed to load configuration: %w", err)
+	}
+	if err := cfg.RequireTugboat("sync validate"); err != nil {
+		return err
+	}
+	if err := cfg.RequireTugboatOrg("sync validate"); err != nil {
+		return err
 	}
 
 	// Check environment for VCR_MODE (test/dev only)

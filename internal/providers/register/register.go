@@ -41,9 +41,9 @@ func newTugboat(pc config.ProviderConfig, log logger.Logger) (interfaces.DataPro
 	if err != nil {
 		return nil, err
 	}
-	orgID, err := requiredSetting(pc, "org_id")
-	if err != nil {
-		return nil, err
+	orgID := strings.TrimSpace(providers.Setting(pc, "org_id", ""))
+	if config.IsPlaceholderOrgID(orgID) {
+		orgID = ""
 	}
 	timeout, err := settingDuration(pc, "timeout", 30*time.Second)
 	if err != nil {
@@ -74,7 +74,8 @@ func newTugboat(pc config.ProviderConfig, log logger.Logger) (interfaces.DataPro
 		LogAPIRequests:  logRequests,
 		LogAPIResponses: logResponses,
 	}, nil)
-	return tugboatprovider.NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), orgID, log), nil
+	provider := tugboatprovider.NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), orgID, log)
+	return provider, nil
 }
 
 func newAccountableHQ(pc config.ProviderConfig, log logger.Logger) (interfaces.DataProvider, error) {
@@ -95,7 +96,8 @@ func newAccountableHQ(pc config.ProviderConfig, log logger.Logger) (interfaces.D
 		APIKey:  apiKey,
 		Timeout: timeout,
 	})
-	return accountablehq.NewAccountableHQSyncProvider(client, log), nil
+	provider := accountablehq.NewAccountableHQSyncProvider(client, log)
+	return provider, nil
 }
 
 func newGDrive(pc config.ProviderConfig, log logger.Logger) (interfaces.DataProvider, error) {
@@ -119,7 +121,8 @@ func newGDrive(pc config.ProviderConfig, log logger.Logger) (interfaces.DataProv
 	if err != nil {
 		return nil, err
 	}
-	return gdrive.NewGDriveSyncProvider(client, root, log), nil
+	provider := gdrive.NewGDriveSyncProvider(client, root, log)
+	return provider, nil
 }
 
 func requiredSetting(pc config.ProviderConfig, key string) (string, error) {

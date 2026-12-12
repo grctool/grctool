@@ -284,6 +284,7 @@ func setupBenchmarkClient(b *testing.B, testScenario string) *Client {
 	// Fallback tugboat config for benchmarking
 	tugboatConfig := &config.TugboatConfig{
 		BaseURL:      "https://api-my.tugboatlogic.com",
+		OrgID:        "12345",
 		CookieHeader: os.Getenv("TUGBOAT_COOKIE_HEADER"),
 		Timeout:      30 * time.Second,
 		RateLimit:    10,
