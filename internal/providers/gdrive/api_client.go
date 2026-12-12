@@ -132,8 +132,8 @@ func NewAPIClient(ctx context.Context, cfg APIClientConfig, log logger.Logger) (
 	}}
 	httpClient.Timeout = 2*time.Minute + 30*time.Second
 	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if err := httpretry.RefuseWriteRedirects(req, via); err != nil {
-			return err
+		if redirectErr := httpretry.RefuseWriteRedirects(req, via); redirectErr != nil {
+			return redirectErr
 		}
 		if len(via) >= 10 || !allowedGoogleDownload(req.URL, endpoint) {
 			return fmt.Errorf("refusing Google API redirect to %s", req.URL.Host)

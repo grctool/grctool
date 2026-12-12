@@ -171,8 +171,8 @@ func loadScheduler() (*scheduler.Scheduler, error) {
 		return nil, configError(fmt.Errorf("loading config: %w", err))
 	}
 
-	if err := scheduler.ValidateConfig(cfg.Schedules); err != nil {
-		return nil, configError(err)
+	if validateErr := scheduler.ValidateConfig(cfg.Schedules); validateErr != nil {
+		return nil, configError(validateErr)
 	}
 
 	stateDir := scheduleStateDir(cfg)
@@ -241,8 +241,8 @@ func runScheduleList(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return configError(fmt.Errorf("loading config: %w", err))
 	}
-	if err := scheduler.ValidateConfig(cfg.Schedules); err != nil {
-		return configError(err)
+	if validateErr := scheduler.ValidateConfig(cfg.Schedules); validateErr != nil {
+		return configError(validateErr)
 	}
 
 	schedules := cfg.Schedules.Schedules

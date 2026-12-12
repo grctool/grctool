@@ -120,18 +120,29 @@ func TestDo_BacksOffExponentiallyWithJitterAndCapsRetries(t *testing.T) {
 
 func TestDo_CapsTotalWait(t *testing.T) {
 	t.Parallel()
-	s := newServer(t, "40", 429)
+	calls := 0
+	client := &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{
+			StatusCode: http.StatusTooManyRequests,
+			Header:     http.Header{"Retry-After": []string{"40"}},
+			Body:       http.NoBody,
+		}, nil
+	})}
 	var waits []time.Duration
 	p := recorder(&waits)
 	p.MaxTotalWait = time.Minute
+	p.Now = func() time.Time { return time.Unix(0, 0) }
 
-	resp, err := send(t, context.Background(), s.URL, http.MethodGet, "", p)
+	req, err := http.NewRequest(http.MethodGet, "https://example.invalid", nil)
+	require.NoError(t, err)
+	resp, err := Do(client, req, p)
 	require.NoError(t, err)
 	assert.Equal(t, 429, resp.StatusCode)
 	// A second 40s wait does not fit in the minute, so it is not taken and
 	// nothing is sent earlier than the server asked.
-	assert.Equal(t, 2, s.calls())
-	assert.Len(t, waits, 1)
+	assert.Equal(t, 2, calls)
+	assert.Equal(t, []time.Duration{40*time.Second + 500*time.Millisecond}, waits)
 }
 
 func TestDo_WritesAreResentOnlyWhenNoDuplicateIsPossible(t *testing.T) {

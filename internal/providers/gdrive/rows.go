@@ -183,7 +183,7 @@ func (p *GDriveSyncProvider) readSheetRows(ctx context.Context, kind, sheet stri
 			}
 		}
 		if parseErr != nil {
-			issue := fmt.Errorf("Drive sheet %s row %d (%s): %w", sheet, index+2, ref, parseErr)
+			issue := fmt.Errorf("Drive sheet %s row %d (%s): %w", sheet, index+2, ref, parseErr) //nolint:staticcheck // ST1005: Drive is the product name.
 			data.invalidRows[ref] = issue
 			issues = append(issues, issue)
 			continue
@@ -423,7 +423,7 @@ func (p *GDriveSyncProvider) CreateSyncRecords(ctx context.Context, entities []a
 				continue
 			}
 			if (*ids)["gdrive"] != "" {
-				result[i] = nothingSent{fmt.Errorf("Drive row %s already has a link", (*ids)["gdrive"])}
+				result[i] = nothingSent{fmt.Errorf("Drive row %s already has a link", (*ids)["gdrive"])} //nolint:staticcheck // ST1005: Drive is the product name.
 				continue
 			}
 			if !canBatch {
@@ -553,7 +553,7 @@ func (p *GDriveSyncProvider) UpdateSyncRecords(ctx context.Context, updates []gr
 	client, supportsBatch := p.driveClient.(*APIClient)
 	if !supportsBatch {
 		for i := range results {
-			results[i].Err = fmt.Errorf("Drive client cannot write a row batch")
+			results[i].Err = fmt.Errorf("Drive client cannot write a row batch") //nolint:staticcheck // ST1005: Drive is the product name.
 		}
 		return results
 	}

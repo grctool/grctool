@@ -328,7 +328,7 @@ func (c *cycle) takeReadOnly(local any, record *RemoteRecord) {
 		return
 	}
 	parts := partsOf(local)
-	c.rewrite(parts.kind, parts.id, local, func(stored any) { takeOver(stored, record) })
+	_ = c.rewrite(parts.kind, parts.id, local, func(stored any) { takeOver(stored, record) }) // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 }
 
 // both is the conflict between a local entity and the remote record read.
@@ -427,7 +427,7 @@ func (c *cycle) classifyWithoutCopy(ctx context.Context, change interfaces.Chang
 			}
 		}
 		fill(local)
-		c.rewrite(change.EntityType, policy.ID, local, fill)
+		_ = c.rewrite(change.EntityType, policy.ID, local, fill) // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 	}
 	pull.record, pull.compared = record, revision(local)
 	localFields := c.fields.SyncFields(local)
@@ -444,7 +444,7 @@ func (c *cycle) classifyWithoutCopy(ctx context.Context, change interfaces.Chang
 	asPulled := storedHash != "" && (record.Hash == storedHash || record.PulledHash == storedHash)
 	if asPulled {
 		c.withdraw(key, local)
-		c.updateState(key, func(s *EntityState) {
+		_ = c.updateState(key, func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 			s.Fields, s.Remote = record.agreedCopy(record.fieldsAgainst(localFields), nil), nil
 			s.Pending, s.RemoteHash = nil, record.Hash
 		})
@@ -706,7 +706,7 @@ func (c *cycle) manual(ctx context.Context, p pendingConflict, localFields map[s
 
 	c.setPending(p.change)
 	if p.local != nil && c.tracking() {
-		c.rewrite(conflict.EntityType, partsOf(p.local).id, p.local, func(entity any) {
+		_ = c.rewrite(conflict.EntityType, partsOf(p.local).id, p.local, func(entity any) { // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 			meta := partsOf(entity).meta
 			if *meta == nil {
 				*meta = &domain.SyncMetadata{}
@@ -817,7 +817,7 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 	apply := func() error {
 		local := c.load(change.EntityType, change.EntityID)
 		if _, ok := c.o.storage.(recordFiles); ok && local != nil && !c.o.preview {
-			if now, err := c.fresh(partsOf(local).kind, partsOf(local).id); err == nil {
+			if now, freshErr := c.fresh(partsOf(local).kind, partsOf(local).id); freshErr == nil {
 				local = now
 			}
 		}
@@ -844,8 +844,8 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 			}
 			setRemoteState(&merged.SyncMetadata, c.name, record)
 			if l == nil && c.o.identity != nil {
-				if err := c.o.identity.BindPolicy(merged); err != nil {
-					return fmt.Errorf("allocate native policy reference: %w", err)
+				if bindErr := c.o.identity.BindPolicy(merged); bindErr != nil {
+					return fmt.Errorf("allocate native policy reference: %w", bindErr)
 				}
 			}
 			after = merged
@@ -857,8 +857,8 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 			}
 			setRemoteState(&merged.SyncMetadata, c.name, record)
 			if l == nil && c.o.identity != nil {
-				if err := c.o.identity.BindControl(merged); err != nil {
-					return fmt.Errorf("allocate native control reference: %w", err)
+				if bindErr := c.o.identity.BindControl(merged); bindErr != nil {
+					return fmt.Errorf("allocate native control reference: %w", bindErr)
 				}
 			}
 			after = merged
@@ -870,8 +870,8 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 			}
 			setRemoteState(&merged.SyncMetadata, c.name, record)
 			if l == nil && c.o.identity != nil {
-				if err := c.o.identity.BindEvidenceTask(merged); err != nil {
-					return fmt.Errorf("allocate native evidence-task reference: %w", err)
+				if bindErr := c.o.identity.BindEvidenceTask(merged); bindErr != nil {
+					return fmt.Errorf("allocate native evidence-task reference: %w", bindErr)
 				}
 			}
 			after = merged
@@ -895,7 +895,7 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 		c.linked[key], c.localIDs[key] = []string{parts.name()}, parts.id
 	}
 	if c.tracking() {
-		c.updateState(key, func(s *EntityState) {
+		_ = c.updateState(key, func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 			common := c.fields.SyncFields(after)
 			remote := maps.Clone(common)
 			for _, names := range [][]string{record.Converted, record.LocallyDerived} {
@@ -1032,7 +1032,7 @@ func (c *cycle) hold(change interfaces.ChangeEntry) {
 
 func (c *cycle) setPending(change interfaces.ChangeEntry) {
 	if c.tracking() {
-		c.updateState(stateKey(change.EntityType, change.EntityID), func(s *EntityState) {
+		_ = c.updateState(stateKey(change.EntityType, change.EntityID), func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 			s.Pending = &PendingChange{Change: change}
 		})
 	}
@@ -1044,7 +1044,7 @@ func (c *cycle) withdraw(key string, local any) {
 	c.clearPending(key)
 	parts := partsOf(local)
 	if meta := *parts.meta; meta != nil && meta.ConflictStates[c.name] != "" {
-		c.rewrite(parts.kind, parts.id, local, func(stored any) {
+		_ = c.rewrite(parts.kind, parts.id, local, func(stored any) { // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 			if meta := *partsOf(stored).meta; meta != nil {
 				delete(meta.ConflictStates, c.name)
 				meta.ConflictState = ""
@@ -1055,7 +1055,7 @@ func (c *cycle) withdraw(key string, local any) {
 
 func (c *cycle) clearPending(key string) {
 	if state := c.states[key]; state != nil && state.Pending != nil {
-		c.updateState(key, func(s *EntityState) { s.Pending = nil })
+		_ = c.updateState(key, func(s *EntityState) { s.Pending = nil }) // #nosec G104 -- updateState records a failed save in the run and its audit log.
 	}
 }
 

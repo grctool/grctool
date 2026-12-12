@@ -92,7 +92,9 @@ func (c *ScraperClient) Login(ctx context.Context, username, password string) er
 		return fmt.Errorf("login request: %w", err)
 	}
 	defer resp.Body.Close()
-	io.ReadAll(resp.Body) // drain body
+	if _, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10)); drainErr != nil {
+		return fmt.Errorf("read login response: %w", drainErr)
+	}
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return fmt.Errorf("login failed: %d", resp.StatusCode)

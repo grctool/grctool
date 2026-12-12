@@ -88,11 +88,11 @@ func runSyncStatus(cmd *cobra.Command, args []string) error {
 	entityType, _ := cmd.Flags().GetString("type")
 	providerFilter, _ := cmd.Flags().GetString("provider")
 
-	if err := validateSyncStatusType(entityType); err != nil {
-		return err
+	if validateErr := validateSyncStatusType(entityType); validateErr != nil {
+		return validateErr
 	}
-	if err := validateMasterIndexProvider(providerFilter); err != nil {
-		return err
+	if validateErr := validateMasterIndexProvider(providerFilter); validateErr != nil {
+		return validateErr
 	}
 
 	threshold, err := parseStaleAfter(staleAfterFlag)

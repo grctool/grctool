@@ -516,7 +516,7 @@ func validateConfigStructure() {
 	}
 
 	// Read the raw YAML to detect unknown keys
-	data, err := os.ReadFile(configFile)
+	data, err := os.ReadFile(configFile) // #nosec G304 -- Viper returns the same local configuration file it already selected and loaded.
 	if err != nil {
 		return // Can't read file, skip validation
 	}

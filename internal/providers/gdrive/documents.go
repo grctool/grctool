@@ -140,7 +140,7 @@ func (p *GDriveSyncProvider) RemoteRecord(ctx context.Context, kind, id string) 
 		return nil, fmt.Errorf("document %s changed in Drive while reading it; retry sync", id)
 	}
 	if verifyWrite && !written.matches(current, revision, policy.Content) {
-		return nil, fmt.Errorf("Drive document %s changed after our write: %w", id, grcsync.ErrRecordChanged)
+		return nil, fmt.Errorf("Drive document %s changed after our write: %w", id, grcsync.ErrRecordChanged) //nolint:staticcheck // ST1005: Drive is the product name.
 	}
 	if f.Name != "" {
 		policy.Name = f.Name

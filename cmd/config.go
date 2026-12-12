@@ -107,13 +107,13 @@ func runConfigInit(cmd *cobra.Command, args []string) error {
 
 	// Every check happens before the first write, so a read-only CLAUDE.md
 	// or a symbolic link cannot leave a recreated config behind.
-	if err := preflightWritable(outputPath, writingConfig); err != nil {
-		return err
+	if probeErr := preflightWritable(outputPath, writingConfig); probeErr != nil {
+		return probeErr
 	}
 	var guidePlans []services.GuidePlan
 	if !skipClaudeMd {
-		if err := preflightClaude(claudeMdOutput); err != nil {
-			return err
+		if probeErr := preflightClaude(claudeMdOutput); probeErr != nil {
+			return probeErr
 		}
 		guidePlans, err = services.PlanGuides(filepath.Join(".grctool", "docs"), services.AgentGuideNames, force)
 		if err != nil {

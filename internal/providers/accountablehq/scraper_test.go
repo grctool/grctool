@@ -50,7 +50,7 @@ func TestScraperClient_Login_Success(t *testing.T) {
 		assert.Equal(t, "/login", r.URL.Path)
 		assert.Equal(t, "application/x-www-form-urlencoded", r.Header.Get("Content-Type"))
 
-		r.ParseForm()
+		assert.NoError(t, r.ParseForm())
 		assert.Equal(t, "testuser", r.FormValue("username"))
 		assert.Equal(t, "testpass", r.FormValue("password"))
 
@@ -88,6 +88,19 @@ func TestScraperClient_Login_Unauthorized(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "login failed")
 	assert.False(t, client.IsLoggedIn())
+}
+
+func TestScraperClient_LoginRejectsTruncatedResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "20")
+		_, err := w.Write([]byte("short"))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+	client, err := NewScraperClient(ScraperConfig{BaseURL: server.URL})
+	require.NoError(t, err)
+	require.ErrorContains(t, client.Login(context.Background(), "fixture", "fixture"), "read login response")
+	require.False(t, client.IsLoggedIn())
 }
 
 func TestScraperClient_Login_Forbidden(t *testing.T) {
@@ -134,7 +147,8 @@ func TestScraperClient_DoGet_Authenticated(t *testing.T) {
 		}
 		receivedCookies = r.Cookies()
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`<html><body>policies</body></html>`))
+		_, writeErr := w.Write([]byte(`<html><body>policies</body></html>`))
+		assert.NoError(t, writeErr)
 	}))
 	defer server.Close()
 

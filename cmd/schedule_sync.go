@@ -103,8 +103,8 @@ func runLockedScheduledSync(ctx context.Context, cfg *config.Config, registry *p
 	}
 	if gp, ok := sp.(*gdrive.GDriveSyncProvider); ok {
 		pc, _ := providerConfigFor(cfg, name)
-		if err := configureDriveSync(gp, cfg, pc, name, store); err != nil {
-			return nil, err
+		if configureErr := configureDriveSync(gp, cfg, pc, name, store); configureErr != nil {
+			return nil, configureErr
 		}
 	}
 	orch := syncpkg.NewSyncOrchestrator(registry, store, policy, log)
@@ -223,7 +223,7 @@ func printScheduleWarnings(cmd *cobra.Command, cfg *config.Config) {
 // event, so a schedule cannot trigger itself.
 func runProviderSyncSchedule(cmd *cobra.Command, s *scheduler.Scheduler, sched scheduler.Schedule,
 	rec scheduleRunRecord, now time.Time, dryRun, asJSON bool) scheduleRunRecord {
-	var out io.Writer = cmd.OutOrStdout()
+	out := cmd.OutOrStdout()
 	if asJSON {
 		out = io.Discard
 	}

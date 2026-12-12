@@ -378,9 +378,9 @@ func runOneProviderSync(ctx context.Context, req providerSyncRequest) (report *s
 		}
 	}
 	if req.dryRun {
-		preview, err := orchestrator.SyncProvider(ctx, req.name, since)
-		if err != nil {
-			return nil, err
+		preview, previewErr := orchestrator.SyncProvider(ctx, req.name, since)
+		if previewErr != nil {
+			return nil, previewErr
 		}
 		preview.Notes = append(linkNotes, preview.Notes...)
 		report.Preview = preview

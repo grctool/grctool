@@ -34,7 +34,7 @@ func TestHTTPClient_TestConnection_Success(t *testing.T) {
 		assert.Equal(t, "Bearer test-api-key", r.Header.Get("Authorization"))
 		assert.Equal(t, "application/json", r.Header.Get("Accept"))
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(apiResponse{Data: json.RawMessage("[]")})
+		assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{Data: json.RawMessage("[]")}))
 	})
 	defer server.Close()
 
@@ -72,10 +72,10 @@ func TestHTTPClient_ListPolicies(t *testing.T) {
 		assert.Equal(t, "/api/v1/policies", r.URL.Path)
 		assert.Equal(t, "1", r.URL.Query().Get("page")) // 0-indexed input → 1-indexed API
 		assert.Equal(t, "25", r.URL.Query().Get("per_page"))
-		json.NewEncoder(w).Encode(apiResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 			Data: json.RawMessage(`[{"id":"p1","title":"Policy One","version":2},{"id":"p2","title":"Policy Two","version":1}]`),
 			Meta: &apiMeta{Page: 1, PerPage: 25, Total: 42},
-		})
+		}))
 	})
 	defer server.Close()
 
@@ -91,7 +91,8 @@ func TestHTTPClient_ListPolicies_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		w.Write([]byte("internal error"))
+		_, writeErr := w.Write([]byte("internal error"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -105,7 +106,7 @@ func TestHTTPClient_GetPolicy(t *testing.T) {
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/v1/policies/p1", r.URL.Path)
 		// Return without envelope (raw body)
-		json.NewEncoder(w).Encode(AHQPolicy{ID: "p1", Title: "Test Policy", Content: "# Test", Version: 5})
+		assert.NoError(t, json.NewEncoder(w).Encode(AHQPolicy{ID: "p1", Title: "Test Policy", Content: "# Test", Version: 5}))
 	})
 	defer server.Close()
 
@@ -136,13 +137,13 @@ func TestHTTPClient_CreatePolicy(t *testing.T) {
 		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 
 		var received AHQPolicy
-		json.NewDecoder(r.Body).Decode(&received)
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&received))
 		assert.Equal(t, "New Policy", received.Title)
 
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 			"data": map[string]string{"id": "p-new-1"},
-		})
+		}))
 	})
 	defer server.Close()
 
@@ -155,7 +156,8 @@ func TestHTTPClient_CreatePolicy_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		w.Write([]byte("validation failed"))
+		_, writeErr := w.Write([]byte("validation failed"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -181,7 +183,8 @@ func TestHTTPClient_UpdatePolicy_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte("forbidden"))
+		_, writeErr := w.Write([]byte("forbidden"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -207,7 +210,8 @@ func TestHTTPClient_DeletePolicy_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte("not found"))
+		_, writeErr := w.Write([]byte("not found"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -219,9 +223,9 @@ func TestHTTPClient_ListPolicies_NoEnvelope(t *testing.T) {
 	t.Parallel()
 	// Some APIs return a flat array without the data/meta envelope.
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode([]AHQPolicy{
+		assert.NoError(t, json.NewEncoder(w).Encode([]AHQPolicy{
 			{ID: "p1", Title: "Flat Response"},
-		})
+		}))
 	})
 	defer server.Close()
 
@@ -247,23 +251,23 @@ func TestHTTPClient_ControlsCRUD(t *testing.T) {
 		case "GET":
 			assert.Equal(t, "1", r.URL.Query().Get("page"))
 			assert.Equal(t, "25", r.URL.Query().Get("per_page"))
-			json.NewEncoder(w).Encode(apiResponse{
+			assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 				Data: json.RawMessage(`[{"id":"c1","name":"Control One"},{"id":"c2","name":"Control Two"}]`),
 				Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
-			})
+			}))
 		case "POST":
 			createdBody, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 				"data": map[string]string{"id": "c-new-1"},
-			})
+			}))
 		}
 	})
 
 	mux.HandleFunc("/api/v1/controls/c1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(AHQControl{ID: "c1", Name: "Control One", Status: "implemented"})
+			assert.NoError(t, json.NewEncoder(w).Encode(AHQControl{ID: "c1", Name: "Control One", Status: "implemented"}))
 		case "PUT":
 			updatedBody, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusOK)
@@ -317,7 +321,8 @@ func TestHTTPClient_CreateControl_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		w.Write([]byte("validation failed"))
+		_, writeErr := w.Write([]byte("validation failed"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -330,7 +335,8 @@ func TestHTTPClient_UpdateControl_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte("forbidden"))
+		_, writeErr := w.Write([]byte("forbidden"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -343,7 +349,8 @@ func TestHTTPClient_DeleteControl_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte("not found"))
+		_, writeErr := w.Write([]byte("not found"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -363,23 +370,23 @@ func TestHTTPClient_EvidenceTasksCRUD(t *testing.T) {
 		case "GET":
 			assert.Equal(t, "1", r.URL.Query().Get("page"))
 			assert.Equal(t, "25", r.URL.Query().Get("per_page"))
-			json.NewEncoder(w).Encode(apiResponse{
+			assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 				Data: json.RawMessage(`[{"id":"t1","title":"Task One"},{"id":"t2","title":"Task Two"}]`),
 				Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
-			})
+			}))
 		case "POST":
 			createdBody, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 				"data": map[string]string{"id": "t-new-1"},
-			})
+			}))
 		}
 	})
 
 	mux.HandleFunc("/api/v1/evidence_tasks/t1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(AHQEvidenceTask{ID: "t1", Title: "Task One", Status: "active"})
+			assert.NoError(t, json.NewEncoder(w).Encode(AHQEvidenceTask{ID: "t1", Title: "Task One", Status: "active"}))
 		case "PUT":
 			updatedBody, _ = io.ReadAll(r.Body)
 			w.WriteHeader(http.StatusOK)
@@ -433,7 +440,8 @@ func TestHTTPClient_CreateEvidenceTask_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		w.Write([]byte("validation failed"))
+		_, writeErr := w.Write([]byte("validation failed"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -446,7 +454,8 @@ func TestHTTPClient_UpdateEvidenceTask_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte("forbidden"))
+		_, writeErr := w.Write([]byte("forbidden"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 
@@ -459,7 +468,8 @@ func TestHTTPClient_DeleteEvidenceTask_Error(t *testing.T) {
 	t.Parallel()
 	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte("not found"))
+		_, writeErr := w.Write([]byte("not found"))
+		assert.NoError(t, writeErr)
 	})
 	defer server.Close()
 

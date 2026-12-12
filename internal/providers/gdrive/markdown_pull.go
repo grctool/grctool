@@ -166,7 +166,7 @@ func orderedBlockPairs(left, right []markdownBlock, exact bool) ([]blockPair, er
 			if exact || strings.HasPrefix(value, "\x00") {
 				continue // punctuation-only blocks can only be fixed by their neighbours
 			}
-			return nil, fmt.Errorf("Drive export has ambiguous block matches near %s: duplicate block count changed", block.location())
+			return nil, fmt.Errorf("Drive export has ambiguous block matches near %s: duplicate block count changed", block.location()) //nolint:staticcheck // ST1005: Drive is the product name.
 		}
 		if len(found) == 0 {
 			continue
@@ -174,7 +174,7 @@ func orderedBlockPairs(left, right []markdownBlock, exact bool) ([]blockPair, er
 		j := found[ordinals[value]]
 		ordinals[value]++
 		if j <= pairs[len(pairs)-1].right {
-			return nil, fmt.Errorf("Drive export has ambiguous block matches near %s: block order changed", block.location())
+			return nil, fmt.Errorf("Drive export has ambiguous block matches near %s: block order changed", block.location()) //nolint:staticcheck // ST1005: Drive is the product name.
 		}
 		pairs = append(pairs, blockPair{i, j})
 	}

@@ -34,32 +34,32 @@ func newContractSetup(t *testing.T) (*AccountableHQSyncProvider, *httptest.Serve
 			// POST for create
 			if r.Method == "POST" {
 				w.WriteHeader(http.StatusCreated)
-				json.NewEncoder(w).Encode(map[string]interface{}{
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 					"data": map[string]string{"id": "ahq-created"},
-				})
+				}))
 				return
 			}
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		json.NewEncoder(w).Encode(apiResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 			Data: json.RawMessage(`[
 				{"id":"ahq-1","title":"Contract Policy","content":"# Contract","status":"active","version":1,"created_at":"2025-01-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"},
 				{"id":"ahq-2","title":"Second Policy","content":"# Second","status":"draft","version":2,"created_at":"2025-06-01T00:00:00Z","updated_at":"2026-02-01T00:00:00Z"}
 			]`),
 			Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
-		})
+		}))
 	})
 
 	// Get/Update/Delete single policy
 	mux.HandleFunc("/api/v1/policies/ahq-1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(AHQPolicy{
+			assert.NoError(t, json.NewEncoder(w).Encode(AHQPolicy{
 				ID: "ahq-1", Title: "Contract Policy", Content: "# Contract", Status: "active", Version: 1,
 				CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 				UpdatedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-			})
+			}))
 		case "PUT":
 			w.WriteHeader(http.StatusOK)
 		case "DELETE":
@@ -75,29 +75,29 @@ func newContractSetup(t *testing.T) (*AccountableHQSyncProvider, *httptest.Serve
 	mux.HandleFunc("/api/v1/controls", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 				"data": map[string]string{"id": "ahq-control-created"},
-			})
+			}))
 			return
 		}
-		json.NewEncoder(w).Encode(apiResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 			Data: json.RawMessage(`[
 				{"id":"ahq-ctrl-1","name":"Contract Control","description":"Restrict access","status":"implemented","framework":"SOC2","created_at":"2025-01-01T00:00:00Z","updated_at":"2026-03-01T00:00:00Z"},
 				{"id":"ahq-ctrl-2","name":"Second Control","description":"Encrypt data","status":"implemented","framework":"SOC2","created_at":"2025-06-01T00:00:00Z","updated_at":"2026-02-01T00:00:00Z"}
 			]`),
 			Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
-		})
+		}))
 	})
 
 	// Get/Update/Delete single control
 	mux.HandleFunc("/api/v1/controls/ahq-ctrl-1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(AHQControl{
+			assert.NoError(t, json.NewEncoder(w).Encode(AHQControl{
 				ID: "ahq-ctrl-1", Name: "Contract Control", Description: "Restrict access", Status: "implemented", Framework: "SOC2",
 				CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 				UpdatedAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-			})
+			}))
 		case "PUT":
 			w.WriteHeader(http.StatusOK)
 		case "DELETE":
@@ -113,29 +113,29 @@ func newContractSetup(t *testing.T) (*AccountableHQSyncProvider, *httptest.Serve
 	mux.HandleFunc("/api/v1/evidence_tasks", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			w.WriteHeader(http.StatusCreated)
-			json.NewEncoder(w).Encode(map[string]interface{}{
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]interface{}{
 				"data": map[string]string{"id": "ahq-task-created"},
-			})
+			}))
 			return
 		}
-		json.NewEncoder(w).Encode(apiResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(apiResponse{
 			Data: json.RawMessage(`[
 				{"id":"ahq-task-1","title":"Contract Task","status":"active","created_at":"2025-01-01T00:00:00Z","updated_at":"2026-01-15T00:00:00Z"},
 				{"id":"ahq-task-2","title":"Second Task","status":"draft","created_at":"2025-06-01T00:00:00Z","updated_at":"2025-12-01T00:00:00Z"}
 			]`),
 			Meta: &apiMeta{Page: 1, PerPage: 25, Total: 2},
-		})
+		}))
 	})
 
 	// Get/Update/Delete single evidence task
 	mux.HandleFunc("/api/v1/evidence_tasks/ahq-task-1", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case "GET":
-			json.NewEncoder(w).Encode(AHQEvidenceTask{
+			assert.NoError(t, json.NewEncoder(w).Encode(AHQEvidenceTask{
 				ID: "ahq-task-1", Title: "Contract Task", Status: "active",
 				CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 				UpdatedAt: time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
-			})
+			}))
 		case "PUT":
 			w.WriteHeader(http.StatusOK)
 		case "DELETE":

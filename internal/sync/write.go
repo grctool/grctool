@@ -70,10 +70,10 @@ func (c *cycle) write(ctx context.Context, entity any, externalID string, names 
 		return out
 	}
 	resend := func() error {
-		now, err := read()
+		now, readErr := read()
 		switch {
-		case err != nil:
-			return fmt.Errorf("read the record before sending the write again: %w", err)
+		case readErr != nil:
+			return fmt.Errorf("read the record before sending the write again: %w", readErr)
 		case now.holds(fields, names):
 			return errAlreadyApplied
 		case now.differsFrom(base):
@@ -174,7 +174,7 @@ func (c *cycle) commit(entity any, externalID string, names []string, expected m
 	if after == nil {
 		// Nothing is known about the record now; the old copy stands, and the
 		// next run compares again.
-		c.rewrite(parts.kind, parts.id, entity, func(stored any) { c.noteExported(stored, externalID) })
+		_ = c.rewrite(parts.kind, parts.id, entity, func(stored any) { c.noteExported(stored, externalID) }) // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 		c.fail(parts.kind, parts.id, fmt.Errorf("%s %s: %w", parts.kind, parts.name(), out.err))
 		return false
 	}
@@ -227,7 +227,7 @@ func (c *cycle) commit(entity any, externalID string, names []string, expected m
 
 	agreed := remote != nil && !after.differsFrom(remote) && len(missing) == 0
 	c.stamp(entity, externalID, after, agreed)
-	c.updateState(key, func(s *EntityState) {
+	_ = c.updateState(key, func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 		s.setCopy(local, remote)
 		s.Pending, s.RemoteHash = nil, ""
 		if agreed {
@@ -242,7 +242,7 @@ func (c *cycle) commit(entity any, externalID string, names []string, expected m
 // differs is read again.
 func (c *cycle) stamp(entity any, externalID string, record *RemoteRecord, agreed bool) {
 	parts := partsOf(entity)
-	c.rewrite(parts.kind, parts.id, entity, func(stored any) {
+	_ = c.rewrite(parts.kind, parts.id, entity, func(stored any) { // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 		c.noteExported(stored, externalID)
 		takeOver(stored, record)
 		meta := *partsOf(stored).meta
@@ -265,7 +265,7 @@ func (c *cycle) stamp(entity any, externalID string, record *RemoteRecord, agree
 func (c *cycle) settle(local any, externalID string, record *RemoteRecord) {
 	fields := c.fields.SyncFields(local)
 	c.stamp(local, externalID, record, true)
-	c.updateState(stateKey(partsOf(local).kind, externalID), func(s *EntityState) {
+	_ = c.updateState(stateKey(partsOf(local).kind, externalID), func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 		s.setCopy(record.agreedCopy(s.Fields, fields), record.agreedCopy(s.remoteFields(), fields))
 		s.Pending, s.RemoteHash = nil, record.Hash
 	})
@@ -375,11 +375,9 @@ func (c *cycle) prepareFieldWrite(ctx context.Context, entity any, externalID st
 
 func (c *cycle) exportBatch(ctx context.Context, provider batchFieldWriter, candidates []any) {
 	var writes []fieldWrite
-	var requests []BatchFieldWrite
 	for _, entity := range candidates {
 		if write := c.prepareFieldWrite(ctx, entity, c.externalID(entity)); write != nil {
 			writes = append(writes, *write)
-			requests = append(requests, write.BatchFieldWrite)
 		}
 	}
 	switch len(writes) {
@@ -395,7 +393,7 @@ func (c *cycle) exportBatch(ctx context.Context, provider batchFieldWriter, cand
 	}
 	// Each record is read once more, just before the batch is sent.
 	var unchanged []fieldWrite
-	requests = nil
+	var requests []BatchFieldWrite
 	for _, write := range writes {
 		if !c.changedSince(write.Entity) {
 			unchanged = append(unchanged, write)
@@ -470,7 +468,7 @@ func (c *cycle) exportWhole(ctx context.Context, entity any, externalID string) 
 	if after != externalID {
 		// The provider assigned a remote identifier. Persist it, or the next
 		// run creates a second remote copy instead of updating this one.
-		c.rewrite(parts.kind, parts.id, entity, func(stored any) { c.noteExported(stored, after) })
+		_ = c.rewrite(parts.kind, parts.id, entity, func(stored any) { c.noteExported(stored, after) }) // #nosec G104 -- rewrite records a failed local write in the run and its audit log.
 	}
 }
 
@@ -558,22 +556,20 @@ type batchCreator interface {
 
 func (c *cycle) createBatch(ctx context.Context, provider batchCreator, candidates []any) {
 	var attempts []createAttempt
-	var entities []any
 	for _, entity := range candidates {
 		if ctx.Err() != nil {
 			break
 		}
 		if attempt := c.prepareCreate(entity); attempt != nil {
 			attempts = append(attempts, *attempt)
-			entities = append(entities, entity)
 		}
 	}
 	// Preparing the others took a while; read each once more before sending.
 	var unchanged []createAttempt
-	entities = nil
+	var entities []any
 	for _, attempt := range attempts {
 		if c.changedSince(attempt.entity) {
-			c.updateState(attempt.key, func(s *EntityState) { s.Creating = attempt.earlier })
+			_ = c.updateState(attempt.key, func(s *EntityState) { s.Creating = attempt.earlier }) // #nosec G104 -- updateState reports a failed save, and this record is skipped without being sent.
 			continue
 		}
 		unchanged = append(unchanged, attempt)
@@ -597,7 +593,7 @@ func (c *cycle) finishCreate(ctx context.Context, attempt createAttempt, pushErr
 	parts := partsOf(entity)
 	if pushErr != nil && (!errors.Is(pushErr, ErrCreated) || c.externalID(entity) == "") {
 		if notCreated(pushErr) {
-			c.updateState(key, func(s *EntityState) { s.Creating = earlier })
+			_ = c.updateState(key, func(s *EntityState) { s.Creating = earlier }) // #nosec G104 -- updateState reports a failed save; the stored intent still prevents another create.
 		} else {
 			pushErr = fmt.Errorf("%w (the server may have created it; it is not sent again without --retry-create)", pushErr)
 		}
@@ -669,7 +665,7 @@ func notCreated(err error) bool {
 }
 
 func (c *cycle) dropIntent(key string) {
-	c.updateState(key, func(s *EntityState) { s.Creating = nil })
+	_ = c.updateState(key, func(s *EntityState) { s.Creating = nil }) // #nosec G104 -- updateState records a failed save in the run and its audit log.
 }
 
 // countUnsent counts linked records with local edits that a run which only
