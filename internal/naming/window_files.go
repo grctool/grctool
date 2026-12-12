@@ -149,8 +149,8 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 				unreadable(state, errors.New("it is a link to a directory"))
 				continue
 			}
-			if err := listWindow(path, sub, subState, files); err != nil {
-				unreadable(subState, err)
+			if listErr := listWindow(path, sub, subState, files); listErr != nil {
+				unreadable(subState, listErr)
 			}
 			continue
 		}
@@ -264,8 +264,8 @@ func SumFiles(files []WindowFile) ([]FileSum, error) {
 		}
 		hash := sha256.New()
 		_, err = io.Copy(hash, f)
-		if err := errors.Join(err, f.Close()); err != nil {
-			return nil, fmt.Errorf("cannot read evidence file %s: %w", file.Path, err)
+		if joinErr := errors.Join(err, f.Close()); joinErr != nil {
+			return nil, fmt.Errorf("cannot read evidence file %s: %w", file.Path, joinErr)
 		}
 		sum := hex.EncodeToString(hash.Sum(nil))
 		sums = append(sums, FileSum{Name: OriginalName(file, sum), SHA256: sum})
