@@ -620,7 +620,9 @@ func (us *Storage) getEvidenceWindowDir(taskRef, window string) string {
 	evidenceBase := filepath.Join(us.localDataStore.GetBaseDir(), "evidence")
 	dir, err := naming.EvidenceWindowDir(evidenceBase, taskRef, window)
 	if err != nil {
-		return filepath.Join(evidenceBase, taskRef, window)
+		// The task's folder cannot be used: read nothing rather than a folder
+		// that may be another task's.
+		return filepath.Join(evidenceBase, ".unassigned", taskRef, window)
 	}
 	return dir
 }

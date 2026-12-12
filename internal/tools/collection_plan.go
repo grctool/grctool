@@ -26,6 +26,7 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/logger"
+	"github.com/grctool/grctool/internal/naming"
 	"gopkg.in/yaml.v3"
 )
 
@@ -191,6 +192,13 @@ func (cpm *CollectionPlanManager) SavePlan(plan *CollectionPlan, planPath string
 		return fmt.Errorf("failed to create plan directory: %w", err)
 	}
 
+	// Writing into a pipe or device could wait forever.
+	for _, path := range []string{planPath, strings.Replace(planPath, ".md", "_metadata.yaml", 1)} {
+		if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+			return fmt.Errorf("failed to write plan: %s is not a regular file", path)
+		}
+	}
+
 	// Write markdown file
 	if err := os.WriteFile(planPath, []byte(markdownContent), 0600); err != nil {
 		return fmt.Errorf("failed to write plan file: %w", err)
@@ -249,7 +257,7 @@ func (cpm *CollectionPlanManager) AddGap(plan *CollectionPlan, gap EvidenceGap) 
 func (cpm *CollectionPlanManager) loadPlanFromFile(planPath string) (*CollectionPlan, error) {
 	metadataPath := strings.Replace(planPath, ".md", "_metadata.yaml", 1)
 
-	data, err := os.ReadFile(metadataPath)
+	data, err := naming.ReadRegularFile(metadataPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read plan metadata: %w", err)
 	}

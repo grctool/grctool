@@ -31,7 +31,7 @@ const (
 
 	// TaskDirNamePattern is the regex pattern for parsing evidence task directory names.
 	// Matches: TaskName_ET-XXXX_TugboatID
-	TaskDirNamePattern = `^(.+)_(ET-\d{4})_(\d+)$`
+	TaskDirNamePattern = `(?s)^(.+)_(ET-\d{4})_(\d+)$`
 
 	// MaxTaskNameLength is the maximum length for sanitized task names.
 	MaxTaskNameLength = 100
@@ -157,6 +157,17 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 	}
 	if first != "" {
 		return first, nil
+	}
+	// Never write into a <ref> folder that turned out to be another's, or
+	// unclear: the evidence would not be read back.
+	if _, err := os.Lstat(filepath.Join(evidenceRoot, taskRef)); err == nil {
+		switch owner := ownerOf(evidenceRoot, taskRef); {
+		case owner.form == UnclearFolder:
+			return "", fmt.Errorf("cannot use evidence/%s: %s", taskRef, owner.unclear)
+		case owner.ref != "" && owner.ref != taskRef:
+			return "", fmt.Errorf("cannot use %s: its files record %s; move them into evidence/%s/",
+				filepath.Join(evidenceRoot, taskRef), owner.ref, owner.ref)
+		}
 	}
 	return filepath.Join(evidenceRoot, taskRef, window), nil
 }

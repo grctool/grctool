@@ -40,7 +40,7 @@ This command:
 
 Nothing is overwritten. A window that exists in both directories is left
 untouched and named. Migration never moves through a symbolic link, and a
-folder whose task cannot be told from its name is left alone. In each of these
+folder whose task cannot be told from its files or name is left alone. In each of these
 cases the command names what it left and exits nonzero.
 
 Examples:
@@ -114,7 +114,9 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 		}
 		taskRef, form := naming.TaskFolder(evidenceDir, dirName)
 		if form == naming.UnclearFolder {
-			cmd.Printf("⚠️  Cannot tell which task %s belongs to; left untouched\n", dirName)
+			unclear, _ := naming.UnclearFolderReason(evidenceDir, dirName)
+			cmd.Printf("⚠️  Cannot tell which task %s belongs to (%s): %s. Left untouched. %s\n",
+				dirName, strings.Join(unclear.Candidates, " or "), unclear.Reason, unclear.Remedy)
 			refused = append(refused, dirName)
 			continue
 		}
