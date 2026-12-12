@@ -52,3 +52,19 @@ func recordFiles[T any](fs *FileStorage, collection string) ([]any, []string, []
 	}
 	return records, names, unreadable, err
 }
+
+// SaveNew is SavePolicy, SaveControl or SaveEvidenceTask for a record that no
+// file holds yet, at a cost that does not grow with the collection. The caller
+// has read the collection under the lock that it still holds, and found the
+// record's ID in none of its files.
+func (us *Storage) SaveNew(entity any) error {
+	switch e := entity.(type) {
+	case *domain.Policy:
+		return us.savePolicy(e, true)
+	case *domain.Control:
+		return us.saveControl(e, true)
+	case *domain.EvidenceTask:
+		return us.saveEvidenceTask(e, true)
+	}
+	return fmt.Errorf("unknown entity %T", entity)
+}

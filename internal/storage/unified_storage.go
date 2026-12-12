@@ -90,6 +90,10 @@ func (us *Storage) evidenceTasksPath() string {
 
 // SavePolicy saves a policy with unified filename pattern
 func (us *Storage) SavePolicy(policy *domain.Policy) error {
+	return us.savePolicy(policy, false)
+}
+
+func (us *Storage) savePolicy(policy *domain.Policy, isNew bool) error {
 	if policy == nil {
 		return fmt.Errorf("policy cannot be nil")
 	}
@@ -103,11 +107,15 @@ func (us *Storage) SavePolicy(policy *domain.Policy) error {
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.policiesPath(), filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID })
+	return saveEntity(us.fileStorage, us.policiesPath(), filename[:len(filename)-5], policy, func(e *domain.Policy) string { return e.ID }, isNew)
 }
 
 // SaveControl saves a control with unified filename pattern
 func (us *Storage) SaveControl(control *domain.Control) error {
+	return us.saveControl(control, false)
+}
+
+func (us *Storage) saveControl(control *domain.Control, isNew bool) error {
 	if control == nil {
 		return fmt.Errorf("control cannot be nil")
 	}
@@ -121,11 +129,15 @@ func (us *Storage) SaveControl(control *domain.Control) error {
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.controlsPath(), filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID })
+	return saveEntity(us.fileStorage, us.controlsPath(), filename[:len(filename)-5], control, func(e *domain.Control) string { return e.ID }, isNew)
 }
 
 // SaveEvidenceTask saves an evidence task with unified filename pattern
 func (us *Storage) SaveEvidenceTask(task *domain.EvidenceTask) error {
+	return us.saveEvidenceTask(task, false)
+}
+
+func (us *Storage) saveEvidenceTask(task *domain.EvidenceTask, isNew bool) error {
 	if task == nil {
 		return fmt.Errorf("evidence task cannot be nil")
 	}
@@ -139,7 +151,7 @@ func (us *Storage) SaveEvidenceTask(task *domain.EvidenceTask) error {
 	)
 
 	// Save using the new filename pattern
-	return saveEntity(us.fileStorage, us.evidenceTasksPath(), filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID })
+	return saveEntity(us.fileStorage, us.evidenceTasksPath(), filename[:len(filename)-5], task, func(e *domain.EvidenceTask) string { return e.ID }, isNew)
 }
 
 // GetPolicyByReferenceAndID retrieves a policy by reference ID and numeric ID

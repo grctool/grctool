@@ -77,7 +77,8 @@ type entityOps[T any] struct {
 	// returns a function that puts them back.
 	snapshot func() (func() error, error)
 	save     func(*T) error
-	prepare  func(*T) // defaults for a new entity
+	saveNew  func(*T) error // save for an entity that is not stored yet
+	prepare  func(*T)       // defaults for a new entity
 	deriveID func(ref, name string) string
 }
 
@@ -274,7 +275,11 @@ func applyEntities[T any](ops entityOps[T], raws []json.RawMessage, mode createM
 		return nil, fail("save "+ops.kind+" ledger", err)
 	}
 	for i := range out {
-		if err := ops.save(&out[i]); err != nil {
+		save := ops.save
+		if plans[i].existing == nil {
+			save = ops.saveNew
+		}
+		if err := save(&out[i]); err != nil {
 			return nil, fail("save "+ops.kind, err)
 		}
 		id, ref, name := ops.fields(&out[i])
@@ -428,6 +433,7 @@ func policyOps(ec *entityContext) (entityOps[domain.Policy], error) {
 		saveLedger: ec.alloc.Save,
 		snapshot:   func() (func() error, error) { return ec.snapshot(registry.KindPolicy) },
 		save:       ec.store.SavePolicy,
+		saveNew:    func(p *domain.Policy) error { return ec.store.SaveNew(p) },
 		prepare: func(p *domain.Policy) {
 			now := time.Now().UTC()
 			if p.Status == "" {
@@ -464,6 +470,7 @@ func controlOps(ec *entityContext) (entityOps[domain.Control], error) {
 		saveLedger:  ec.alloc.Save,
 		snapshot:    func() (func() error, error) { return ec.snapshot(registry.KindControl) },
 		save:        ec.store.SaveControl,
+		saveNew:     func(c *domain.Control) error { return ec.store.SaveNew(c) },
 		prepare: func(c *domain.Control) {
 			if c.Status == "" {
 				c.Status = "draft"
