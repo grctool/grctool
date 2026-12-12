@@ -22,6 +22,20 @@ import (
 	"github.com/grctool/grctool/internal/config"
 )
 
+func init() {
+	// Validate the schedules and audit period sections whenever configuration
+	// is loaded, so a bad cron expression fails at startup rather than at run.
+	config.RegisterValidator(func(c *config.Config) error {
+		if err := ValidateConfig(c.Schedules); err != nil {
+			return err
+		}
+		if _, err := AuditPeriodsFromConfig(c.Lifecycle.AuditPeriods); err != nil {
+			return fmt.Errorf("invalid lifecycle.audit_periods: %w", err)
+		}
+		return nil
+	})
+}
+
 // ValidateConfig checks the schedules section of the configuration and returns
 // every problem it finds, so an operator fixes them in one pass. It checks that
 // names are present and unique, the trigger is known, periodic schedules have a

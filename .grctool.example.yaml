@@ -128,7 +128,12 @@ logging:
 # Schedules. trigger defaults to periodic (cron). event schedules run for the
 # named event; post_sync runs after a successful sync. manual schedules run
 # only when named on the command line.
+# cron accepts a 5-field expression or a named interval: hourly, daily, weekly,
+# monthly, quarterly, annual. parallel is how many evidence tasks
+# `schedule run` collects at once (default 1; --parallel overrides it). The
+# schedules section is validated whenever configuration loads.
 schedules:
+  parallel: 1
   schedules:
     - name: nightly
       cron: "0 2 * * *"
@@ -144,6 +149,21 @@ schedules:
     - task_ref: ET-0001
       tools: []
       schedule: nightly
+
+# Audit periods group evidence collection into a review cycle. A period that
+# lists tasks scopes those tasks plus their controls and policies; a schedule
+# names it with audit_period, and `schedule run --period NAME` runs the cycle.
+# state is one of planning, fieldwork, evidence_collection, review, report,
+# remediation, close. Collection runs only in fieldwork and evidence_collection.
+#
+# lifecycle:
+#   audit_periods:
+#     - name: SOC2-2026
+#       framework: SOC2
+#       start: "2026-01-01"
+#       end: "2026-12-31"
+#       state: evidence_collection
+#       tasks: ["ET-0001"]
 
 # Policy review reminders and control testing cadence. Empty values mean
 # 12 months, a 30-day reminder, and quarterly testing.

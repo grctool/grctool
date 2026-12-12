@@ -737,8 +737,30 @@ func resolveConfigPaths(cfg *Config) error {
 	return nil
 }
 
+// extraValidators run at the end of Validate. Packages that depend on config
+// (and so cannot be imported from it) register their section checks here.
+var extraValidators []func(*Config) error
+
+// RegisterValidator adds a check run by every Config.Validate call. It is meant
+// to be called from an init function.
+func RegisterValidator(v func(*Config) error) {
+	extraValidators = append(extraValidators, v)
+}
+
 // Validate validates the configuration
 func (c *Config) Validate() error {
+	if err := c.validateCore(); err != nil {
+		return err
+	}
+	for _, v := range extraValidators {
+		if err := v(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Config) validateCore() error {
 	// Validate Tugboat configuration
 	if c.Tugboat.BaseURL == "" {
 		return fmt.Errorf("tugboat.base_url is required")

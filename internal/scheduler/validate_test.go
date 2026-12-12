@@ -86,3 +86,32 @@ func TestValidateConfig(t *testing.T) {
 		})
 	}
 }
+
+// Review finding 3: Config.Validate, and so config.Load and config validate,
+// checks the schedules and audit period sections.
+func TestConfigValidate_ChecksSchedulesAndPeriods(t *testing.T) {
+	base := func() *config.Config {
+		return &config.Config{Tugboat: config.TugboatConfig{BaseURL: "https://x.example.com"}}
+	}
+	require.NoError(t, base().Validate())
+
+	c := base()
+	c.Schedules.Schedules = []config.ScheduleConfig{{Name: "a", Cron: "not-a-cron"}}
+	err := c.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `schedule "a"`)
+
+	c = base()
+	c.Schedules.Parallel = -5
+	c.Schedules.TaskMappings = []config.TaskMappingConfig{{TaskRef: "ET-1", Schedule: "gone"}}
+	err = c.Validate()
+	require.Error(t, err, "no schedules configured does not skip validation")
+	assert.Contains(t, err.Error(), "schedules.parallel")
+	assert.Contains(t, err.Error(), `unknown schedule "gone"`)
+
+	c = base()
+	c.Lifecycle.AuditPeriods = []config.AuditPeriodConfig{{Name: "p", Start: "not-a-date", End: "2026-12-31"}}
+	err = c.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "audit_periods")
+}

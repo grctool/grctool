@@ -195,6 +195,16 @@ func TestFEAT003_InvocationErrorsExitTwo(t *testing.T) {
 		})
 	}
 
+	// No schedules are configured, so only startup validation can catch this.
+	empty := t.TempDir()
+	body := strings.ReplaceAll(feat003Config, "__DATA__", filepath.Join(empty, "data"))
+	body = strings.Replace(body, "schedules:\n  schedules:", "schedules:\n  parallel: -5\n  schedules: []\n  xschedules:", 1)
+	require.NoError(t, os.WriteFile(filepath.Join(empty, ".grctool.yaml"), []byte(body), 0o600))
+	t.Run("invalid schedules section with no schedules", func(t *testing.T) {
+		stdout, stderr, code := runGrctool(t, empty, "schedule", "list")
+		assert.Equal(t, 2, code, "stdout: %s\nstderr: %s", stdout, stderr)
+	})
+
 	broken := t.TempDir()
 	bad := strings.ReplaceAll(feat003Config, "__DATA__", filepath.Join(broken, "data")) + `
     - {name: bad, start: "not-a-date", end: "2026-12-31"}
