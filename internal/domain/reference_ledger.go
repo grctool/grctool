@@ -59,18 +59,3 @@ type ControlReferenceLedger interface {
 	// error is returned.
 	RegisterControlChecked(control *Control) (string, error)
 }
-
-// referenceClaim is the native reference a reference processor believes an
-// entity should get, before the ledger has its say.
-type referenceClaim struct {
-	// reference is the claimed native reference, or "" when the entity needs a
-	// fresh allocation.
-	reference string
-
-	// derived reports whether the claim was computed by the processor (from a
-	// master policy ID or a prefixed control name) rather than carried by the
-	// entity itself. A derived claim that collides with an existing allocation
-	// is simply passed over; a carried claim is sent to the ledger so the
-	// attempted reassignment is rejected and recorded rather than hidden.
-	derived bool
-}
