@@ -137,6 +137,10 @@ func init() {
 	scheduleCmd.AddCommand(scheduleListCmd)
 	scheduleCmd.AddCommand(scheduleStatusCmd)
 	scheduleCmd.AddCommand(scheduleRunCmd)
+	// Cobra reads SilenceUsage from the command that ran, not its parent.
+	for _, c := range scheduleCmd.Commands() {
+		c.SilenceUsage = true
+	}
 
 	// Flags for schedule run
 	scheduleRunCmd.Flags().Bool("dry-run", false, "show what would execute without running")

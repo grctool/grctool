@@ -24,6 +24,7 @@ import (
 	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -189,4 +190,15 @@ func TestScheduleRun_PeriodCycleRecordsLifecycleState(t *testing.T) {
 	require.NotNil(t, failed)
 	assert.Equal(t, lifecycle.EvidenceScheduled, failed.State)
 	assert.Equal(t, []string{"scheduled>collecting", "collecting>scheduled"}, historyOf(failed))
+}
+
+// A failed run prints its error, not the usage text. Cobra checks SilenceUsage
+// on the command that ran, so every subcommand must set it.
+func TestScheduleAndLifecycleSubcommands_SilenceUsage(t *testing.T) {
+	for _, parent := range []*cobra.Command{scheduleCmd, lifecycleCmd} {
+		require.NotEmpty(t, parent.Commands())
+		for _, c := range parent.Commands() {
+			assert.True(t, c.SilenceUsage, "%s %s", parent.Name(), c.Name())
+		}
+	}
 }

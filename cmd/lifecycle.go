@@ -109,6 +109,10 @@ func init() {
 	rootCmd.AddCommand(lifecycleCmd)
 	lifecycleCmd.AddCommand(lifecycleStatusCmd)
 	lifecycleCmd.AddCommand(lifecycleTransitionCmd)
+	// Cobra reads SilenceUsage from the command that ran, not its parent.
+	for _, c := range lifecycleCmd.Commands() {
+		c.SilenceUsage = true
+	}
 }
 
 // getStateMachine returns the state machine for the given entity type.
@@ -310,7 +314,11 @@ func printStateMachine(cmd *cobra.Command, entityType string) error {
 
 	fmt.Fprintf(out, "=== %s Lifecycle ===\n", entityType)
 	fmt.Fprintf(out, "Initial state: %s\n", sm.Initial)
-	fmt.Fprintf(out, "Terminal states: %s\n", joinStates(sm.Terminal))
+	terminal := joinStates(sm.Terminal)
+	if terminal == "" {
+		terminal = "none"
+	}
+	fmt.Fprintf(out, "Terminal states: %s\n", terminal)
 	fmt.Fprintln(out)
 
 	fmt.Fprintln(out, "States:")
