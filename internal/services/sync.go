@@ -882,11 +882,11 @@ func (s *SyncService) saveAttachmentsForTask(ctx context.Context, taskID int, at
 					logger.String("filename", filename),
 					logger.String("dest", destPath))
 
-				if err := s.tugboatClient.DownloadAttachment(ctx, att.ID, destPath); err != nil {
+				if downloadErr := s.tugboatClient.DownloadAttachment(ctx, att.ID, destPath); downloadErr != nil {
 					s.logger.Warn("Failed to download attachment",
 						logger.Int("attachment_id", att.ID),
 						logger.String("filename", filename),
-						logger.Error(err))
+						logger.Error(downloadErr))
 					stats.Errors++
 					continue
 				}
