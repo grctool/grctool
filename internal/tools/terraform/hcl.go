@@ -132,7 +132,7 @@ func (h *HCLParser) Parse(ctx context.Context, options ParseOptions) (*models.Te
 	}
 	result.NotRead = append(result.NotRead, coverage.Problems...)
 	switch {
-	case len(blocks) == 0 && len(result.NotRead) > 0 && !(options.Diagnostics && summary.FilesProcessed > 0):
+	case len(blocks) == 0 && len(result.NotRead) > 0 && (!options.Diagnostics || summary.FilesProcessed == 0):
 		return nil, fmt.Errorf("no Terraform code could be read: %s", strings.Join(result.NotRead, "; "))
 	case summary.FilesProcessed == 0:
 		return nil, fmt.Errorf("no .tf file found in %s", strings.Join(paths, ", "))

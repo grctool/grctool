@@ -64,7 +64,7 @@ Compliance evidence collection requires extracting data from diverse infrastruct
 - FR-G04: `github-review-analyzer` — pull request review compliance, approval patterns
 - FR-G05: `github-deployment-access` — environment protection rules and deployment controls
 - FR-G06: `github-enhanced` (registry only) — repository search with date filtering
-- FR-G07: `github-searcher` — search GitHub repository for security-related issues, pull requests, and discussions
+- FR-G07: `github-searcher` — search the commits, workflow files, issues and pull requests of a repository
 
 #### Google Workspace Tool (1)
 - FR-W01: `google-workspace` (preview) — the listing of a Drive folder, the text of a Doc, one range of a Sheet, or the questions and response count of a Form. Permissions, sharing settings, editors, revision history and form answers are not read

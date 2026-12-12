@@ -442,9 +442,10 @@ func createToolRequestForEvidence(task *domain.EvidenceTask, toolName string, cf
 	}
 
 	// Tool-specific request customization
-	switch toolName {
-	case "docs-reader", "github-searcher", "github-enhanced":
+	if tools.SearchesWords(toolName) {
 		baseRequest["query"] = task.Name
+	}
+	switch toolName {
 	case "terraform-hcl-parser":
 		baseRequest["scan_paths"] = cfg.Evidence.Tools.Terraform.ScanPaths
 	}

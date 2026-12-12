@@ -61,10 +61,20 @@ if you have a workspace from v0.0.5.
   now. A scan that can read no file fails instead of reporting no resources.
   Its reports also held passwords and keys that are written in the Terraform
   code. Those it can recognise, by the name of the setting or by a known form
-  such as an AWS key or a password in a URL, are now left out. It cannot
-  recognise every secret: check reports, also stored ones, before you share them.
+  such as an AWS key or a password in a URL, are now left out, also when the
+  value runs over several lines. Settings such as `http_tokens = "required"`
+  stay. It cannot recognise every secret: check reports, also stored ones,
+  before you share them.
+- `terraform-scanner` listed resources in comments and in broken code. It now
+  lists only whole blocks of valid code. It names each file with an error and
+  says that the report is incomplete.
 - `terraform-hcl-parser` reported "No security findings" whatever the code said.
-  It now runs a fixed list of checks and names them.
+  It now runs a fixed list of checks and names them. A value it cannot decide
+  from the code is listed as not decided.
+- `terraform-security-analyzer`, a tool name for schedules and tool mappings,
+  is now another name for `terraform-hcl-parser` and runs its checks. A report
+  from the old tool cannot be compared with a new one. Put
+  `terraform-hcl-parser` in your mappings.
 - `atmos-stack-analyzer` showed a compliance score that meant nothing, ignored
   `--environments`, `--stack-names` and `--compliance-frameworks`, and said
   there was no drift when it had found no stack. The score is gone. Its reports
@@ -72,11 +82,20 @@ if you have a workspace from v0.0.5.
   them.
 - `tool-management evidence-generator` and `tugboat-sync` could report success
   for tools that had failed and for a sync that had not run. They now fail.
+  `evidence-generator` writes a file only when every tool succeeded. Files that
+  an earlier version wrote after a failure are not accepted: `evidence review`
+  names them, `evidence evaluate` fails the window, and `evidence update` reports
+  the task as failed. Delete them and collect again.
   `evidence-validator --task-ref` gave a fixed score; it now reads the files.
 - `google-workspace` gave the time of the run as the creation and modification
   time of a Doc, Sheet or Form. It now gives the times Drive reports, or none.
 - The GitHub tools now need a GitHub token, and fail when GitHub cannot be
-  read. What the token may not read is listed in the report as not readable.
+  read. What the token may not read is listed in the report as not readable,
+  and its count in the metadata is null. Such a gap is never reported as none,
+  disabled or compliant.
+- `github-searcher` and `github-enhanced` in a schedule or in `evidence update`
+  now search for the name of the task. They had no search words before and
+  collected nothing.
 
 **Evidence folders**
 

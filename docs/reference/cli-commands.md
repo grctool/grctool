@@ -1614,7 +1614,7 @@ grctool tool name-generator --document-type policy --reference-id POL-0001
 
 #### grctool tool terraform-scanner
 
-Find Terraform resources.
+Find Terraform resources. Comments are not read. When a file has an error, the blocks before the error are listed, and the report names the file and says that it is incomplete. When no file can be read, the command fails. Secrets that are written in the code are left out of the report.
 
 ```bash
 grctool tool terraform-scanner --resource-types aws_kms_key
@@ -1633,7 +1633,7 @@ grctool tool terraform-scanner --resource-types aws_kms_key
 
 #### grctool tool terraform-hcl-parser
 
-Parse Terraform files and run a fixed list of security checks. The report names the checks, the values it could not decide, and what it could not read.
+Parse Terraform files and run a fixed list of security checks. The report names the checks, the values it could not decide, and what it could not read. A resource counts as redundant only when the code shows at least two instances of it.
 
 | Flag | Meaning |
 |---|---|
@@ -1643,7 +1643,7 @@ Parse Terraform files and run a fixed list of security checks. The report names 
 | `--include-diagnostics` | List the errors and warnings of the HCL parser for each file (detailed format) |
 | `--include-modules` | List module calls, and what depends on them (default true) |
 | `--output-format string` | Output format: detailed, summary, or security-only (default "summary") |
-| `--scan-paths strings` | Files or folders to read; * and ** match names |
+| `--scan-paths strings` | Files or folders to read; * and ** match names (required) |
 
 <a id="tool-terraform-hcl-parser-analyze"></a>
 
@@ -1779,7 +1779,7 @@ grctool tool atmos-stack-analyzer security
 
 #### grctool tool github-permissions
 
-Repository access.
+Repository access. A list that GitHub refuses to show is "not readable" and has no count.
 
 ```bash
 grctool tool github-permissions --repository owner/repo
@@ -1813,7 +1813,7 @@ grctool tool github-deployment-access --repository owner/repo
 
 #### grctool tool github-security-features
 
-Repository security settings.
+Repository security settings. What GitHub refuses to show is "not readable", not "disabled" or "none".
 
 ```bash
 grctool tool github-security-features --repository owner/repo
@@ -1830,7 +1830,7 @@ grctool tool github-security-features --repository owner/repo
 
 #### grctool tool github-workflow-analyzer
 
-GitHub Actions workflows.
+GitHub Actions workflows. The report names the files it could not read, and says nothing about them. The command fails when it cannot tell whether the repository has workflows, or when no workflow that was asked for can be read.
 
 ```bash
 grctool tool github-workflow-analyzer
@@ -1849,7 +1849,7 @@ grctool tool github-workflow-analyzer
 
 #### grctool tool github-review-analyzer
 
-Pull request reviews.
+Pull request reviews. When the rules of a branch cannot all be read, the tool does not say that a pull request meets them: the answer is "no" or "unknown". Skipped and neutral checks are counted apart from passed ones.
 
 ```bash
 grctool tool github-review-analyzer --analysis-period 90d
@@ -1870,7 +1870,7 @@ grctool tool github-review-analyzer --analysis-period 90d
 
 #### grctool tool github-searcher
 
-Search issues, pull requests and commits.
+Search commits, workflow files, issues and pull requests. The command fails when GitHub refuses every search that applies. `schedule` and `evidence update` search for the name of the task.
 
 ```bash
 grctool tool github-searcher --query security
@@ -1985,7 +1985,7 @@ Helper commands.
 
 #### grctool tool-management evidence-generator
 
-Run evidence tools for a task and join their reports; no model is called. `terraform` runs `terraform-scanner`, `github` runs `github-permissions`, and `docs` runs `docs-reader` with the task's name as the query. A tool that fails is listed under `not_collected`, and the command then ends with an error.
+Run evidence tools for a task and join their reports; no model is called. `terraform` runs `terraform-scanner`, `github` runs `github-permissions`, and `docs` runs `docs-reader` with the task's name as the query. A file is written only when every tool succeeded. A tool that fails is listed under `not_collected`, and the command then ends with an error.
 
 ```bash
 grctool tool-management evidence-generator --task-ref ET-0001 --tools terraform

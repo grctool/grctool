@@ -99,6 +99,32 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// addSearchWords gives a tool that searches the name of the task as its query,
+// as evidence generate does.
+func addSearchWords(toolName string, params map[string]interface{}) error {
+	if !tools.SearchesWords(toolName) || params["query"] != nil {
+		return nil
+	}
+	ref, _ := params["task_ref"].(string)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("failed to load config: %w", err)
+	}
+	store, err := storage.NewStorage(cfg.Storage)
+	if err != nil {
+		return fmt.Errorf("failed to initialize storage: %w", err)
+	}
+	task, err := store.GetEvidenceTask(ref)
+	if err != nil {
+		return fmt.Errorf("the name of task %s is needed as the search words: %w", ref, err)
+	}
+	if strings.TrimSpace(task.Name) == "" {
+		return fmt.Errorf("task %s has no name to search for", ref)
+	}
+	params["query"] = task.Name
+	return nil
+}
+
 type toolCollector struct {
 	dataDir string
 }
@@ -113,11 +139,18 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 	var parts []string
 	for _, name := range names {
 		params := map[string]interface{}{"task_ref": taskRef}
+		used := map[string]string{"task_ref": taskRef}
+		if err := addSearchWords(name, params); err != nil {
+			return "", nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if words, ok := params["query"].(string); ok {
+			used["query"] = words
+		}
 		body, source, err := tools.ExecuteTool(ctx, name, params)
 		if err != nil {
 			return "", nil, fmt.Errorf("%s: %w", name, err)
 		}
-		run := requests.ToolRun{Name: name, Params: map[string]string{"task_ref": taskRef}, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}
+		run := requests.ToolRun{Name: name, Params: used, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}
 		attr := name
 		if source != nil {
 			src := map[string]string{}

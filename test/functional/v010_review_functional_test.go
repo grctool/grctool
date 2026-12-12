@@ -565,3 +565,48 @@ func TestGitHubPermissions_ShowsPushLimits(t *testing.T) {
 	f.gets[acme+"/branches/release%2F1/protection"] = object{"lock_branch": object{"enabled": true}}
 	assertAll(t, row(), "| nobody, the branch is locked |")
 }
+
+// Schedule and update give a searching tool the name of the task, as
+// evidence generate does.
+func TestSearchTools_GetTheTaskNameAsQuery(t *testing.T) {
+	for _, tool := range []string{"github-searcher", "github-enhanced"} {
+		f := newGitHubFixture(t)
+		run, window := v010Workspace(t, f, tool)
+		out, code := run("schedule", "run", "test", "--force")
+		require.Equal(t, 0, code, "%s", out)
+		assertAll(t, out, tool+": ok")
+		assertAll(t, f.requested(), "repo%3Aacme%2Fapp+Review+is%3Aissue")
+		out, code = run("evidence", "update", "--task", "ET-0001")
+		require.Equal(t, 0, code, "%s", out)
+		files, err := filepath.Glob(filepath.Join(window, tool+"*"))
+		require.NoError(t, err)
+		require.Len(t, files, 1)
+		text, err := os.ReadFile(files[0])
+		require.NoError(t, err)
+		assertAll(t, string(text), "Query: Review", "Review access quarterly")
+		records, err := os.ReadFile(filepath.Join(f.dir, "data", "docs", "evidence_collections.json"))
+		require.NoError(t, err)
+		assertAll(t, string(records), `"query": "Review"`)
+	}
+}
+
+// A scheduled HCL scan reads the configured paths.
+func TestSchedule_RunsTheHCLParser(t *testing.T) {
+	f := newGitHubFixture(t)
+	run, _ := v010Workspace(t, f, "terraform-hcl-parser, terraform-security-analyzer")
+	require.NoError(t, os.MkdirAll(filepath.Join(f.dir, "code"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "code", "main.tf"), []byte("resource \"aws_iam_role\" \"role\" { name = \"role\" }\n"), 0o600))
+	out, code := run("schedule", "run", "test", "--force")
+	require.Equal(t, 0, code, "%s", out)
+	assertAll(t, out, "terraform-hcl-parser: ok", "terraform-security-analyzer: ok")
+}
+
+func TestHelp_MarksRequiredScanPaths(t *testing.T) {
+	run, _ := v010Workspace(t, newGitHubFixture(t), "evidence-task-list")
+	out, code := run("tool", "terraform-hcl-parser", "--help")
+	require.Equal(t, 0, code, "%s", out)
+	assert.Regexp(t, `--scan-paths strings +.*\(required\)`, out)
+	out, code = run("tool", "terraform-hcl-parser")
+	assert.Equal(t, 1, code, "%s", out)
+	assertAll(t, out, `required flag(s) "scan-paths" not set`)
+}

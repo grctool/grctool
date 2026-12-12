@@ -45,7 +45,7 @@ Compliance teams need a tool that fits into existing developer and DevOps workfl
 - FR-006: Structured logging with configurable levels, outputs, and field redaction
 - FR-007: Global flags for verbosity, logging and the configuration file. There is no global output format: commands that print more than one have their own `--output` or `--json` flag
 - FR-008: Help text and usage documentation for every command and subcommand
-- FR-009: Version information with build metadata (version, commit, build time). A build without the release flags shows them as unknown
+- FR-009: Version information with build metadata (version, commit, build time). A build without the release flags shows `dev` as the version and `unknown` for the commit and build time
 - FR-010: Template variable interpolation for organization-specific values in policies and controls
 
 ### Non-Functional Requirements

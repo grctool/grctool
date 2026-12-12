@@ -473,11 +473,11 @@ func (e *EvidenceGeneratorTool) executeTool(ctx context.Context, toolName string
 		"evidence_generation": true, // Flag to indicate we're in evidence generation context
 	}
 
-	switch resolvedToolName {
-	case "terraform_analyzer":
+	if resolvedToolName == "terraform_analyzer" {
 		params["output_format"] = "markdown"
-	case "docs-reader", "github-searcher", "github-enhanced":
-		// These search for words. The task's name says what it is about.
+	}
+	if SearchesWords(resolvedToolName) {
+		// The task's name says what it is about.
 		params["query"] = e.searchWords(ctx, taskID, prompt)
 	}
 

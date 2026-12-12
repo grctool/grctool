@@ -261,3 +261,13 @@ func GetRegistryStats() RegistryStats {
 
 	return stats
 }
+
+// SearchesWords tells whether a tool cannot run without a query. Callers that
+// run tools for a task give it the name of the task.
+func SearchesWords(toolName string) bool {
+	switch toolName {
+	case "docs-reader", "github-searcher", "github-enhanced":
+		return true
+	}
+	return false
+}

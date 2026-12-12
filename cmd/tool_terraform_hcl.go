@@ -61,7 +61,7 @@ func init() {
 
 	// Scan configuration
 	terraformHCLCmd.Flags().StringSliceVar(&terraformHCLOpts.scanPaths, "scan-paths", nil,
-		"Files or folders to read; * and ** match names")
+		"Files or folders to read; * and ** match names (required)")
 	terraformHCLCmd.Flags().BoolVar(&terraformHCLOpts.includeModules, "include-modules", true,
 		"List module calls, and what depends on them")
 

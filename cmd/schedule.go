@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1398,6 +1399,10 @@ func loadOrchestrator(_ *scheduler.Scheduler) *scheduler.Orchestrator {
 // toolExecutor wraps the global tool registry ExecuteTool as the executor
 // function expected by Orchestrator.Execute.
 func toolExecutor(ctx context.Context, toolName string, params map[string]interface{}) (string, error) {
+	params = maps.Clone(params)
+	if err := addSearchWords(toolName, params); err != nil {
+		return "", err
+	}
 	result, _, err := tools.ExecuteTool(ctx, toolName, params)
 	return result, err
 }
