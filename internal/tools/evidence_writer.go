@@ -274,8 +274,8 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now())
 
 	// Check context cancellation before directory operations
-	if err := ctx.Err(); err != nil {
-		return "", nil, fmt.Errorf("operation cancelled before directory creation: %w", err)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return "", nil, fmt.Errorf("operation cancelled before directory creation: %w", contextErr)
 	}
 
 	// Writers in other processes share the window: choose the number, create
@@ -293,8 +293,8 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 	evidenceDir := windowDir // Write directly to root
 
-	if err := os.MkdirAll(evidenceDir, 0700); err != nil {
-		return "", nil, fmt.Errorf("creating evidence directory '%s': %w: %w", evidenceDir, ErrDirectoryCreation, err)
+	if mkdirErr := os.MkdirAll(evidenceDir, 0700); mkdirErr != nil {
+		return "", nil, fmt.Errorf("creating evidence directory '%s': %w: %w", evidenceDir, ErrDirectoryCreation, mkdirErr)
 	}
 
 	// Load or create collection plan (at window level)
@@ -305,8 +305,8 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 
 	// Check context cancellation before file write
-	if err := ctx.Err(); err != nil {
-		return "", nil, fmt.Errorf("operation cancelled before file write: %w", err)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return "", nil, fmt.Errorf("operation cancelled before file write: %w", contextErr)
 	}
 
 	// Write the evidence under the next free number; an existing file is never
@@ -319,12 +319,12 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	for index := len(plan.Entries) + 1; ; index++ {
 		filename = GenerateEvidenceFilename(index, title) + extension
 		evidencePath = filepath.Join(evidenceDir, filename)
-		err := ewt.writeEvidenceFile(evidencePath, content, format)
-		if errors.Is(err, os.ErrExist) {
+		writeErr := ewt.writeEvidenceFile(evidencePath, content, format)
+		if errors.Is(writeErr, os.ErrExist) {
 			continue
 		}
-		if err != nil {
-			return "", nil, fmt.Errorf("writing evidence file '%s': %w: %w", evidencePath, ErrFileWrite, err)
+		if writeErr != nil {
+			return "", nil, fmt.Errorf("writing evidence file '%s': %w: %w", evidencePath, ErrFileWrite, writeErr)
 		}
 		break
 	}

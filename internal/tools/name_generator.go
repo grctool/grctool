@@ -120,7 +120,7 @@ func (ngt *NameGeneratorTool) Execute(ctx context.Context, params map[string]int
 	// Check for batch mode
 	batchMode := false
 	if batchRaw, exists := params["batch_mode"]; exists {
-		if batch, ok := batchRaw.(bool); ok {
+		if batch, validBatch := batchRaw.(bool); validBatch {
 			batchMode = batch
 		}
 	}

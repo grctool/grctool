@@ -188,20 +188,20 @@ func (cpm *CollectionPlanManager) SavePlan(plan *CollectionPlan, planPath string
 
 	// Ensure directory exists
 	dir := filepath.Dir(planPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create plan directory: %w", err)
+	if mkdirErr := os.MkdirAll(dir, 0700); mkdirErr != nil {
+		return fmt.Errorf("failed to create plan directory: %w", mkdirErr)
 	}
 
 	// Writing into a pipe or device could wait forever.
 	for _, path := range []string{planPath, strings.Replace(planPath, ".md", "_metadata.yaml", 1)} {
-		if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
+		if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
 			return fmt.Errorf("failed to write plan: %s is not a regular file", path)
 		}
 	}
 
 	// Write markdown file
-	if err := os.WriteFile(planPath, []byte(markdownContent), 0600); err != nil {
-		return fmt.Errorf("failed to write plan file: %w", err)
+	if writeErr := os.WriteFile(planPath, []byte(markdownContent), 0600); writeErr != nil {
+		return fmt.Errorf("failed to write plan file: %w", writeErr)
 	}
 
 	// Also save metadata as YAML for programmatic access

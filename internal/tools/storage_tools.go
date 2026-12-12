@@ -288,27 +288,27 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 	// Create parent directories if needed
 	if createDirs {
 		parentDir := filepath.Dir(cleanPath)
-		if err := os.MkdirAll(parentDir, 0700); err != nil {
-			return "", nil, fmt.Errorf("failed to create parent directories: %w", err)
+		if mkdirErr := os.MkdirAll(parentDir, 0700); mkdirErr != nil {
+			return "", nil, fmt.Errorf("failed to create parent directories: %w", mkdirErr)
 		}
 	}
 
 	// Check if file exists for backup/overwrite handling
 	var existedBefore bool
 	var originalSize int64
-	if fileInfo, err := os.Stat(cleanPath); err == nil {
+	if fileInfo, statErr := os.Stat(cleanPath); statErr == nil {
 		existedBefore = true
 		originalSize = fileInfo.Size()
 	}
 
 	// Write content to file
-	if err := os.WriteFile(cleanPath, []byte(formattedContent), 0600); err != nil {
-		return "", nil, fmt.Errorf("failed to write file: %w", err)
+	if writeErr := os.WriteFile(cleanPath, []byte(formattedContent), 0600); writeErr != nil {
+		return "", nil, fmt.Errorf("failed to write file: %w", writeErr)
 	}
 
 	// Verify write was successful
-	if verifyInfo, err := os.Stat(cleanPath); err != nil {
-		return "", nil, fmt.Errorf("failed to verify written file: %w", err)
+	if verifyInfo, verifyErr := os.Stat(cleanPath); verifyErr != nil {
+		return "", nil, fmt.Errorf("failed to verify written file: %w", verifyErr)
 	} else {
 		if verifyInfo.Size() != int64(len(formattedContent)) {
 			return "", nil, fmt.Errorf("file size mismatch after write")
