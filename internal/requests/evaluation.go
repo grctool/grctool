@@ -55,7 +55,7 @@ func windowContents(dataDir, taskRef, window string) ([]string, time.Time) {
 	}
 	seen := map[string]bool{}
 	for _, file := range files {
-		if file.Plan {
+		if file.Err != nil {
 			continue
 		}
 		seen[FileFormat(file.Name)] = true

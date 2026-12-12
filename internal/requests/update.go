@@ -178,6 +178,11 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Error = err.Error()
 		return row, nil
 	}
+	if state.Unreadable != nil {
+		row.Action = ActionFailed
+		row.Error = state.Unreadable.Error()
+		return row, nil
+	}
 	// A record whose files are gone is a gap, like a window never collected.
 	hasEvidence := state.HasEvidence
 	if hasEvidence && stored.Evaluated && !state.OutOfDate {

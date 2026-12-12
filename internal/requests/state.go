@@ -18,6 +18,9 @@ type WindowState struct {
 	// evaluation covered. Evaluations stored without checksums are never out
 	// of date.
 	OutOfDate bool
+	// Unreadable names a file that cannot be read, so the stored evaluation
+	// cannot be checked.
+	Unreadable error
 }
 
 // CheckWindow reads the window's files and compares them with the record. Pass
@@ -27,14 +30,21 @@ func CheckWindow(dataDir string, taskRef, window string, rec Collection) (Window
 	if err != nil {
 		return WindowState{}, err
 	}
-	state := WindowState{HasEvidence: naming.HasEvidence(files)}
-	if rec.Evaluation == nil || len(rec.Evaluation.Files) == 0 {
+	state := WindowState{HasEvidence: naming.HasEvidence(files), Unreadable: naming.Unreadable(files)}
+	if state.Unreadable != nil || rec.Evaluation == nil {
+		return state, nil
+	}
+	// Earlier builds listed the collection plan with the evidence.
+	covered := slices.DeleteFunc(slices.Clone(rec.Evaluation.Files), func(sum naming.FileSum) bool {
+		return naming.IsPlanFile(sum.Name)
+	})
+	if len(covered) == 0 {
 		return state, nil
 	}
 	current, err := naming.SumFiles(files)
 	if err != nil {
 		return WindowState{}, err
 	}
-	state.OutOfDate = !slices.Equal(current, rec.Evaluation.Files)
+	state.OutOfDate = !slices.Equal(current, covered)
 	return state, nil
 }

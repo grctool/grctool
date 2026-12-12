@@ -95,6 +95,7 @@ func (s *evidenceScannerImpl) ScanAll(ctx context.Context) (map[string]*models.E
 			continue
 		}
 
+		// An unclear folder is reported here and counted for no task.
 		taskRef, form := naming.TaskFolder(s.evidenceDir, entry.Name())
 		if taskRef == "" || form == naming.UnclearFolder {
 			continue
@@ -268,6 +269,10 @@ func (s *evidenceScannerImpl) ScanWindow(ctx context.Context, taskRef string, wi
 
 	state := &models.WindowState{Window: window}
 	for _, file := range files {
+		if file.Err != nil {
+			s.logger.Warn("Cannot read evidence file", logger.Field{Key: "error", Value: file.Err})
+			continue
+		}
 		modTime := file.ModTime
 		state.Files = append(state.Files, models.FileState{
 			Filename:   filepath.Base(file.Path),
@@ -334,7 +339,7 @@ func (s *evidenceScannerImpl) readGenerationMetadata(windowDir string) (*models.
 	}
 
 	// Read and unmarshal YAML
-	data, err := os.ReadFile(metadataPath)
+	data, err := naming.ReadRegularFile(metadataPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading generation metadata: %w", err)
 	}
@@ -357,7 +362,7 @@ func (s *evidenceScannerImpl) readSubmissionMetadata(windowDir string) (*models.
 	}
 
 	// Read and unmarshal YAML
-	data, err := os.ReadFile(metadataPath)
+	data, err := naming.ReadRegularFile(metadataPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading submission metadata: %w", err)
 	}
@@ -380,7 +385,7 @@ func (s *evidenceScannerImpl) readValidationMetadata(windowDir string) *models.V
 	}
 
 	// Read and unmarshal YAML
-	data, err := os.ReadFile(metadataPath)
+	data, err := naming.ReadRegularFile(metadataPath)
 	if err != nil {
 		return nil
 	}

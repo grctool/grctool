@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -43,6 +44,7 @@ type PackageRow struct {
 	RawFiles     []string
 	Description  string
 	sources      map[string]string // raw file in the zip -> file on disk
+	problems     []string          // what --strict fails on, besides no raw data
 	OriginalCols []string
 	OriginalVals []string
 }
@@ -63,6 +65,9 @@ func BuildPackage(in PackageInput) ([]PackageRow, error) {
 	}
 	if in.Strict {
 		for _, row := range rows {
+			if len(row.problems) > 0 {
+				return nil, fmt.Errorf("strict: %s: %s", row.Folder, strings.Join(row.problems, "; "))
+			}
 			if len(row.RawFiles) == 0 {
 				return nil, fmt.Errorf("strict: %s has no raw data", row.Folder)
 			}
@@ -106,12 +111,14 @@ func rowFor(in PackageInput, cols Collections, id, statement string, refs []stri
 		folder = id + "_" + slug
 	}
 	sources := map[string]string{}
-	summary, files, description, err := describe(in, cols, id, statement, refs, matched, sources)
+	var problems []string
+	summary, files, description, err := describe(in, cols, id, statement, refs, matched, sources, &problems)
 	if err != nil {
 		return PackageRow{}, err
 	}
 	return PackageRow{
 		sources:      sources,
+		problems:     problems,
 		Folder:       folder,
 		Summary:      summary,
 		RawFiles:     files,
@@ -144,7 +151,7 @@ func windowForRef(in PackageInput, ref string) (string, error) {
 	return WindowFor(task.Interval, in.Now)
 }
 
-func describe(in PackageInput, cols Collections, id, statement string, refs []string, matched bool, sources map[string]string) (string, []string, string, error) {
+func describe(in PackageInput, cols Collections, id, statement string, refs []string, matched bool, sources map[string]string, problems *[]string) (string, []string, string, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n%s\n\n", id, statement)
 	if !matched {
@@ -171,6 +178,17 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			continue
 		}
 		fmt.Fprintf(&b, "Window: %s\n", window)
+		// Evidence that no task can be given is named, never passed over.
+		unclear, err := naming.UnclearFolders(filepath.Join(in.DataDir, "evidence"), ref)
+		if err != nil {
+			return "", nil, "", err
+		}
+		notice := ""
+		for _, folder := range unclear {
+			fmt.Fprintf(&b, "Not included: %s\n", folder)
+			*problems = append(*problems, folder.String())
+			notice += "Not included: " + folder.String() + " "
+		}
 		rec, ok := cols.Find(ref, window)
 		// A package must not leave out a file it could not read.
 		state, err := CheckWindow(in.DataDir, ref, window, rec)
@@ -178,11 +196,18 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
 		}
 		warning := ""
+		if state.Unreadable != nil {
+			*problems = append(*problems, state.Unreadable.Error())
+			warning = "Not verified: " + state.Unreadable.Error() + "."
+			fmt.Fprintf(&b, "Evaluation: not verified. %s\n", state.Unreadable)
+		}
 		if ok {
 			if !rec.CollectedAt.IsZero() {
 				fmt.Fprintf(&b, "Collected: %s\n", rec.CollectedAt.Format(time.RFC3339))
 			}
 			switch {
+			case state.Unreadable != nil:
+				// Said above; a saved score is not shown as passing.
 			case !state.HasEvidence:
 				warning = "No evidence files remain."
 				if rec.Evaluated {
@@ -201,7 +226,7 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 		}
 		if len(raw) == 0 && !state.HasEvidence && !ok {
 			fmt.Fprintf(&b, "No evidence in %s.\n\n", window)
-			summaries = append(summaries, fmt.Sprintf("%s: no evidence in %s", ref, window))
+			summaries = append(summaries, fmt.Sprintf("%s: %sno evidence in %s", ref, notice, window))
 			continue
 		}
 		provenance := ""
@@ -214,13 +239,14 @@ func describe(in PackageInput, cols Collections, id, statement string, refs []st
 			}
 			provenance = fmt.Sprintf("collected %s; tool: %s; source: %s. ", collected, toolNames, sources)
 		}
+		provenance = notice + provenance
 		if warning != "" {
 			provenance = warning + " " + provenance
 		}
 		if ok && rec.Summary != "" {
 			text := rec.Summary
 			if rec.SummaryVersion < digestSummaryVersion {
-				text += "\n" + shortenedNote(len(raw) > 0)
+				text += "\n" + shortenedNote(holdsToolOutput(rec, sources))
 			}
 			fmt.Fprintf(&b, "\n%s\n\n", text)
 			summaries = append(summaries, ref+": "+provenance+text)
@@ -274,36 +300,102 @@ func shortenedNote(rawInPackage bool) string {
 	return "An earlier version of GRCTool shortened this summary. The full output is not in this package."
 }
 
+// holdsToolOutput reports whether the package has the captured output of every
+// tool the record ran.
+func holdsToolOutput(rec Collection, sources map[string]string) bool {
+	tools := append([]string(nil), rec.Tools...)
+	for _, run := range rec.ToolRuns {
+		tools = append(tools, run.Name)
+	}
+	included := map[string]bool{}
+	for name, path := range sources {
+		if strings.HasPrefix(name, rec.TaskRef+"/"+rec.Window+"/") {
+			included[filepath.Base(path)] = true
+		}
+	}
+	for _, tool := range tools {
+		if !included[ToolFileName(tool)] {
+			return false
+		}
+	}
+	return len(tools) > 0
+}
+
 // rawFiles lists the window's current files, those the evaluation check reads,
 // and records where to copy each from. Submitted and archived files are not
-// copied. Two folders with different files of one name keep both.
+// copied. Every distinct file gets a name of its own in the package.
 func rawFiles(dataDir, taskRef, window string, sources map[string]string) ([]string, error) {
 	found, err := WindowFiles(dataDir, taskRef, window)
 	if err != nil {
 		return nil, err
 	}
 	var files []string
-	content := map[string]string{} // name in the zip -> SHA-256
+	names := newZipNames()
 	for _, file := range found {
 		if file.State != naming.StateCurrent {
 			continue
+		}
+		// A file that belongs in the package must be readable.
+		if file.Err != nil {
+			return nil, file.Err
 		}
 		sums, err := naming.SumFiles([]naming.WindowFile{file})
 		if err != nil {
 			return nil, err
 		}
-		name := file.Name
-		if sum, taken := content[name]; taken {
-			if sum == sums[0].SHA256 {
-				continue
-			}
-			name = file.Folder + "/" + name
+		name, added := names.add(file.Folder, file.Name, sums[0].SHA256)
+		if !added {
+			continue
 		}
-		content[name] = sums[0].SHA256
 		files = append(files, name)
 		sources[taskRef+"/"+window+"/"+name] = file.Path
 	}
 	return files, nil
+}
+
+// zipNames hands out entry names that never collide, ignoring case so that the
+// package also extracts on a case-insensitive disk.
+type zipNames struct {
+	files   map[string]string // name -> SHA-256
+	folders map[string]bool
+}
+
+func newZipNames() zipNames {
+	return zipNames{files: map[string]string{}, folders: map[string]bool{}}
+}
+
+func (z zipNames) free(name string) bool {
+	key := strings.ToLower(name)
+	if _, taken := z.files[key]; taken || z.folders[key] {
+		return false
+	}
+	for dir := path.Dir(key); dir != "."; dir = path.Dir(dir) {
+		if _, taken := z.files[dir]; taken {
+			return false
+		}
+	}
+	return true
+}
+
+// add returns the name for a file. It reports false when the same file is
+// already listed under the name it would have.
+func (z zipNames) add(folder, name, sum string) (string, bool) {
+	candidate := name
+	for n := 1; !z.free(candidate); n++ {
+		if z.files[strings.ToLower(candidate)] == sum {
+			return "", false
+		}
+		if n == 1 {
+			candidate = folder + "/" + name
+		} else {
+			candidate = fmt.Sprintf("duplicate-%d/%s", n, name)
+		}
+	}
+	z.files[strings.ToLower(candidate)] = sum
+	for dir := path.Dir(strings.ToLower(candidate)); dir != "."; dir = path.Dir(dir) {
+		z.folders[dir] = true
+	}
+	return candidate, true
 }
 
 func rowsFromCSV(in PackageInput, cols Collections) ([]PackageRow, []string, error) {
@@ -417,10 +509,16 @@ func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
 	}
 	defer f.Close()
 	zw := zip.NewWriter(f)
+	// One request can appear on two rows of --from; its entries are written once.
+	written := map[string]bool{}
 	if err := addFile(zw, "request.csv", csvPath); err != nil {
 		return err
 	}
 	for _, row := range rows {
+		if written[row.Folder] {
+			continue
+		}
+		written[row.Folder] = true
 		desc, err := zw.Create(row.Folder + "/description.md")
 		if err != nil {
 			return err
@@ -429,6 +527,10 @@ func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
 			return err
 		}
 		for _, rel := range row.RawFiles {
+			if written[row.Folder+"/raw/"+rel] {
+				continue
+			}
+			written[row.Folder+"/raw/"+rel] = true
 			if err := addFile(zw, row.Folder+"/raw/"+rel, row.sources[rel]); err != nil {
 				return err
 			}

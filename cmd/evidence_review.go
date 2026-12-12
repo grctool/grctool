@@ -120,9 +120,6 @@ func displayEvidenceContent(cmd *cobra.Command, files []naming.WindowFile) {
 	cmd.Println(strings.Repeat("─", 67))
 	shown := 0
 	for _, file := range files {
-		if file.Plan {
-			continue
-		}
 		data, err := os.ReadFile(file.Path)
 		if err != nil {
 			cmd.Printf("--- %s: cannot read: %v\n", file.Name, err)
@@ -144,7 +141,7 @@ func displayEvidenceContent(cmd *cobra.Command, files []naming.WindowFile) {
 func currentFileRefs(files []naming.WindowFile) []models.EvidenceFileRef {
 	var refs []models.EvidenceFileRef
 	for _, file := range files {
-		if file.State == naming.StateCurrent && !file.Plan {
+		if file.State == naming.StateCurrent {
 			refs = append(refs, models.EvidenceFileRef{Filename: file.Name, SizeBytes: file.Size})
 		}
 	}
@@ -197,7 +194,7 @@ func displayEvidenceSources(cmd *cobra.Command, windowDir string, rec requests.C
 		}
 	}
 	var generation models.GenerationMetadata
-	if data, err := os.ReadFile(filepath.Join(windowDir, ".generation", "metadata.yaml")); err == nil &&
+	if data, err := naming.ReadRegularFile(filepath.Join(windowDir, ".generation", "metadata.yaml")); err == nil &&
 		yaml.Unmarshal(data, &generation) == nil {
 		for _, tool := range generation.ToolsUsed {
 			found = true

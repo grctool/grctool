@@ -117,7 +117,7 @@ func (s *EvidenceEvaluatorService) EvaluateWindow(ctx context.Context, taskRef s
 // and the collection plan are not evidence.
 func hasScorableFile(window *models.WindowState) bool {
 	for _, file := range window.Files {
-		if !strings.HasPrefix(file.Filename, ".") && !strings.HasPrefix(file.Filename, "collection_plan") {
+		if !strings.HasPrefix(file.Filename, ".") && !naming.IsPlanFile(file.Filename) {
 			return true
 		}
 	}
@@ -148,7 +148,7 @@ func (s *EvidenceEvaluatorService) EvaluateSubfolder(ctx context.Context, taskRe
 	}
 	var files []naming.WindowFile
 	for _, file := range all {
-		if file.State == state && !file.Plan {
+		if file.State == state {
 			files = append(files, file)
 		}
 	}

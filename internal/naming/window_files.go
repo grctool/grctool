@@ -6,6 +6,7 @@ package naming
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,9 +32,8 @@ type WindowFile struct {
 	// Folder is the task folder that holds the file.
 	Folder string
 	State  string
-	// Plan marks the collection plan, which is kept with the evidence but is
-	// not evidence by itself.
-	Plan    bool
+	// Err says why the file cannot be read. Its content is unknown.
+	Err     error
 	Size    int64
 	ModTime time.Time
 }
@@ -44,12 +44,13 @@ type FileSum struct {
 	SHA256 string `json:"sha256" yaml:"sha256"`
 }
 
-// TaskWindowFiles returns every file of a task's window, from every folder that
-// belongs to the task. Evaluate, the out-of-date check, update, review, status
-// and package all read a window through it.
+// TaskWindowFiles returns every evidence file of a task's window, from every
+// folder that belongs to the task. Evaluate, the out-of-date check, update,
+// review, status and package all read a window through it.
 //
 // Nested folders count. Hidden files and folders, other than .submitted/, do
-// not. A broken link or a file that cannot be read is an error naming it.
+// not, nor do the collection plan files grctool writes. A file that cannot be
+// read is returned with its Err set; the caller decides what that stops.
 func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error) {
 	if err := checkComponents(taskRef, window); err != nil {
 		return nil, err
@@ -89,6 +90,13 @@ func WindowFiles(windowDir string) ([]WindowFile, error) {
 	return files, err
 }
 
+// IsPlanFile reports whether a path is one of the collection plan files, which
+// are grctool's own bookkeeping.
+func IsPlanFile(name string) bool {
+	base := filepath.Base(name)
+	return base == "collection_plan.md" || base == "collection_plan_metadata.yaml"
+}
+
 func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -98,12 +106,19 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 		name, path := entry.Name(), filepath.Join(dir, entry.Name())
 		top := prefix == "" && state == StateCurrent
 		submitted := top && name == SubfolderSubmitted
-		if strings.HasPrefix(name, ".") && !submitted {
+		if (strings.HasPrefix(name, ".") && !submitted) || IsPlanFile(name) {
 			continue
+		}
+		unreadable := func(state string, err error) {
+			*files = append(*files, WindowFile{
+				Name: prefix + name, Path: path, State: state,
+				Err: fmt.Errorf("cannot read evidence file %s: %w", path, err),
+			})
 		}
 		info, err := os.Stat(path)
 		if err != nil {
-			return fmt.Errorf("cannot read evidence file %s: %w", path, err)
+			unreadable(state, err)
+			continue
 		}
 		if info.IsDir() {
 			sub, subState := prefix+name+"/", state
@@ -113,42 +128,50 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 			case top && name == SubfolderArchive:
 				subState = StateArchive
 			case entry.Type()&os.ModeSymlink != 0:
-				return fmt.Errorf("cannot read evidence file %s: it is a link to a directory", path)
+				unreadable(state, errors.New("it is a link to a directory"))
+				continue
 			}
 			if err := listWindow(path, sub, subState, files); err != nil {
-				return err
+				unreadable(subState, err)
 			}
 			continue
 		}
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("cannot read evidence file %s: it is not a regular file", path)
+			unreadable(state, errors.New("it is not a regular file"))
+			continue
 		}
 		f, err := os.Open(path)
 		if err != nil {
-			return fmt.Errorf("cannot read evidence file %s: %w", path, err)
+			unreadable(state, err)
+			continue
 		}
 		f.Close()
 		*files = append(*files, WindowFile{
 			Name: prefix + name, Path: path, State: state,
-			Plan: name == "collection_plan.md" || name == "collection_plan_metadata.yaml",
 			Size: info.Size(), ModTime: info.ModTime(),
 		})
 	}
 	return nil
 }
 
-// HasEvidence reports whether any of the files is evidence.
-func HasEvidence(files []WindowFile) bool {
+// HasEvidence reports whether the window has any evidence file, readable or not.
+func HasEvidence(files []WindowFile) bool { return len(files) > 0 }
+
+// Unreadable returns the first file that cannot be read, or nil.
+func Unreadable(files []WindowFile) error {
 	for _, file := range files {
-		if !file.Plan {
-			return true
+		if file.Err != nil {
+			return file.Err
 		}
 	}
-	return false
+	return nil
 }
 
 // SumFiles returns the name and SHA-256 of each file, in a stable order.
 func SumFiles(files []WindowFile) ([]FileSum, error) {
+	if err := Unreadable(files); err != nil {
+		return nil, err
+	}
 	sums := make([]FileSum, 0, len(files))
 	for _, file := range files {
 		f, err := os.Open(file.Path)

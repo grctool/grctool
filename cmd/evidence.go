@@ -649,6 +649,9 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := naming.Unreadable(windowFiles); err != nil {
+		return err
+	}
 	files := currentFileRefs(windowFiles)
 	hasFiles := len(files) > 0
 	displayEvidenceFiles(cmd, files, nil)
