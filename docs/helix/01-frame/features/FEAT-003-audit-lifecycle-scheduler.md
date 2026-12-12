@@ -101,6 +101,19 @@ state: collected, validated, submitted, accepted, and rejected are left alone
 command. `--dry-run` changes nothing, and a corrupt state file stops the run
 before anything is collected.
 
+State files are safe across processes: every load, change and save of
+`lifecycle_state.yaml`, `schedule_state.yaml` and `audit_period_state.yaml` runs
+under an advisory file lock (`<file>.lock`, `flock`), so parallel `grctool`
+processes cannot lose each other's updates, and a crashed process releases it.
+A state file that is empty or lacks its top-level key is treated as corrupt, not
+as no state. `schedule run` holds a per-task collection lock
+(`.state/collecting/`) while a task is being collected, never the state file
+lock. A task left in `collecting` by an interrupted run (no one holds its lock)
+is taken over by the next run and settled to `collected` or `scheduled` with a
+history reason ending "resumed interrupted collection". If a second run starts
+while the first really is collecting a task, the second skips that task (status
+`skipped`, state unchanged) and runs the rest.
+
 Open design differences, none of which change a criterion (the code follows the
 tables in this document): the SD-003 control diagram has an
 `Implemented -> Implemented` `test_fail` self-loop where this document and the

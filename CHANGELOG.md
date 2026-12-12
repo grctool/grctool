@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standardized evidence task reference IDs with collection type column
 
 ### Fixed
+- Lifecycle, schedule and audit period state files are updated under a cross-process lock, so parallel `grctool` processes no longer lose updates; an empty or key-less state file is reported as corrupt instead of read as empty
+- A task left in `collecting` by an interrupted `schedule run` is settled (collected or scheduled) by the next run; a task another run is collecting is skipped
 - A sync no longer erases the lifecycle state of policies, controls, and evidence tasks
 - `lifecycle status --period` follows links between tasks, controls, and policies from either side, and matches task references in any padding or case
 - Flag, argument, config, and audit period errors in `schedule` and `lifecycle` exit 2; `--parallel 0` is rejected

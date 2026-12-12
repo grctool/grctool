@@ -18,10 +18,13 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -201,4 +204,77 @@ func TestScheduleAndLifecycleSubcommands_SilenceUsage(t *testing.T) {
 			assert.True(t, c.SilenceUsage, "%s %s", parent.Name(), c.Name())
 		}
 	}
+}
+
+// leaveCollecting puts a stored task in "collecting", as an interrupted run
+// would have left it.
+func leaveCollecting(t *testing.T, dataDir, id string) {
+	t.Helper()
+	st := lifecycle.NewEntityStateStore(filepath.Join(dataDir, ".state"))
+	_, err := st.Transition(lifecycle.NewEvidenceTaskStateMachine(), id, "", lifecycle.EvidenceCollecting, "schedule run started", time.Now())
+	require.NoError(t, err)
+}
+
+// A task left in collecting by an interrupted run is settled by the next run:
+// collected on success, scheduled on failure, with a reason that says it
+// resumed an interrupted collection.
+func TestScheduleRun_ResumesInterruptedCollection(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	useStubExecutor(t)
+	leaveCollecting(t, dataDir, "id-ET-1") // nightly, good tool
+	leaveCollecting(t, dataDir, "id-ET-5") // broken, bad tool
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json", "force": "true"})
+	require.NoError(t, err)
+	ok := readTaskRecord(t, dataDir, "id-ET-1")
+	assert.Equal(t, lifecycle.EvidenceCollected, ok.State)
+	last := ok.History[len(ok.History)-1]
+	assert.Equal(t, lifecycle.EvidenceCollecting, last.From)
+	assert.Contains(t, last.Reason, "resumed interrupted collection")
+
+	_, err = runSchedule(t, []string{"broken"}, map[string]string{"output": "json", "force": "true"})
+	require.Error(t, err)
+	bad := readTaskRecord(t, dataDir, "id-ET-5")
+	assert.Equal(t, lifecycle.EvidenceScheduled, bad.State)
+	last = bad.History[len(bad.History)-1]
+	assert.Contains(t, last.Reason, "collection_failed_retry")
+	assert.Contains(t, last.Reason, "resumed interrupted collection")
+}
+
+// A second run that starts while the first is really collecting the task does
+// not collect it and does not touch its state; its other tasks still run.
+func TestScheduleRun_SkipsTaskAnotherRunIsCollecting(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	exec := useStubExecutor(t)
+	exec.record = true
+	leaveCollecting(t, dataDir, "id-ET-1")
+
+	// The first run is alive: it holds the task's collection lock.
+	rec := &taskStateRecorder{store: lifecycle.NewEntityStateStore(filepath.Join(dataDir, ".state"))}
+	held, err := filelock.Acquire(rec.collectLockPath("id-ET-1"), time.Second)
+	require.NoError(t, err)
+
+	out, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json", "force": "true"})
+	require.NoError(t, err, out)
+	assert.NotContains(t, strings.Join(exec.calls, ","), "ET-1:", "the held task's tools do not run")
+	assert.Contains(t, strings.Join(exec.calls, ","), "ET-2:")
+	r := readTaskRecord(t, dataDir, "id-ET-1")
+	assert.Equal(t, lifecycle.EvidenceCollecting, r.State)
+	assert.Len(t, r.History, 1, "state untouched")
+	assert.Equal(t, lifecycle.EvidenceCollected, readTaskRecord(t, dataDir, "id-ET-2").State)
+	var statuses []string
+	for _, rr := range scheduleRecords(t, out) {
+		for _, ts := range rr.Tasks {
+			statuses = append(statuses, ts.TaskRef+"="+ts.Status)
+		}
+	}
+	assert.Contains(t, statuses, "ET-1=skipped")
+
+	// The first run ends (or dies): the lock is free and the next run resumes.
+	require.NoError(t, held.Release())
+	_, err = runSchedule(t, []string{"nightly"}, map[string]string{"output": "json", "force": "true"})
+	require.NoError(t, err)
+	assert.Equal(t, lifecycle.EvidenceCollected, readTaskRecord(t, dataDir, "id-ET-1").State)
 }

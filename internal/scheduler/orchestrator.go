@@ -99,8 +99,12 @@ type Orchestrator struct {
 // can record lifecycle state. It is called from the goroutine running the
 // task, so with parallel > 1 it must be safe for concurrent use. It is not
 // called for a dry run, which never executes a plan.
+//
+// TaskStarted may return a non-empty reason to skip the task: its tools are
+// not run, each is reported skipped with that reason, and TaskFinished is
+// still called.
 type TaskObserver interface {
-	TaskStarted(taskRef string)
+	TaskStarted(taskRef string) (skipReason string)
 	TaskFinished(taskRef string, status TaskStatus)
 }
 
@@ -276,10 +280,23 @@ func (o *Orchestrator) runTask(ctx context.Context, task PlannedTask, executor E
 			logger.String("reason", ctx.Err().Error()),
 		)
 	}
+	skip := ""
 	if o.observer != nil {
-		o.observer.TaskStarted(task.TaskRef)
+		skip = o.observer.TaskStarted(task.TaskRef)
 	}
-	o.executeTask(ctx, task, executor, summary)
+	if skip != "" {
+		for _, tool := range task.Tools {
+			summary.Results = append(summary.Results, CollectionResult{
+				TaskRef:   task.TaskRef,
+				ToolName:  tool.ToolName,
+				Error:     skip,
+				StartedAt: time.Now(),
+			})
+			summary.Skipped++
+		}
+	} else {
+		o.executeTask(ctx, task, executor, summary)
+	}
 	if o.observer != nil {
 		o.observer.TaskFinished(task.TaskRef, taskStatus(task, summary))
 	}

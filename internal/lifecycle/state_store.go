@@ -123,6 +123,9 @@ func NewEntityStateStore(stateDir string) *EntityStateStore {
 	return &EntityStateStore{stateDir: stateDir}
 }
 
+// Dir returns the state directory.
+func (s *EntityStateStore) Dir() string { return s.stateDir }
+
 // Path returns the state file path.
 func (s *EntityStateStore) Path() string {
 	return filepath.Join(s.stateDir, entityStateFile)

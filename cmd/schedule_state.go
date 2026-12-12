@@ -16,12 +16,16 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
@@ -34,6 +38,10 @@ import (
 //   - A task in "scheduled" moves to "collecting" when its collection starts.
 //   - On success it moves to "collected"; on failure (or if it was skipped) it
 //     returns to "scheduled" (collection_failed_retry).
+//   - A task already in "collecting" when the run starts and that no other run
+//     holds was left by an interrupted run: this run settles it the same way
+//     (collected or scheduled) with a history reason saying so. If another
+//     run is really collecting it, this run skips it and changes nothing.
 //   - A task in any other state is collected but its state is left alone. All
 //     other transitions are explicit commands, so a scheduled run never pulls
 //     a task out of collected, validated, submitted, accepted or rejected.
@@ -43,9 +51,17 @@ type taskStateRecorder struct {
 	sm    *lifecycle.StateMachine
 	tasks map[string]recordedTask // canonical task key -> stored task
 
-	mu      sync.Mutex
-	started map[string]bool
-	warns   []string
+	mu    sync.Mutex
+	runs  map[string]*taskRun // canonical task key -> task in this run
+	warns []string
+}
+
+// taskRun is one task this run is collecting. owns is set when this run is
+// responsible for settling the stored state; resumed when it took over a task
+// that an interrupted run left in "collecting".
+type taskRun struct {
+	lock          *filelock.Lock
+	owns, resumed bool
 }
 
 type recordedTask struct{ key, legacy string }
@@ -58,10 +74,10 @@ func newTaskStateRecorder(cfg *config.Config) (*taskStateRecorder, error) {
 		return nil, err
 	}
 	r := &taskStateRecorder{
-		store:   store,
-		sm:      lifecycle.NewEvidenceTaskStateMachine(),
-		tasks:   map[string]recordedTask{},
-		started: map[string]bool{},
+		store: store,
+		sm:    lifecycle.NewEvidenceTaskStateMachine(),
+		tasks: map[string]recordedTask{},
+		runs:  map[string]*taskRun{},
 	}
 	st, err := storage.NewStorage(cfg.Storage)
 	if err != nil {
@@ -86,38 +102,82 @@ func (r *taskStateRecorder) warn(format string, args ...interface{}) {
 	r.mu.Unlock()
 }
 
+// collectingSkip is the reason a task is skipped when another run holds it.
+const collectingSkip = "skipped: another schedule run is collecting this task"
+
+const resumedNote = "resumed interrupted collection"
+
+// collectLock is the lock held for the whole collection of one task. It is a
+// different file from the state file lock, so nothing blocks on a running
+// collection tool. The kernel drops it if the process dies, which is how a
+// task left in "collecting" by a crashed run is told apart from one that is
+// really being collected.
+func (r *taskStateRecorder) collectLockPath(key string) string {
+	safe := strings.Map(func(c rune) rune {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' {
+			return c
+		}
+		return '_'
+	}, key)
+	return filepath.Join(r.store.Dir(), "collecting", safe+".lock")
+}
+
 // TaskStarted implements scheduler.TaskObserver.
-func (r *taskStateRecorder) TaskStarted(ref string) {
+//
+// It takes the task's collection lock without waiting. If another run holds
+// it, that run is really collecting the task, so this run skips it and changes
+// nothing. Otherwise a task in "scheduled" moves to "collecting", and a task
+// already in "collecting" is a leftover from an interrupted run (nobody holds
+// its lock): this run takes it over and settles it when it finishes.
+func (r *taskStateRecorder) TaskStarted(ref string) string {
 	canon := lifecycle.CanonicalTaskKey(ref)
 	t, ok := r.tasks[canon]
 	if !ok {
-		return
+		return ""
+	}
+	lock, err := filelock.Acquire(r.collectLockPath(t.key), 0)
+	if errors.Is(err, filelock.ErrTimeout) {
+		return collectingSkip
+	}
+	if err != nil {
+		r.warn("%s: %v", ref, err)
+		return ""
 	}
 	f, err := r.store.Load()
 	if err != nil {
+		lock.Release()
 		r.warn("%s: %v", ref, err)
-		return
+		return ""
 	}
-	if f.Effective(lifecycle.EntityEvidenceTask, t.key, t.legacy, r.sm) != lifecycle.EvidenceScheduled {
-		return
-	}
-	if _, err := r.store.Transition(r.sm, t.key, t.legacy, lifecycle.EvidenceCollecting, "schedule run started", time.Now()); err != nil {
-		r.warn("%s: %v", ref, err)
-		return
+	run := &taskRun{lock: lock}
+	switch f.Effective(lifecycle.EntityEvidenceTask, t.key, t.legacy, r.sm) {
+	case lifecycle.EvidenceScheduled:
+		if _, err := r.store.Transition(r.sm, t.key, t.legacy, lifecycle.EvidenceCollecting, "schedule run started", time.Now()); err != nil {
+			r.warn("%s: %v", ref, err)
+		} else {
+			run.owns = true
+		}
+	case lifecycle.EvidenceCollecting:
+		run.owns, run.resumed = true, true
 	}
 	r.mu.Lock()
-	r.started[canon] = true
+	r.runs[canon] = run
 	r.mu.Unlock()
+	return ""
 }
 
 // TaskFinished implements scheduler.TaskObserver.
 func (r *taskStateRecorder) TaskFinished(ref string, status scheduler.TaskStatus) {
 	canon := lifecycle.CanonicalTaskKey(ref)
 	r.mu.Lock()
-	started := r.started[canon]
-	delete(r.started, canon)
+	run := r.runs[canon]
+	delete(r.runs, canon)
 	r.mu.Unlock()
-	if !started {
+	if run == nil {
+		return
+	}
+	defer run.lock.Release()
+	if !run.owns {
 		return
 	}
 	to, reason := lifecycle.EvidenceCollected, "collection succeeded"
@@ -127,9 +187,22 @@ func (r *taskStateRecorder) TaskFinished(ref string, status scheduler.TaskStatus
 			reason += ": " + status.Error
 		}
 	}
+	if run.resumed {
+		reason += "; " + resumedNote
+	}
 	t := r.tasks[canon]
 	if _, err := r.store.Transition(r.sm, t.key, t.legacy, to, reason, time.Now()); err != nil {
 		r.warn("%s: %v", ref, err)
+	}
+}
+
+// releaseAll drops any collection lock still held, such as after a panic.
+func (r *taskStateRecorder) releaseAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, run := range r.runs {
+		run.lock.Release()
+		delete(r.runs, k)
 	}
 }
 
@@ -154,6 +227,7 @@ func executeRecordingState(cmd *cobra.Command, orch *scheduler.Orchestrator, pla
 	}
 	orch.SetObserver(rec)
 	defer orch.SetObserver(nil)
+	defer rec.releaseAll()
 	summary := orch.ExecuteParallel(cmd.Context(), plan, collectToolExecutor, parallel)
 	rec.report(cmd.ErrOrStderr())
 	return summary, nil
