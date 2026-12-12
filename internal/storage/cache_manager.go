@@ -19,12 +19,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/logger"
 )
 
 // CacheEntry represents a cached item with metadata
@@ -111,14 +113,13 @@ func (cm *CacheManager) Get(key string, target interface{}) error {
 	// Check expiration
 	if time.Now().After(entry.Expiration) {
 		// Remove expired entry
-		cm.fileStorage.Delete("general", cacheKey)
-		return fmt.Errorf("cache entry expired")
+		return errors.Join(errors.New("cache entry expired"), cm.deleteEntry("general", cacheKey))
 	}
 
 	// Update access metadata
 	entry.AccessedAt = time.Now()
 	entry.AccessCount++
-	cm.fileStorage.Save("general", cacheKey, &entry)
+	cm.saveAccess("general", cacheKey, &entry)
 
 	// Marshal and unmarshal to copy the value
 	data, err := json.Marshal(entry.Value)
@@ -138,19 +139,37 @@ func (cm *CacheManager) Delete(key string) error {
 // Clear removes all cached entries
 func (cm *CacheManager) Clear() error {
 	categories := []string{"general", "tool_results", "summaries", "github"}
+	var failures []error
 
 	for _, category := range categories {
 		files, err := cm.fileStorage.List(category)
 		if err != nil {
+			failures = append(failures, fmt.Errorf("list %s cache entries: %w", category, err))
 			continue
 		}
 
 		for _, file := range files {
-			cm.fileStorage.Delete(category, file)
+			if err := cm.deleteEntry(category, file); err != nil {
+				failures = append(failures, err)
+			}
 		}
 	}
 
+	return errors.Join(failures...)
+}
+
+func (cm *CacheManager) deleteEntry(category, key string) error {
+	if err := cm.fileStorage.Delete(category, key); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s cache entry: %w", category, err)
+	}
 	return nil
+}
+
+func (cm *CacheManager) saveAccess(category, key string, entry *CacheEntry) {
+	if err := cm.fileStorage.Save(category, key, entry); err != nil {
+		// Cache access metadata is advisory. The caller can still use the cached value.
+		logger.WithComponent("cache").Warn("Update cache access metadata", logger.String("category", category), logger.Field{Key: "error", Value: err})
+	}
 }
 
 // Exists checks if a key exists in the cache
@@ -195,14 +214,13 @@ func (cm *CacheManager) GetToolResult(toolName string, params map[string]interfa
 
 	// Check expiration
 	if time.Now().After(entry.Expiration) {
-		cm.fileStorage.Delete("tool_results", cacheKey)
-		return fmt.Errorf("tool result cache entry expired")
+		return errors.Join(errors.New("tool result cache entry expired"), cm.deleteEntry("tool_results", cacheKey))
 	}
 
 	// Update access metadata
 	entry.AccessedAt = time.Now()
 	entry.AccessCount++
-	cm.fileStorage.Save("tool_results", cacheKey, &entry)
+	cm.saveAccess("tool_results", cacheKey, &entry)
 
 	// Marshal and unmarshal to copy the value
 	data, err := json.Marshal(entry.Value)
@@ -246,14 +264,13 @@ func (cm *CacheManager) GetSummary(summaryType, id string, target interface{}) e
 
 	// Check expiration
 	if time.Now().After(entry.Expiration) {
-		cm.fileStorage.Delete("summaries", cacheKey)
-		return fmt.Errorf("summary cache entry expired")
+		return errors.Join(errors.New("summary cache entry expired"), cm.deleteEntry("summaries", cacheKey))
 	}
 
 	// Update access metadata
 	entry.AccessedAt = time.Now()
 	entry.AccessCount++
-	cm.fileStorage.Save("summaries", cacheKey, &entry)
+	cm.saveAccess("summaries", cacheKey, &entry)
 
 	// Marshal and unmarshal to copy the value
 	data, err := json.Marshal(entry.Value)
@@ -370,7 +387,9 @@ func (cm *CacheManager) cleanupExpiredEntries() {
 			var entry CacheEntry
 			if err := cm.fileStorage.Load(category, file, &entry); err == nil {
 				if now.After(entry.Expiration) {
-					cm.fileStorage.Delete(category, file)
+					if err := cm.deleteEntry(category, file); err != nil {
+						logger.WithComponent("cache").Warn("Clean expired cache entry", logger.Field{Key: "error", Value: err})
+					}
 				}
 			}
 		}
@@ -425,6 +444,8 @@ func (cm *CacheManager) enforceMaxCacheSize() {
 	}
 
 	for i := 0; i < entriesToRemove && i < len(entries); i++ {
-		cm.fileStorage.Delete(entries[i].category, entries[i].file)
+		if err := cm.deleteEntry(entries[i].category, entries[i].file); err != nil {
+			logger.WithComponent("cache").Warn("Evict cache entry", logger.Field{Key: "error", Value: err})
+		}
 	}
 }

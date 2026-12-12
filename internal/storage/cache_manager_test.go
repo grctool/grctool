@@ -4,6 +4,8 @@
 package storage
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -123,6 +125,17 @@ func TestCache_Clear(t *testing.T) {
 
 	assert.False(t, cm.Exists("a"))
 	assert.False(t, cm.Exists("b"))
+}
+
+func TestCacheClearReportsFailedRemovalsAndContinues(t *testing.T) {
+	t.Parallel()
+	cm := newTestCacheManager(t)
+	require.NoError(t, cm.Set("normal", "value", time.Hour))
+	blocked := filepath.Join(cm.baseDir, "general", "blocked.json")
+	require.NoError(t, os.Mkdir(blocked, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(blocked, "contents"), nil, 0600))
+	require.ErrorContains(t, cm.Clear(), "general/blocked")
+	require.False(t, cm.Exists("normal"))
 }
 
 func TestCache_SetToolResult_GetToolResult(t *testing.T) {
