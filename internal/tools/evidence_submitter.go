@@ -201,7 +201,7 @@ func (t *EvidenceSubmitterTool) dryRunSubmission(req *submission.SubmitRequest) 
 	}
 
 	output := fmt.Sprintf("Dry Run: Evidence Submission for %s (%s)\n", req.TaskRef, req.Window)
-	output += fmt.Sprintf("==========================================\n\n")
+	output += "==========================================\n\n"
 	output += fmt.Sprintf("Files to submit: %d\n", len(files))
 
 	var totalSize int64
@@ -213,7 +213,7 @@ func (t *EvidenceSubmitterTool) dryRunSubmission(req *submission.SubmitRequest) 
 	output += fmt.Sprintf("\nTotal size: %d bytes\n", totalSize)
 	output += fmt.Sprintf("Notes: %s\n", req.Notes)
 	output += fmt.Sprintf("\nValidation: %s (skip: %v)\n", req.ValidationMode, req.SkipValidation)
-	output += fmt.Sprintf("\n✓ Dry run complete - no submission made\n")
+	output += "\n✓ Dry run complete - no submission made\n"
 
 	source := &models.EvidenceSource{
 		Type:     "submission-dryrun",
@@ -235,11 +235,11 @@ func (t *EvidenceSubmitterTool) formatResponse(resp *submission.SubmitResponse) 
 
 	// Add human-readable summary
 	if resp.Success {
-		output += fmt.Sprintf("\n\n✓ Evidence submitted successfully\n")
+		output += "\n\n✓ Evidence submitted successfully\n"
 		output += fmt.Sprintf("Submission ID: %s\n", resp.SubmissionID)
 		output += fmt.Sprintf("Status: %s\n", resp.Status)
 	} else {
-		output += fmt.Sprintf("\n\n✗ Submission failed\n")
+		output += "\n\n✗ Submission failed\n"
 		output += fmt.Sprintf("Reason: %s\n", resp.Message)
 	}
 

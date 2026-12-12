@@ -172,7 +172,7 @@ func (t *EvidenceSubmissionValidatorTool) Execute(ctx context.Context, params ma
 // formatTextOutput formats the validation result as text
 func (t *EvidenceSubmissionValidatorTool) formatTextOutput(result *models.ValidationResult) string {
 	output := fmt.Sprintf("Evidence Validation Report: %s (%s)\n", result.TaskRef, result.Window)
-	output += fmt.Sprintf("==============================================\n\n")
+	output += "==============================================\n\n"
 	output += fmt.Sprintf("Status: %s\n", result.Status)
 	output += fmt.Sprintf("Ready for Submission: %v\n", result.ReadyForSubmission)
 	output += fmt.Sprintf("Completeness Score: %.1f%%\n\n", result.CompletenessScore*100)

@@ -366,14 +366,14 @@ func TestEvidenceValidator_ValidateCompliance(t *testing.T) {
 	t.Run("content with framework reference", func(t *testing.T) {
 		t.Parallel()
 		result := &EvidenceValidationResult{Issues: []ValidationIssue{}}
-		evt.validateCompliance(nil, "This evidence addresses SOC2 CC6.1 requirements", result)
+		evt.validateCompliance(context.Background(), "This evidence addresses SOC2 CC6.1 requirements", result)
 		assert.Empty(t, result.Issues)
 	})
 
 	t.Run("content without framework reference", func(t *testing.T) {
 		t.Parallel()
 		result := &EvidenceValidationResult{Issues: []ValidationIssue{}}
-		evt.validateCompliance(nil, "Generic evidence without framework context", result)
+		evt.validateCompliance(context.Background(), "Generic evidence without framework context", result)
 		require.NotEmpty(t, result.Issues)
 		assert.Equal(t, "info", result.Issues[0].Type)
 		assert.Equal(t, "compliance", result.Issues[0].Category)
@@ -548,7 +548,7 @@ Author: grctool
 		filePath := filepath.Join(dir, "evidence.md")
 		require.NoError(t, os.WriteFile(filePath, []byte(content), 0o644))
 
-		result, err := evtLocal.validateEvidenceFile(nil, filePath, "comprehensive")
+		result, err := evtLocal.validateEvidenceFile(context.Background(), filePath, "comprehensive")
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		assert.NotEmpty(t, result.Summary)
@@ -557,14 +557,14 @@ Author: grctool
 
 	t.Run("invalid path blocked", func(t *testing.T) {
 		t.Parallel()
-		_, err := evt.validateEvidenceFile(nil, "../../etc/passwd", "basic")
+		_, err := evt.validateEvidenceFile(context.Background(), "../../etc/passwd", "basic")
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "unsafe path")
 	})
 
 	t.Run("nonexistent file", func(t *testing.T) {
 		t.Parallel()
-		_, err := evt.validateEvidenceFile(nil, filepath.Join(dataDir, "nonexistent.md"), "basic")
+		_, err := evt.validateEvidenceFile(context.Background(), filepath.Join(dataDir, "nonexistent.md"), "basic")
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "does not exist")
 	})
@@ -577,7 +577,7 @@ Author: grctool
 		filePath := filepath.Join(dir, "bad.json")
 		require.NoError(t, os.WriteFile(filePath, []byte(`{broken json TODO FIXME}`), 0o644))
 
-		result, err := evtLocal.validateEvidenceFile(nil, filePath, "standard")
+		result, err := evtLocal.validateEvidenceFile(context.Background(), filePath, "standard")
 		require.NoError(t, err)
 		require.NotNil(t, result)
 		// Should have format error

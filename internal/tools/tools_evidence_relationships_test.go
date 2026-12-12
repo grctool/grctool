@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"context"
 	"testing"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -123,7 +124,7 @@ func TestEvidenceRelationshipsTool_BuildExtendedRelationships(t *testing.T) {
 
 	t.Run("depth 2 with controls", func(t *testing.T) {
 		t.Parallel()
-		extended := ert.buildExtendedRelationships(nil, task, 2, true, true)
+		extended := ert.buildExtendedRelationships(context.Background(), task, 2, true, true)
 		assert.NotNil(t, extended)
 		assert.Contains(t, extended, "framework_mapping")
 		assert.Contains(t, extended, "cross_references")
@@ -131,21 +132,21 @@ func TestEvidenceRelationshipsTool_BuildExtendedRelationships(t *testing.T) {
 
 	t.Run("depth 3 includes dependency graph", func(t *testing.T) {
 		t.Parallel()
-		extended := ert.buildExtendedRelationships(nil, task, 3, true, true)
+		extended := ert.buildExtendedRelationships(context.Background(), task, 3, true, true)
 		assert.NotNil(t, extended)
 		assert.Contains(t, extended, "dependency_graph")
 	})
 
 	t.Run("without controls", func(t *testing.T) {
 		t.Parallel()
-		extended := ert.buildExtendedRelationships(nil, task, 2, false, false)
+		extended := ert.buildExtendedRelationships(context.Background(), task, 2, false, false)
 		assert.NotNil(t, extended)
 	})
 
 	t.Run("empty framework", func(t *testing.T) {
 		t.Parallel()
 		noFwTask := &domain.EvidenceTask{Controls: []string{"A"}}
-		extended := ert.buildExtendedRelationships(nil, noFwTask, 2, true, true)
+		extended := ert.buildExtendedRelationships(context.Background(), noFwTask, 2, true, true)
 		assert.NotNil(t, extended)
 	})
 }
@@ -173,7 +174,7 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 			Controls:    nil, // No controls to avoid nil dataStore panic
 		}
 
-		graph, err := ert.buildRelationshipGraph(nil, task, 1, false, false)
+		graph, err := ert.buildRelationshipGraph(context.Background(), task, 1, false, false)
 		require.NoError(t, err)
 		require.NotNil(t, graph)
 
@@ -202,7 +203,7 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 			Controls: []string{"A", "B"},
 		}
 		// Don't include controls/policies from dataStore (nil)
-		graph, err := ert.buildRelationshipGraph(nil, task, 2, false, false)
+		graph, err := ert.buildRelationshipGraph(context.Background(), task, 2, false, false)
 		require.NoError(t, err)
 		rels := graph["relationships"].(map[string]interface{})
 		assert.Contains(t, rels, "extended")
@@ -211,7 +212,7 @@ func TestEvidenceRelationshipsTool_BuildRelationshipGraph(t *testing.T) {
 	t.Run("without controls or policies depth 1", func(t *testing.T) {
 		t.Parallel()
 		task := &domain.EvidenceTask{ID: "1"}
-		graph, err := ert.buildRelationshipGraph(nil, task, 1, false, false)
+		graph, err := ert.buildRelationshipGraph(context.Background(), task, 1, false, false)
 		require.NoError(t, err)
 		require.NotNil(t, graph)
 	})
