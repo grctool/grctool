@@ -163,7 +163,9 @@ func BenchmarkCachePerformance(b *testing.B) {
 
 	b.Run("WarmCache", func(b *testing.B) {
 		// Warm up the cache
-		storage.GetAllEvidenceTasks()
+		if _, err := storage.GetAllEvidenceTasks(); err != nil {
+			b.Error(err)
+		}
 
 		b.ReportAllocs()
 		b.ResetTimer()
@@ -190,8 +192,12 @@ func BenchmarkCachePerformance(b *testing.B) {
 				}
 
 				// Force cache invalidation by accessing different data types
-				storage.GetAllPolicies()
-				storage.GetAllControls()
+				if _, err := storage.GetAllPolicies(); err != nil {
+					b.Error(err)
+				}
+				if _, err := storage.GetAllControls(); err != nil {
+					b.Error(err)
+				}
 			}
 		}
 	})
