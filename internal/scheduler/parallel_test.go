@@ -215,3 +215,12 @@ func filepathGlob(dir string) ([]string, error) {
 	}
 	return names, nil
 }
+
+// Review finding 1: mappings match task references however they are written.
+func TestOrchestrator_TaskRefsAreNormalized(t *testing.T) {
+	o := NewOrchestrator([]TaskToolMapping{{TaskRef: "ET-0001", Tools: []string{"x"}}}, testhelpers.NewStubLogger())
+	assert.Len(t, o.BuildPlan([]string{"et1"}).Tasks, 1)
+	m, ok := o.GetMappingForTask("ET-1")
+	require.True(t, ok)
+	assert.Equal(t, "ET-0001", m.TaskRef)
+}

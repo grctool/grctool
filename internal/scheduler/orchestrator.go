@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/grctool/grctool/internal/lifecycle"
 	"github.com/grctool/grctool/internal/logger"
 )
 
@@ -117,11 +118,11 @@ func (o *Orchestrator) BuildPlan(taskRefs []string) *CollectionPlan {
 	// Build a lookup set for requested task refs.
 	requested := make(map[string]struct{}, len(taskRefs))
 	for _, ref := range taskRefs {
-		requested[ref] = struct{}{}
+		requested[lifecycle.CanonicalTaskKey(ref)] = struct{}{}
 	}
 
 	for _, m := range o.mappings {
-		if _, ok := requested[m.TaskRef]; ok {
+		if _, ok := requested[lifecycle.CanonicalTaskKey(m.TaskRef)]; ok {
 			plan.Tasks = append(plan.Tasks, buildPlannedTask(m))
 		}
 	}
@@ -335,7 +336,7 @@ func (o *Orchestrator) GetMappingsForSchedule(scheduleName string) []TaskToolMap
 // GetMappingForTask returns the mapping for a specific task ref.
 func (o *Orchestrator) GetMappingForTask(taskRef string) (*TaskToolMapping, bool) {
 	for i := range o.mappings {
-		if o.mappings[i].TaskRef == taskRef {
+		if lifecycle.CanonicalTaskKey(o.mappings[i].TaskRef) == lifecycle.CanonicalTaskKey(taskRef) {
 			return &o.mappings[i], true
 		}
 	}

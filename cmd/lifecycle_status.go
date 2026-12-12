@@ -287,12 +287,15 @@ func buildStatusEntities(store *storage.Storage) ([]lifecycle.Entity, error) {
 	return assembleStatusEntities(policies, controls, tasks), nil
 }
 
-// assembleStatusEntities is the pure core of buildStatusEntities.
+// assembleStatusEntities is the pure core of buildStatusEntities. Synced data
+// links entities from either side (a control lists its tasks, a task lists its
+// controls and policies, a policy lists its controls), by ID or by reference,
+// so every link is resolved against indexes and applied in both directions.
 func assembleStatusEntities(policies []domain.Policy, controls []domain.Control, tasks []domain.EvidenceTask) []lifecycle.Entity {
 	polSM, ctlSM, taskSM := lifecycle.NewPolicyStateMachine(), lifecycle.NewControlStateMachine(), lifecycle.NewEvidenceTaskStateMachine()
 
-	ctlByKey := map[string]int{}
 	ctlEntities := make([]lifecycle.Entity, len(controls))
+	ctlByKey := map[string]int{}
 	for i, c := range controls {
 		ref := firstNonEmpty(c.ReferenceID, c.ID)
 		ctlEntities[i] = lifecycle.Entity{
@@ -301,66 +304,100 @@ func assembleStatusEntities(policies []domain.Policy, controls []domain.Control,
 			Frameworks: controlFrameworks(c),
 			Families:   []string{lifecycle.ControlFamily(ref)},
 		}
-		for _, k := range []string{c.ID, c.ReferenceID} {
-			if k != "" {
-				ctlByKey[k] = i
-			}
+		for _, k := range nonEmpty(c.ID, c.ReferenceID) {
+			ctlByKey[strings.ToLower(k)] = i
 		}
 	}
-	polByKey := map[string]int{}
 	polEntities := make([]lifecycle.Entity, len(policies))
+	polByKey := map[string]int{}
 	for i, p := range policies {
 		polEntities[i] = lifecycle.Entity{
 			Type: lifecycle.EntityPolicy, Ref: firstNonEmpty(p.ReferenceID, p.ID), Name: p.Name,
 			State:      stateOr(p.LifecycleState, polSM.Initial),
 			Frameworks: nonEmpty(p.Framework),
 		}
-		for _, k := range []string{p.ID, p.ReferenceID} {
-			if k != "" {
-				polByKey[k] = i
-			}
+		for _, k := range nonEmpty(p.ID, p.ReferenceID) {
+			polByKey[strings.ToLower(k)] = i
 		}
 	}
-
 	taskEntities := make([]lifecycle.Entity, len(tasks))
+	taskByKey := map[string]int{}
 	for i, t := range tasks {
-		keys := nonEmpty(t.ID, t.ReferenceID)
-		fams := map[string]bool{}
-		link := func(ci int) {
-			ctlEntities[ci].TaskKeys = appendUnique(ctlEntities[ci].TaskKeys, keys...)
-			fams[ctlEntities[ci].Families[0]] = true
-		}
-		for _, ck := range t.Controls {
-			if ci, ok := ctlByKey[ck]; ok {
-				link(ci)
-			}
-		}
-		for _, rc := range t.RelatedControls {
-			if ci, ok := ctlByKey[firstNonEmpty(rc.ReferenceID, rc.ID)]; ok {
-				link(ci)
-			}
-		}
-		for _, pk := range t.Policies {
-			if pi, ok := polByKey[pk]; ok {
-				polEntities[pi].TaskKeys = appendUnique(polEntities[pi].TaskKeys, keys...)
-			}
-		}
-		famList := make([]string, 0, len(fams))
-		for f := range fams {
-			famList = append(famList, f)
-		}
-		sort.Strings(famList)
 		taskEntities[i] = lifecycle.Entity{
 			Type: lifecycle.EntityEvidenceTask, Ref: firstNonEmpty(t.ReferenceID, t.ID), Name: t.Name,
 			State:      stateOr(t.LifecycleState, taskSM.Initial),
-			Frameworks: taskFrameworks(t), Families: famList, TaskKeys: keys,
+			Frameworks: taskFrameworks(t), TaskKeys: nonEmpty(t.ID, t.ReferenceID),
+		}
+		for _, k := range nonEmpty(t.ID, t.ReferenceID) {
+			taskByKey[lifecycle.CanonicalTaskKey(k)] = i
 		}
 	}
-	// A control also lists tasks it names itself.
+
+	lookup := func(idx map[string]int, keys ...string) (int, bool) {
+		for _, k := range keys {
+			if k == "" {
+				continue
+			}
+			if i, ok := idx[strings.ToLower(k)]; ok {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	linkTaskControl := func(ti, ci int) {
+		taskEntities[ti].Families = appendUnique(taskEntities[ti].Families, ctlEntities[ci].Families...)
+		ctlEntities[ci].TaskKeys = appendUnique(ctlEntities[ci].TaskKeys, taskEntities[ti].TaskKeys...)
+	}
+
+	for ti, t := range tasks {
+		for _, ck := range t.Controls {
+			if ci, ok := lookup(ctlByKey, ck); ok {
+				linkTaskControl(ti, ci)
+			}
+		}
+		for _, rc := range t.RelatedControls {
+			if ci, ok := lookup(ctlByKey, rc.ID, rc.ReferenceID); ok {
+				linkTaskControl(ti, ci)
+			}
+		}
+		for _, pk := range t.Policies {
+			if pi, ok := lookup(polByKey, pk); ok {
+				polEntities[pi].TaskKeys = appendUnique(polEntities[pi].TaskKeys, taskEntities[ti].TaskKeys...)
+			}
+		}
+		for _, rp := range t.RelatedPolicies {
+			if pi, ok := lookup(polByKey, rp.ID, rp.ReferenceID); ok {
+				polEntities[pi].TaskKeys = appendUnique(polEntities[pi].TaskKeys, taskEntities[ti].TaskKeys...)
+			}
+		}
+	}
 	for ci, c := range controls {
 		for _, rt := range c.RelatedEvidenceTasks {
-			ctlEntities[ci].TaskKeys = appendUnique(ctlEntities[ci].TaskKeys, nonEmpty(rt.ID, rt.ReferenceID)...)
+			var ti int
+			var ok bool
+			for _, k := range nonEmpty(rt.ID, rt.ReferenceID) {
+				if ti, ok = taskByKey[lifecycle.CanonicalTaskKey(k)]; ok {
+					break
+				}
+			}
+			if ok {
+				linkTaskControl(ti, ci)
+			} else {
+				// A task not in storage still scopes the control by its own keys.
+				ctlEntities[ci].TaskKeys = appendUnique(ctlEntities[ci].TaskKeys, nonEmpty(rt.ID, rt.ReferenceID)...)
+			}
 		}
+	}
+	// A policy that lists controls is in scope wherever those controls are.
+	for pi, p := range policies {
+		for _, pc := range p.Controls {
+			if ci, ok := lookup(ctlByKey, pc.ID, pc.ReferenceID); ok {
+				polEntities[pi].TaskKeys = appendUnique(polEntities[pi].TaskKeys, ctlEntities[ci].TaskKeys...)
+			}
+		}
+	}
+	for i := range taskEntities {
+		sort.Strings(taskEntities[i].Families)
 	}
 
 	out := make([]lifecycle.Entity, 0, len(polEntities)+len(ctlEntities)+len(taskEntities))

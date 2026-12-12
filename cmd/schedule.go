@@ -433,7 +433,7 @@ func printTaskDueGroupings(out interface{ Write([]byte) (int, error) }, cfg *con
 // taskScheduleName is the schedule a task's tool mapping names, or "".
 func taskScheduleName(cfg *config.Config, ref string) string {
 	for _, m := range cfg.Schedules.TaskMappings {
-		if m.TaskRef == ref {
+		if lifecycle.CanonicalTaskKey(m.TaskRef) == lifecycle.CanonicalTaskKey(ref) {
 			return m.Schedule
 		}
 	}

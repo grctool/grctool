@@ -167,3 +167,12 @@ func TestValidateState(t *testing.T) {
 
 	require.Error(t, ValidateState("effective", []EntityType{EntityPolicy}, machine), "valid for control, not for policy")
 }
+
+func TestCanonicalTaskKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"ET-0001": "ET-1", "et1": "ET-1", "ET 12": "ET-12", " ET-007 ": "ET-7",
+		"328001": "328001", "Ext-ABC": "ext-abc", "": "",
+	} {
+		assert.Equal(t, want, CanonicalTaskKey(in), in)
+	}
+}

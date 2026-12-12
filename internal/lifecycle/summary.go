@@ -18,9 +18,26 @@ package lifecycle
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
+
+var nativeTaskRef = regexp.MustCompile(`^ET[-\s]?(\d+)$`)
+
+// CanonicalTaskKey makes task identifiers comparable. Native references in any
+// padding or case ("ET-0001", "ET1", "et 1") become "ET-1". Any other
+// identifier, such as a numeric ID, is trimmed and lowercased.
+func CanonicalTaskKey(s string) string {
+	s = strings.TrimSpace(s)
+	if m := nativeTaskRef.FindStringSubmatch(strings.ToUpper(s)); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			return "ET-" + strconv.Itoa(n)
+		}
+	}
+	return strings.ToLower(s)
+}
 
 // NoFamily is the family shown for entities with no control family: policies,
 // and evidence tasks that link to no control.
@@ -136,7 +153,7 @@ func inPeriodScope(p *AuditPeriod, e Entity) bool {
 	if len(p.Tasks) > 0 {
 		for _, key := range e.TaskKeys {
 			for _, t := range p.Tasks {
-				if key == t {
+				if CanonicalTaskKey(key) == CanonicalTaskKey(t) {
 					return true
 				}
 			}
