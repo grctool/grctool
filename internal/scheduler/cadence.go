@@ -84,7 +84,7 @@ type PolicyReview struct {
 	Name     string    `json:"name"`
 	Interval string    `json:"interval"`
 	Status   string    `json:"status"`
-	Due      time.Time `json:"due"`
+	Due      time.Time `json:"due,omitzero"`
 }
 
 // PolicyReviewsDue returns policies that have never been approved, have an
@@ -148,8 +148,8 @@ type ControlTestFlag struct {
 	Name       string    `json:"name"`
 	Cadence    string    `json:"cadence"`
 	Status     string    `json:"status"`
-	LastTested time.Time `json:"last_tested"`
-	Due        time.Time `json:"due"`
+	LastTested time.Time `json:"last_tested,omitzero"`
+	Due        time.Time `json:"due,omitzero"`
 }
 
 // ControlsOverdueForTesting returns controls that have never been tested, have

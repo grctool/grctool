@@ -75,7 +75,10 @@ func ClassifyTaskDue(dueDate *time.Time, now time.Time) (TaskDueCategory, int) {
 
 // GroupTasksByDue classifies a slice of task details into due groupings.
 func GroupTasksByDue(details []TaskDueDetail) *TaskDueGrouping {
-	g := &TaskDueGrouping{}
+	g := &TaskDueGrouping{
+		Overdue: []TaskDueDetail{}, DueThisWeek: []TaskDueDetail{},
+		DueThisMonth: []TaskDueDetail{}, Upcoming: []TaskDueDetail{},
+	}
 	for _, d := range details {
 		switch d.Category {
 		case TaskOverdue:

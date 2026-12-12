@@ -18,6 +18,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,4 +117,49 @@ func TestScheduleStatus_RejectsUnknownFormat(t *testing.T) {
 	err := runScheduleStatus(scheduleStatusCmd, nil)
 	require.Error(t, err)
 	assert.Equal(t, ExitConfigError, ExitCodeFor(err))
+}
+
+// Review finding 5: clean JSON for dashboards.
+func TestScheduleStatus_JSONShape(t *testing.T) {
+	useScheduleConfig(t, runConfig(0)+`
+lifecycle:
+  policy_review_cadence: "12m"
+`)
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	require.NoError(t, store.SavePolicy(&domain.Policy{ID: "p1", ReferenceID: "POL-1", Name: "Never approved"}))
+	require.NoError(t, store.SaveControl(&domain.Control{ID: "c1", ReferenceID: "CC1.1", Name: "Never tested"}))
+	past := time.Now().UTC().AddDate(0, 0, -5)
+	require.NoError(t, store.SaveEvidenceTask(&domain.EvidenceTask{ID: "1", ReferenceID: "ET-1", Name: "Late", NextDue: &past}))
+
+	raw := runStatusCmd(t, "json")
+	assert.NotContains(t, raw, "0001-01-01", "unset times are omitted, not zero dates")
+	assert.NotContains(t, raw, "null", "empty groups are [] not null")
+
+	var doc struct {
+		Upcoming []struct{ Name string } `json:"upcoming"`
+		OnDemand []struct{ Name string } `json:"on_demand"`
+		DueNow   []struct{ Name string } `json:"due_now"`
+		Policies []map[string]any        `json:"policies_due_for_review"`
+		Controls []map[string]any        `json:"controls_overdue_for_testing"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &doc))
+	require.Len(t, doc.Policies, 1)
+	assert.NotContains(t, doc.Policies[0], "due")
+	require.Len(t, doc.Controls, 1)
+	assert.NotContains(t, doc.Controls[0], "last_tested")
+
+	for _, e := range doc.Upcoming {
+		assert.NotEqual(t, "manual-only", e.Name, "a manual schedule is never upcoming")
+	}
+	require.Len(t, doc.OnDemand, 1)
+	assert.Equal(t, "manual-only", doc.OnDemand[0].Name)
+
+	text := runStatusCmd(t, "")
+	assert.Contains(t, text, "=== On Demand (manual and event) ===")
+	assert.Contains(t, text, "manual-only  trigger: manual")
+	upcoming := text[strings.Index(text, "=== Upcoming ==="):strings.Index(text, "=== On Demand")]
+	assert.NotContains(t, upcoming, "manual-only")
 }

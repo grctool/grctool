@@ -67,9 +67,11 @@ Use --output json for the same information as one JSON document.`,
 
 // scheduleStatusReport is the JSON document of `schedule status --output json`.
 type scheduleStatusReport struct {
-	Overdue           []scheduleStatusEntry       `json:"overdue"`
-	DueNow            []scheduleStatusEntry       `json:"due_now"`
-	Upcoming          []scheduleStatusEntry       `json:"upcoming"`
+	Overdue  []scheduleStatusEntry `json:"overdue"`
+	DueNow   []scheduleStatusEntry `json:"due_now"`
+	Upcoming []scheduleStatusEntry `json:"upcoming"`
+	// OnDemand holds manual and event schedules, which no clock makes due.
+	OnDemand          []scheduleStatusEntry       `json:"on_demand"`
 	RecentlyCompleted []scheduleStatusEntry       `json:"recently_completed"`
 	Tasks             *scheduler.TaskDueGrouping  `json:"tasks,omitempty"`
 	PoliciesDue       []scheduler.PolicyReview    `json:"policies_due_for_review"`
@@ -322,9 +324,13 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	// Categorize schedules: overdue, due now, upcoming.
-	var overdue, dueNow, upcoming []string
+	var overdue, dueNow, upcoming, onDemand []string
 	for _, sc := range cfg.Schedules.Schedules {
 		if !sc.Enabled {
+			continue
+		}
+		if scheduler.NormalizeTrigger(sc.Trigger) != scheduler.TriggerPeriodic {
+			onDemand = append(onDemand, sc.Name)
 			continue
 		}
 		if dueSet[sc.Name] {
@@ -384,6 +390,18 @@ func runScheduleStatus(cmd *cobra.Command, args []string) error {
 			}
 			period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
 			fmt.Fprintf(out, "  %s  next_due: %s  period: %s  collecting: %s\n", name, nextDue, period, collecting)
+		}
+	}
+	fmt.Fprintln(out)
+
+	// On demand: manual and event schedules run when named or when their event fires.
+	fmt.Fprintln(out, "=== On Demand (manual and event) ===")
+	if len(onDemand) == 0 {
+		fmt.Fprintln(out, "  No manual or event schedules.")
+	} else {
+		for _, name := range onDemand {
+			period, collecting := auditPeriodDisplay(s, configuredAuditPeriod(cfg, name), now)
+			fmt.Fprintf(out, "  %s  trigger: %s  period: %s  collecting: %s\n", name, scheduleTrigger(cfg, name), period, collecting)
 		}
 	}
 	fmt.Fprintln(out)
@@ -593,7 +611,7 @@ func printControlTests(out interface{ Write([]byte) (int, error) }, cfg *config.
 func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Scheduler, state *scheduler.SchedulerState, due []scheduler.Schedule, now time.Time) error {
 	report := scheduleStatusReport{
 		Overdue: []scheduleStatusEntry{}, DueNow: []scheduleStatusEntry{},
-		Upcoming: []scheduleStatusEntry{}, RecentlyCompleted: []scheduleStatusEntry{},
+		Upcoming: []scheduleStatusEntry{}, OnDemand: []scheduleStatusEntry{}, RecentlyCompleted: []scheduleStatusEntry{},
 		PoliciesDue: []scheduler.PolicyReview{}, ControlsOverdue: []scheduler.ControlTestFlag{},
 	}
 	dueSet := map[string]bool{}
@@ -623,6 +641,8 @@ func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Sch
 		}
 		e := entry(sc.Name)
 		switch {
+		case scheduler.NormalizeTrigger(sc.Trigger) != scheduler.TriggerPeriodic:
+			report.OnDemand = append(report.OnDemand, e)
 		case dueSet[sc.Name] && e.LastError != "":
 			report.Overdue = append(report.Overdue, e)
 		case dueSet[sc.Name]:
@@ -651,6 +671,16 @@ func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Sch
 		}
 	}
 	return writeJSON(out, report)
+}
+
+// scheduleTrigger returns the normalized trigger of a configured schedule.
+func scheduleTrigger(cfg *config.Config, name string) string {
+	for _, sc := range cfg.Schedules.Schedules {
+		if sc.Name == name {
+			return scheduler.NormalizeTrigger(sc.Trigger)
+		}
+	}
+	return scheduler.TriggerPeriodic
 }
 
 // configuredAuditPeriod returns the audit period named on a schedule, or "".
