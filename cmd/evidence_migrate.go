@@ -4,12 +4,17 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
+	"time"
 
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
 )
@@ -28,8 +33,13 @@ This command:
 1. Scans all evidence directories
 2. Identifies directories using the old naming format
 3. Looks up each task
-4. Renames directories to the task reference
-5. Creates a migration log for rollback capability
+4. Renames directories to the task reference. When that directory already
+   exists, moves each window (and other entry) found only in the old one
+5. Writes a log of every move to evidence/.migration-<time>.json, so it can be
+   undone by hand
+
+Nothing is overwritten. A window that exists in both directories is left
+untouched and named, and the command exits nonzero.
 
 Examples:
   # Preview changes without making them
@@ -165,46 +175,169 @@ func runEvidenceMigrate(cmd *cobra.Command, args []string) error {
 	cmd.Printf("  Directories that can be migrated: %d\n", successCount)
 	cmd.Printf("  Directories that cannot be migrated: %d\n", oldFormatCount-successCount)
 
-	if !migrateDryRun {
+	var moves []migrationRecord
+	for _, r := range records {
+		if r.Success {
+			moves = append(moves, r)
+		}
+	}
+	return migrateDirectories(cmd, cfg.Storage.DataDir, moves, migrateDryRun)
+}
+
+// migrationMove is one rename in the migration log. Paths are relative to the
+// evidence directory.
+type migrationMove struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Status string `json:"status"` // moving, moved or failed
+}
+
+type migrationLog struct {
+	StartedAt time.Time       `json:"started_at"`
+	Moves     []migrationMove `json:"moves"`
+	// RemovedDirs are old directories removed because the moves emptied them.
+	RemovedDirs []string `json:"removed_dirs,omitempty"`
+
+	path string
+}
+
+func (l *migrationLog) save() error {
+	data, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := l.path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("write migration log: %w", err)
+	}
+	return os.Rename(tmp, l.path)
+}
+
+// move records the rename before doing it, so an interrupted run is covered.
+func (l *migrationLog) move(evidenceDir, from, to string) error {
+	l.Moves = append(l.Moves, migrationMove{From: from, To: to, Status: "moving"})
+	if err := l.save(); err != nil {
+		return err
+	}
+	last := &l.Moves[len(l.Moves)-1]
+	err := os.Rename(filepath.Join(evidenceDir, from), filepath.Join(evidenceDir, to))
+	last.Status = "moved"
+	if err != nil {
+		last.Status = "failed"
+	}
+	if saveErr := l.save(); err == nil {
+		err = saveErr
+	}
+	return err
+}
+
+func migrateDirectories(cmd *cobra.Command, dataDir string, records []migrationRecord, dryRun bool) error {
+	evidenceDir := filepath.Join(dataDir, "evidence")
+	run := func() error {
+		now := time.Now().UTC()
+		log := &migrationLog{
+			StartedAt: now,
+			path:      filepath.Join(evidenceDir, ".migration-"+now.Format("20060102T150405.000000000Z")+".json"),
+		}
+		// Targets this run has filled, or would fill in a dry run.
+		taken := map[string]bool{}
+		exists := func(rel string) (bool, error) {
+			if taken[rel] {
+				return true, nil
+			}
+			_, err := os.Lstat(filepath.Join(evidenceDir, rel))
+			if os.IsNotExist(err) {
+				return false, nil
+			}
+			return err == nil, err
+		}
+		var conflicts []string
+		moved, failed := 0, 0
+		move := func(from, to string) {
+			taken[to] = true
+			if dryRun {
+				cmd.Printf("Would move: %s → %s\n", from, to)
+				return
+			}
+			if err := log.move(evidenceDir, from, to); err != nil {
+				cmd.Printf("❌ Failed to move %s: %v\n", from, err)
+				failed++
+				return
+			}
+			cmd.Printf("✅ Moved: %s → %s\n", from, to)
+			moved++
+		}
+
 		cmd.Println()
-
-		// Perform migration
-		migratedCount := 0
-		failedCount := 0
-
 		for _, record := range records {
-			if !record.Success {
+			oldName, newName := filepath.Base(record.OldPath), filepath.Base(record.NewPath)
+			present, err := exists(newName)
+			if err != nil {
+				return err
+			}
+			if !present {
+				move(oldName, newName)
+				// The entries now there, so a later directory of the same task
+				// is compared with them.
+				if entries, err := os.ReadDir(record.OldPath); err == nil && dryRun {
+					for _, entry := range entries {
+						taken[filepath.Join(newName, entry.Name())] = true
+					}
+				}
 				continue
 			}
-
-			// Check if target already exists
-			if _, err := os.Stat(record.NewPath); err == nil {
-				cmd.Printf("❌ Cannot migrate %s: target directory already exists\n", filepath.Base(record.OldPath))
-				failedCount++
-				continue
+			entries, err := os.ReadDir(record.OldPath)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", oldName, err)
 			}
-
-			// Perform rename
-			if err := os.Rename(record.OldPath, record.NewPath); err != nil {
-				cmd.Printf("❌ Failed to migrate %s: %v\n", filepath.Base(record.OldPath), err)
-				failedCount++
-			} else {
-				cmd.Printf("✅ Migrated: %s → %s\n", filepath.Base(record.OldPath), filepath.Base(record.NewPath))
-				migratedCount++
+			for _, entry := range entries {
+				from, to := filepath.Join(oldName, entry.Name()), filepath.Join(newName, entry.Name())
+				present, err := exists(to)
+				if err != nil {
+					return err
+				}
+				switch {
+				case !present:
+					move(from, to)
+				case entry.Name() != ".DS_Store":
+					conflicts = append(conflicts, from)
+				}
+			}
+			// Remove the old directory only when nothing is left in it.
+			if left, err := os.ReadDir(record.OldPath); err == nil && len(left) == 0 && !dryRun {
+				if err := os.Remove(record.OldPath); err == nil {
+					log.RemovedDirs = append(log.RemovedDirs, oldName)
+					if err := log.save(); err != nil {
+						return err
+					}
+				}
 			}
 		}
 
+		for _, from := range conflicts {
+			cmd.Printf("⚠️  Left untouched, exists in both: %s\n", from)
+		}
+		if dryRun {
+			cmd.Println("\n**Dry-run mode** - no changes were made.")
+			cmd.Println("Run without --dry-run to perform the migration.")
+			return nil
+		}
 		cmd.Printf("\n**Migration Results:**\n")
-		cmd.Printf("  Successfully migrated: %d\n", migratedCount)
-		cmd.Printf("  Failed: %d\n", failedCount)
-
-		if migratedCount > 0 {
+		cmd.Printf("  Moved: %d\n  Failed: %d\n  Left in both places: %d\n", moved, failed, len(conflicts))
+		if len(log.Moves) > 0 {
+			cmd.Printf("  Log: %s\n", log.path)
+		}
+		if len(conflicts) > 0 || failed > 0 {
+			return fmt.Errorf("migration incomplete: %d left in both places (%s), %d failed",
+				len(conflicts), strings.Join(conflicts, ", "), failed)
+		}
+		if moved > 0 {
 			cmd.Println("\n✨ Migration complete! Evidence directories have been updated to the new naming format.")
 		}
-	} else {
-		cmd.Println("\n**Dry-run mode** - no changes were made.")
-		cmd.Println("Run without --dry-run to perform the migration.")
+		return nil
 	}
-
-	return nil
+	if dryRun {
+		return run()
+	}
+	return filelock.With(registry.LockPath(dataDir), 30*time.Second, run)
 }

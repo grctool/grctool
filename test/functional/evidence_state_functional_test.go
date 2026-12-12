@@ -176,3 +176,51 @@ func TestFEAT010_EvaluateEmptyWindow(t *testing.T) {
 	assert.NotContains(t, out, "NaN")
 	assert.NoFileExists(t, filepath.Join(dir, "data", "docs", "evidence_collections.json"))
 }
+
+// Migration moves windows into an existing <ref> directory without overwriting.
+func TestFEAT009_MigrateIntoExistingReferenceDirectory(t *testing.T) {
+	dir, _ := layoutWorkspace(t)
+	evidence := filepath.Join(dir, "data", "evidence")
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0001_Access/2024-Q1/old.md", "old only\n")
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0001_Access/2024-Q2/review.md", "old copy\n")
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0001/2024-Q2/review.md", "new copy\n")
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0002_Alerting/2024-Q1/alerts.md", "alerts\n")
+
+	preview := mustRun(t, dir, "evidence", "migrate", "--dry-run")
+	assert.Contains(t, preview, "exists in both: ET-0001_Access/2024-Q2")
+	assert.DirExists(t, filepath.Join(evidence, "ET-0001_Access", "2024-Q1"))
+
+	stdout, stderr, code := runGrctool(t, dir, "evidence", "migrate")
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, stdout+stderr, "exists in both: ET-0001_Access/2024-Q2")
+	assert.NotContains(t, stdout+stderr, "Migration complete")
+	read := func(rel string) string {
+		data, err := os.ReadFile(filepath.Join(evidence, filepath.FromSlash(rel)))
+		require.NoError(t, err)
+		return string(data)
+	}
+	assert.Equal(t, "old only\n", read("ET-0001/2024-Q1/old.md"))
+	assert.Equal(t, "new copy\n", read("ET-0001/2024-Q2/review.md"))
+	assert.Equal(t, "old copy\n", read("ET-0001_Access/2024-Q2/review.md"))
+	assert.Equal(t, "alerts\n", read("ET-0002/2024-Q1/alerts.md"))
+	assert.NoDirExists(t, filepath.Join(evidence, "ET-0002_Alerting"))
+
+	logs, err := filepath.Glob(filepath.Join(evidence, ".migration-*.json"))
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	var log struct {
+		Moves []struct{ From, To, Status string } `json:"moves"`
+	}
+	data, err := os.ReadFile(logs[0])
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(data, &log))
+	moved := map[string]string{}
+	for _, m := range log.Moves {
+		assert.Equal(t, "moved", m.Status)
+		moved[m.From] = m.To
+	}
+	assert.Equal(t, map[string]string{
+		"ET-0001_Access/2024-Q1": "ET-0001/2024-Q1",
+		"ET-0002_Alerting":       "ET-0002",
+	}, moved)
+}
