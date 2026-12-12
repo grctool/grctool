@@ -161,8 +161,7 @@ func (g *GrctoolRunTool) GetClaudeToolDefinition() models.ClaudeTool {
 
 // Execute runs the grctool command execution tool
 func (g *GrctoolRunTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	g.logger.Info("Starting grctool command execution",
-		logger.Field{Key: "params", Value: params})
+	g.logger.Info("Starting grctool command execution")
 
 	// Parse parameters
 	command, ok := params["command"].(string)
@@ -219,7 +218,6 @@ func (g *GrctoolRunTool) Execute(ctx context.Context, params map[string]interfac
 	if err != nil {
 		g.logger.Error("Command execution failed",
 			logger.Field{Key: "command", Value: command},
-			logger.Field{Key: "args", Value: args},
 			logger.Field{Key: "error", Value: err})
 		return "", nil, fmt.Errorf("command execution failed: %w", err)
 	}
@@ -305,14 +303,19 @@ func (g *GrctoolRunTool) validateArguments(command string, args []string, cmdCon
 		allowedFlags[flag] = true
 	}
 
+	// The first positional word selects a Cobra subcommand. With the selected
+	// leaf first, subsequent positional words are its arguments or flag values.
+	if command != "sync" && len(args) > 0 {
+		if strings.HasPrefix(args[0], "-") || !allowedFlags[args[0]] {
+			return fmt.Errorf("subcommand not allowed for command %s", command)
+		}
+		args = args[1:]
+	}
 	for _, arg := range args {
-		// Skip non-flag arguments (subcommands, values, etc.)
 		if !strings.HasPrefix(arg, "-") {
-			// Check if it's an allowed subcommand
-			if allowedFlags[arg] {
-				continue
+			if command == "sync" {
+				return fmt.Errorf("subcommand not allowed for command %s", command)
 			}
-			// For now, allow non-flag arguments (they might be values)
 			continue
 		}
 
@@ -324,7 +327,7 @@ func (g *GrctoolRunTool) validateArguments(command string, args []string, cmdCon
 		}
 
 		if !allowedFlags[flag] {
-			return fmt.Errorf("flag not allowed for command %s: %s", command, flag)
+			return fmt.Errorf("flag not allowed for command %s", command)
 		}
 	}
 
@@ -359,7 +362,7 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 	defer cancel()
 
 	// Create command
-	cmd := exec.CommandContext(timeoutCtx, grctoolPath, cmdArgs...)
+	cmd := exec.CommandContext(timeoutCtx, grctoolPath, cmdArgs...) // #nosec G204 -- The executable is resolved from trusted absolute locations and the command, subcommand and flags are allowlisted.
 
 	// Set working directory to current directory
 	cmd.Dir, _ = os.Getwd()
@@ -406,7 +409,6 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 
 	g.logger.Debug("Command executed",
 		logger.Field{Key: "command", Value: command},
-		logger.Field{Key: "args", Value: args},
 		logger.Field{Key: "exit_code", Value: result.ExitCode},
 		logger.Field{Key: "duration", Value: result.Duration},
 	)
@@ -417,7 +419,7 @@ func (g *GrctoolRunTool) executeCommand(ctx context.Context, command string, arg
 // findGrctoolExecutable finds the grctool executable
 func (g *GrctoolRunTool) findGrctoolExecutable() (string, error) {
 	// First, check if grctool is in PATH
-	if grctoolPath, err := exec.LookPath("grctool"); err == nil {
+	if grctoolPath, err := exec.LookPath("grctool"); err == nil && filepath.IsAbs(grctoolPath) {
 		return grctoolPath, nil
 	}
 
@@ -430,8 +432,6 @@ func (g *GrctoolRunTool) findGrctoolExecutable() (string, error) {
 
 	// Check common locations
 	possiblePaths := []string{
-		"./grctool",
-		"../grctool",
 		"/usr/local/bin/grctool",
 		"/usr/bin/grctool",
 	}

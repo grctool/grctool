@@ -17,6 +17,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -147,7 +148,7 @@ func runUpdateCheck(silent bool) error {
 }
 
 // runUpdateInstall installs the latest version
-func runUpdateInstall(skipConfirmation bool, systemWide bool) error {
+func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 	// First check what updates are available
 	release, err := fetchLatestRelease()
 	if err != nil {
@@ -191,12 +192,11 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) error {
 	if err != nil {
 		return fmt.Errorf("failed to download installer: %w", err)
 	}
-	defer os.Remove(installerPath)
-
-	// Make installer executable
-	if err := os.Chmod(installerPath, 0755); err != nil {
-		return fmt.Errorf("failed to make installer executable: %w", err)
-	}
+	defer func() {
+		if removeErr := os.Remove(installerPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove downloaded installer: %w", removeErr))
+		}
+	}()
 
 	// Run installer
 	fmt.Println("Running installer...")
@@ -207,7 +207,7 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) error {
 		args = append(args, "--system")
 	}
 
-	cmd := exec.Command(installerPath, args...)
+	cmd := exec.Command(installerPath, args...) // #nosec G204 -- This explicitly requested install executes the private temporary copy downloaded from the fixed project URL.
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
@@ -255,7 +255,8 @@ func fetchLatestRelease() (*GitHubRelease, error) {
 // downloadInstaller downloads the installer script to a temporary file
 func downloadInstaller() (string, error) {
 	client := &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout:       30 * time.Second,
+		CheckRedirect: checkInstallerRedirect,
 	}
 
 	resp, err := client.Get(installerURL)
@@ -267,18 +268,31 @@ func downloadInstaller() (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("failed to download installer: HTTP %d", resp.StatusCode)
 	}
+	return stageInstaller(resp.Body)
+}
 
-	// Create temporary file
+func checkInstallerRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("stopped after 10 redirects")
+	}
+	if req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host || req.URL.User != nil {
+		return fmt.Errorf("installer redirect left the project's HTTPS download origin")
+	}
+	return nil
+}
+
+func stageInstaller(body io.Reader) (string, error) {
 	tmpFile, err := os.CreateTemp("", "grctool-install-*.sh")
 	if err != nil {
 		return "", err
 	}
-	defer tmpFile.Close()
-
-	// Copy installer content
-	if _, err := io.Copy(tmpFile, resp.Body); err != nil {
-		os.Remove(tmpFile.Name())
-		return "", err
+	_, copyErr := io.Copy(tmpFile, body)
+	if err := errors.Join(copyErr, tmpFile.Close()); err != nil {
+		return "", errors.Join(err, os.Remove(tmpFile.Name()))
+	}
+	// The owner needs execute permission to run the downloaded installer.
+	if err := os.Chmod(tmpFile.Name(), 0700); err != nil { // #nosec G302 -- Only the owner can read, write or execute the staged installer.
+		return "", errors.Join(fmt.Errorf("failed to make installer executable: %w", err), os.Remove(tmpFile.Name()))
 	}
 
 	return tmpFile.Name(), nil

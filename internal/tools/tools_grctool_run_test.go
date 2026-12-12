@@ -4,6 +4,8 @@
 package tools
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/grctool/grctool/internal/testhelpers"
@@ -123,6 +125,36 @@ func TestGrctoolRunTool_ValidateArguments(t *testing.T) {
 		err := tool.validateArguments("config", []string{}, cmdConfig)
 		assert.NoError(t, err)
 	})
+
+	for name, test := range map[string]struct {
+		command string
+		args    []string
+	}{
+		"unlisted evidence subcommand":          {"evidence", []string{"setup", "ET-0001"}},
+		"unlisted sync subcommand after a flag": {"sync", []string{"--force", "provider"}},
+		"a flag before the selected leaf":       {"config", []string{"--output=json", "init"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.ErrorContains(t, tool.validateArguments(test.command, test.args, tool.allowedCommands[test.command]), "subcommand not allowed")
+		})
+	}
+}
+
+func TestGrctoolRunTool_IgnoreWorkspaceExecutable(t *testing.T) {
+	dir := t.TempDir()
+	workspace := filepath.Join(dir, "workspace")
+	require.NoError(t, os.Mkdir(workspace, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(workspace, "grctool"), nil, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "grctool"), nil, 0700))
+	t.Chdir(workspace)
+	t.Setenv("PATH", ".")
+	tool := NewGrctoolRunTool(newTestConfig(dir), testhelpers.NewStubLogger())
+	if executable, err := tool.findGrctoolExecutable(); err == nil {
+		require.True(t, filepath.IsAbs(executable))
+		require.DirExists(t, filepath.Dir(executable))
+		require.NotEqual(t, filepath.Join(workspace, "grctool"), executable)
+		require.NotEqual(t, filepath.Join(dir, "grctool"), executable)
+	}
 }
 
 // ---------------------------------------------------------------------------

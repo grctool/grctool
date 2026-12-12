@@ -16,8 +16,44 @@
 package cmd
 
 import (
+	"net/http"
+	"os"
+	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestStageInstallerKeepsScriptPrivate(t *testing.T) {
+	const script = "#!/bin/sh\nexit 0\n"
+	path, err := stageInstaller(strings.NewReader(script))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, os.Remove(path)) })
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0700), info.Mode().Perm())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, script, string(data))
+}
+
+func TestCheckInstallerRedirectStaysOnHTTPSOrigin(t *testing.T) {
+	original, err := http.NewRequest(http.MethodGet, installerURL, nil)
+	require.NoError(t, err)
+	for candidate, allowed := range map[string]bool{
+		"https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh": true,
+		"http://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh":  false,
+		"https://example.com/install.sh":                                            false,
+	} {
+		redirect, err := http.NewRequest(http.MethodGet, candidate, nil)
+		require.NoError(t, err)
+		if allowed {
+			require.NoError(t, checkInstallerRedirect(redirect, []*http.Request{original}))
+		} else {
+			require.Error(t, checkInstallerRedirect(redirect, []*http.Request{original}))
+		}
+	}
+}
 
 func TestCompareVersions(t *testing.T) {
 	tests := []struct {
