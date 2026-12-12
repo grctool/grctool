@@ -92,7 +92,20 @@ type CollectionSummary struct {
 type Orchestrator struct {
 	mappings []TaskToolMapping
 	logger   logger.Logger
+	observer TaskObserver
 }
+
+// TaskObserver is told when a task starts and when it finishes, so a caller
+// can record lifecycle state. It is called from the goroutine running the
+// task, so with parallel > 1 it must be safe for concurrent use. It is not
+// called for a dry run, which never executes a plan.
+type TaskObserver interface {
+	TaskStarted(taskRef string)
+	TaskFinished(taskRef string, status TaskStatus)
+}
+
+// SetObserver sets the observer called around each task. nil removes it.
+func (o *Orchestrator) SetObserver(ob TaskObserver) { o.observer = ob }
 
 // NewOrchestrator creates an orchestrator from task-tool mappings.
 func NewOrchestrator(mappings []TaskToolMapping, log logger.Logger) *Orchestrator {
@@ -263,7 +276,13 @@ func (o *Orchestrator) runTask(ctx context.Context, task PlannedTask, executor E
 			logger.String("reason", ctx.Err().Error()),
 		)
 	}
+	if o.observer != nil {
+		o.observer.TaskStarted(task.TaskRef)
+	}
 	o.executeTask(ctx, task, executor, summary)
+	if o.observer != nil {
+		o.observer.TaskFinished(task.TaskRef, taskStatus(task, summary))
+	}
 }
 
 // executeTask runs all tools for a single task, recording results into summary.

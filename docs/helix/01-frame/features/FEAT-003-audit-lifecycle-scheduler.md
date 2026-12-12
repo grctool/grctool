@@ -3,7 +3,7 @@ title: "Feature: Document & Audit Lifecycle Scheduler"
 feature_id: "FEAT-003"
 phase: "01-frame"
 category: "features"
-status: "In Progress"
+status: "Implemented"
 priority: "P0"
 tags: ["lifecycle", "scheduler", "evidence-collection", "audit", "orchestration"]
 related: ["adr-010", "data-design", "evidence-state", "contracts"]
@@ -17,7 +17,7 @@ updated: 2026-12-11
 
 | Field | Value |
 |-------|-------|
-| Status | In Progress |
+| Status | Implemented |
 | Priority | P0 (foundational for system-of-record operations) |
 | Owner | TBD |
 | Target | TBD |
@@ -81,17 +81,34 @@ upcoming. Flag and argument errors, and config or audit period load errors, exit
 2. `schedules` and `lifecycle.audit_periods` are validated whenever
 configuration loads.
 
-The feature stays in progress for one decision. Feature criterion 2 says
-lifecycle state is persisted in `.state/`. Audit period state is
-(`audit_period_state.yaml`, beside `schedule_state.yaml`). Policy, control, and
-evidence-task lifecycle state is stored in each entity's own document
-(`lifecycle_state`), and is queryable through `lifecycle status`. Either the
-criterion should say "persisted locally" or those states should move to
-`.state/`. Not set to Implemented until that is decided. The scheduler also does
-not yet move a task through `scheduled` and `collecting` in storage while it
-runs; the state machine and `LocalEvidenceState` carry the states, and
-`Accepted -> Scheduled` and `Collecting -> Scheduled` (spec transitions) are not
-in the state machine, because Accepted is terminal today.
+**Implementation status (2026-12-11, final):** policy, control, and evidence
+task lifecycle state is stored in `<data_dir>/.state/lifecycle_state.yaml`
+(criterion 2, as SD-003 section 8 describes): atomic writes, UTC timestamps, and
+a history of each transition (from, to, time, reason). A `lifecycle_state` in an
+entity's JSON from an earlier version is still read, and a value in `.state/`
+wins over it. A corrupt state file is an error that names the file and is never
+rewritten. `lifecycle status`, `lifecycle transition` (new `--reason`), the
+completion summary, and `schedule run` all read and write that file. A sync no
+longer erases lifecycle state. The evidence task machine gains
+`Accepted -> Scheduled` (`next_period`) and `Collecting -> Scheduled`
+(`collection_failed_retry`), so Accepted is no longer terminal; a task accepted
+earlier still counts as complete after it moves to the next period, until it is
+rejected. `schedule run` (including `--period`, `--control`, and post-sync runs)
+moves a scheduled task to collecting when it starts, to collected on success,
+and back to scheduled on failure. It does not move a task that is in any other
+state: collected, validated, submitted, accepted, and rejected are left alone
+(their collection still runs), because every other transition is an explicit
+command. `--dry-run` changes nothing, and a corrupt state file stops the run
+before anything is collected.
+
+Open design differences, none of which change a criterion (the code follows the
+tables in this document): the SD-003 control diagram has an
+`Implemented -> Implemented` `test_fail` self-loop where this document and the
+code have `Tested -> Implemented`; the "Key behaviors" bullet above says an
+untested control "transitions back to Implemented" while its table, and the
+code, go `Effective -> Tested`; the SD-003 audit period diagram has an
+`EvidenceCollection -> EvidenceCollection` `gap_identified` self-loop that this
+document's table and the code do not (the code rejects self-loops).
 
 ## Problem Statement
 

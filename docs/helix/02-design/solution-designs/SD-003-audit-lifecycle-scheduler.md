@@ -773,12 +773,28 @@ All lifecycle and schedule state is persisted under `.state/`:
 ```
 .state/
   evidence_state.yaml        # Existing: evidence task state cache
-  lifecycle_state.yaml       # New: policy + control lifecycle states
-  schedule_state.yaml        # New: schedule run history + next-due times
-  audit_periods.yaml         # New: audit period state and progress
+  lifecycle_state.yaml       # Policy, control, and evidence task lifecycle state, with a transition history
+  schedule_state.yaml        # Schedule run history + next-due times
+  audit_period_state.yaml    # Audit period state and progress
 ```
 
-State files use atomic write (write to temp file, then rename) to prevent corruption. All timestamps are stored in UTC. State is reconstructable: if state files are deleted, `grctool lifecycle status` and `grctool schedule status` recompute from the filesystem and synced data.
+State files use atomic write (write to a temp file in the same directory, then rename) to prevent corruption. All timestamps are stored in UTC.
+
+`lifecycle_state.yaml` records, per entity, the current state and every transition (from, to, UTC time, reason):
+
+```yaml
+entities:
+  evidence_task:
+    "327992":                  # the entity ID (its reference when it has no ID)
+      state: scheduled
+      updated_at: "2026-12-11T09:30:00Z"
+      history:
+        - {from: accepted, to: scheduled, at: "2026-12-11T09:30:00Z", reason: next_period}
+```
+
+A state file that cannot be parsed is an error that names the file. It is never treated as empty and never rewritten. A `lifecycle_state` field in an entity's own JSON (written by earlier versions) is still read when `.state/` has no record for the entity; a value in `.state/` always wins. A sync does not touch either.
+
+**State is not reconstructable.** Most of what these files hold cannot be recomputed from the filesystem or synced data, because it was set by an operator or by the scheduler: a policy moved to published, a control marked effective, a task accepted by an auditor, the history of transitions, the audit period state, and when each schedule last ran. If `lifecycle_state.yaml` is deleted, entities fall back to the `lifecycle_state` in their own JSON where present and otherwise to the initial state of their lifecycle (draft, defined, scheduled), and the transition history is lost. If `schedule_state.yaml` is deleted, schedules lose their run history and next-due time is recomputed from the cron expression. If `audit_period_state.yaml` is deleted, periods are rebuilt from `lifecycle.audit_periods` in `.grctool.yaml` with the state written there. Back up `.state/` with the rest of the data directory.
 
 ---
 

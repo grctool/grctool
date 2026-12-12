@@ -1,0 +1,192 @@
+// Copyright 2024 GRCTool Authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cmd
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/lifecycle"
+	"github.com/grctool/grctool/internal/storage"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+)
+
+// seedRunTasks stores ET-1..ET-7 (matching runConfig) with the given legacy
+// lifecycle_state per task number; unlisted tasks have none (scheduled).
+func seedRunTasks(t *testing.T, legacy map[string]string) {
+	t.Helper()
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	store, err := storage.NewStorage(cfg.Storage)
+	require.NoError(t, err)
+	for _, ref := range []string{"ET-1", "ET-2", "ET-3", "ET-4", "ET-5", "ET-6", "ET-7"} {
+		require.NoError(t, store.SaveEvidenceTask(&domain.EvidenceTask{
+			ID: "id-" + ref, ReferenceID: ref, Name: ref, LifecycleState: legacy[ref],
+		}))
+	}
+}
+
+func readTaskRecord(t *testing.T, dataDir, id string) *lifecycle.EntityRecord {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dataDir, ".state", "lifecycle_state.yaml"))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	require.NoError(t, err)
+	var f lifecycle.EntityStateFile
+	require.NoError(t, yaml.Unmarshal(data, &f))
+	return f.Record(lifecycle.EntityEvidenceTask, id)
+}
+
+func historyOf(r *lifecycle.EntityRecord) []string {
+	var out []string
+	for _, c := range r.History {
+		out = append(out, string(c.From)+">"+string(c.To))
+	}
+	return out
+}
+
+// FEAT-003: the scheduler moves Scheduled -> Collecting when a task starts and
+// Collecting -> Collected when it succeeds.
+func TestScheduleRun_RecordsCollectingThenCollected(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	useStubExecutor(t)
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json"})
+	require.NoError(t, err)
+
+	for _, id := range []string{"id-ET-1", "id-ET-2", "id-ET-3"} {
+		r := readTaskRecord(t, dataDir, id)
+		require.NotNil(t, r, id)
+		assert.Equal(t, lifecycle.EvidenceCollected, r.State, id)
+		assert.Equal(t, []string{"scheduled>collecting", "collecting>collected"}, historyOf(r), id)
+		assert.False(t, r.History[0].At.IsZero())
+	}
+	assert.Nil(t, readTaskRecord(t, dataDir, "id-ET-4"), "a task outside the schedule is untouched")
+}
+
+// A failed collection returns the task to scheduled (collection_failed_retry).
+func TestScheduleRun_FailedCollectionReturnsToScheduled(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	useStubExecutor(t)
+
+	_, err := runSchedule(t, []string{"broken"}, map[string]string{"output": "json"})
+	require.Error(t, err)
+
+	failed := readTaskRecord(t, dataDir, "id-ET-5")
+	require.NotNil(t, failed)
+	assert.Equal(t, lifecycle.EvidenceScheduled, failed.State)
+	assert.Equal(t, []string{"scheduled>collecting", "collecting>scheduled"}, historyOf(failed))
+	assert.Contains(t, failed.History[1].Reason, "collection_failed_retry")
+
+	ok := readTaskRecord(t, dataDir, "id-ET-6")
+	require.NotNil(t, ok)
+	assert.Equal(t, lifecycle.EvidenceCollected, ok.State, "a failing task does not stop the others")
+}
+
+// A scheduled run collects evidence for a task that is already past
+// scheduled, but never pulls it back or out of collected, validated,
+// submitted, accepted or rejected: those transitions are explicit commands.
+func TestScheduleRun_DoesNotMoveTasksPastScheduled(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, map[string]string{"ET-1": "accepted", "ET-2": "validated", "ET-3": "submitted"})
+	exec := useStubExecutor(t)
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json"})
+	require.NoError(t, err)
+	assert.Len(t, exec.ran, 3, "collection still runs for all three")
+
+	for _, id := range []string{"id-ET-1", "id-ET-2", "id-ET-3"} {
+		assert.Nil(t, readTaskRecord(t, dataDir, id), "%s state must not change", id)
+	}
+	r := statusJSON(t, nil, map[string]string{})
+	got := map[string]string{}
+	for _, e := range r.Entities {
+		got[e.Ref] = e.State
+	}
+	assert.Equal(t, "accepted", got["ET-1"])
+	assert.Equal(t, "validated", got["ET-2"])
+	assert.Equal(t, "submitted", got["ET-3"])
+}
+
+// A rejected or collected task is not re-collected by the scheduler's state
+// change either: only scheduled -> collecting is the scheduler's.
+func TestScheduleRun_LeavesRejectedAndCollectedAlone(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, map[string]string{"ET-1": "rejected", "ET-2": "collected"})
+	useStubExecutor(t)
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json"})
+	require.NoError(t, err)
+	assert.Nil(t, readTaskRecord(t, dataDir, "id-ET-1"))
+	assert.Nil(t, readTaskRecord(t, dataDir, "id-ET-2"))
+	assert.NotNil(t, readTaskRecord(t, dataDir, "id-ET-3"), "the scheduled task did move")
+}
+
+// --dry-run changes nothing.
+func TestScheduleRun_DryRunLeavesLifecycleStateAlone(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	exec := useStubExecutor(t)
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"dry-run": "true"})
+	require.NoError(t, err)
+	assert.Empty(t, exec.ran)
+	_, statErr := os.Stat(filepath.Join(dataDir, ".state", "lifecycle_state.yaml"))
+	assert.True(t, os.IsNotExist(statErr), "dry-run must not create the state file")
+}
+
+// A corrupt state file stops the run before any collection and is not rewritten.
+func TestScheduleRun_CorruptLifecycleStateStopsBeforeCollecting(t *testing.T) {
+	dataDir := useScheduleConfig(t, runConfig(1))
+	seedRunTasks(t, nil)
+	exec := useStubExecutor(t)
+	path := filepath.Join(dataDir, ".state", "lifecycle_state.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	corrupt := []byte("entities: {unterminated")
+	require.NoError(t, os.WriteFile(path, corrupt, 0o644))
+
+	_, err := runSchedule(t, []string{"nightly"}, map[string]string{"output": "json"})
+	require.Error(t, err)
+	assert.Empty(t, exec.ran, "nothing may run against an unreadable state file")
+	after, _ := os.ReadFile(path)
+	assert.Equal(t, corrupt, after)
+}
+
+// The same recording applies to `schedule run --period`.
+func TestScheduleRun_PeriodCycleRecordsLifecycleState(t *testing.T) {
+	dataDir := useScheduleConfig(t, periodRunConfig("evidence_collection"))
+	seedPeriodTasks(t)
+	useStubExecutor(t)
+
+	_, err := runSchedule(t, nil, map[string]string{"period": "soc2-2026", "output": "json"})
+	require.Error(t, err, "ET-0002 fails")
+
+	ok := readTaskRecord(t, dataDir, "1")
+	require.NotNil(t, ok)
+	assert.Equal(t, lifecycle.EvidenceCollected, ok.State)
+	failed := readTaskRecord(t, dataDir, "2")
+	require.NotNil(t, failed)
+	assert.Equal(t, lifecycle.EvidenceScheduled, failed.State)
+	assert.Equal(t, []string{"scheduled>collecting", "collecting>scheduled"}, historyOf(failed))
+}

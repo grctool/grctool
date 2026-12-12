@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Policy, control, and evidence task lifecycle state is stored in `.state/lifecycle_state.yaml` with a history of each transition; `lifecycle transition` takes `--reason`. A `lifecycle_state` already in an entity's JSON is still read, and `.state/` wins over it. A corrupt state file is an error and is not overwritten
+- Evidence tasks can go `accepted -> scheduled` (next period) and `collecting -> scheduled` (failed collection); accepted is no longer terminal, and an earlier acceptance still counts toward completion until the task is rejected
+- `grctool schedule run` moves a scheduled task to collecting, then collected, or back to scheduled on failure; tasks in other states are collected but their state is not changed
 - `task_mappings` accept `schedules` (a task in several schedules) and `family`, `framework`, or `tag` selectors (a group of tasks); existing `task_ref` and `schedule` entries are unchanged
 - `grctool schedule run --period NAME` runs a full collection cycle for an audit period
 - `LocalEvidenceState` adds `scheduled` and `collecting`; existing values and state files are unchanged
@@ -38,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Standardized evidence task reference IDs with collection type column
 
 ### Fixed
+- A sync no longer erases the lifecycle state of policies, controls, and evidence tasks
 - `lifecycle status --period` follows links between tasks, controls, and policies from either side, and matches task references in any padding or case
 - Flag, argument, config, and audit period errors in `schedule` and `lifecycle` exit 2; `--parallel 0` is rejected
 - `schedule run` passes `task_ref` to each tool, and a schedule runs only its own mappings

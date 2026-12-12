@@ -980,7 +980,13 @@ func runOneSchedule(cmd *cobra.Command, s *scheduler.Scheduler, orch *scheduler.
 	if orch == nil {
 		orch = loadOrchestrator(s)
 	}
-	summary := executeScheduleParallel(cmd.Context(), orch, sched, parallel)
+	summary, err := executeRecordingState(cmd, orch, orch.BuildPlanForSchedule(sched.Name), parallel)
+	if err != nil {
+		rec.Result = "failed"
+		rec.Reason = err.Error()
+		fmt.Fprintf(os.Stderr, "Error: schedule %s: %v\n", sched.Name, err)
+		return rec
+	}
 	rec.Tasks = summary.Tasks
 	if !asJSON {
 		printCollectionSummary(out, summary)
@@ -1065,7 +1071,10 @@ func runControlSchedule(cmd *cobra.Command, ref string, dryRun, asJSON bool, par
 	if !asJSON {
 		fmt.Fprintf(out, "Testing control %s via tasks: %s\n", ref, strings.Join(refs, ", "))
 	}
-	summary := orch.ExecuteParallel(cmd.Context(), orch.BuildPlan(refs), collectToolExecutor, parallel)
+	summary, err := executeRecordingState(cmd, orch, orch.BuildPlan(refs), parallel)
+	if err != nil {
+		return rec, err
+	}
 	rec.Tasks = summary.Tasks
 	if !asJSON {
 		printCollectionSummary(out, summary)
@@ -1196,7 +1205,10 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 	if !asJSON {
 		fmt.Fprintf(out, "Collecting audit period %s (%d tasks)\n", period.Name, len(plan.Tasks))
 	}
-	summary := orch.ExecuteParallel(cmd.Context(), plan, collectToolExecutor, parallel)
+	summary, err := executeRecordingState(cmd, orch, plan, parallel)
+	if err != nil {
+		return rec, err
+	}
 	rec.Tasks = summary.Tasks
 	if !asJSON {
 		printCollectionSummary(out, summary)

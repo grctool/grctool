@@ -175,6 +175,12 @@ schedules:
 #       state: evidence_collection
 #       tasks: ["ET-0001"]
 
+# Policy, control, and evidence task lifecycle state is not configured here. It
+# is stored in <data_dir>/.state/lifecycle_state.yaml and changed with
+# `grctool lifecycle transition`. A schedule run moves a scheduled task to
+# collecting, then collected, or back to scheduled if collection fails. Back up
+# the .state directory: hand-set state cannot be recomputed.
+
 # Policy review reminders and control testing cadence. Empty values mean
 # 12 months, a 30-day reminder, and quarterly testing.
 lifecycle:
