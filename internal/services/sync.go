@@ -1526,7 +1526,7 @@ func (s *SyncService) validateDataIntegrity(ctx context.Context) (map[string]int
 	// Create lookup maps for efficient checking
 	controlMap := make(map[string]bool)
 	for _, control := range controls {
-		controlMap[fmt.Sprintf("%s", control.ID)] = true
+		controlMap[control.ID] = true
 	}
 
 	policyMap := make(map[string]bool)
