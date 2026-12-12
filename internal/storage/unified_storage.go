@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
@@ -37,6 +38,7 @@ type Storage struct {
 	dataDir           string
 	paths             config.StoragePaths   // Configured paths
 	held              map[string]*fileIndex // by collection; see Hold
+	cleaned           sync.Map              // collections removeAbandoned has seen
 }
 
 // Ensure Storage implements the StorageService interface

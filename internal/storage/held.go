@@ -154,6 +154,7 @@ func recordsFor[T any](us *Storage, collection string, values ...string) ([]T, e
 
 // saveRecord is saveEntity with the held index, which it keeps up to date.
 func saveRecord[T any](us *Storage, collection, name string, entity *T, idOf func(*T) string, isNew bool) error {
+	us.removeAbandoned(collection)
 	if us.held == nil {
 		return saveEntity(us.fileStorage, collection, name, entity, idOf, isNew, us.fileStorage.List)
 	}
