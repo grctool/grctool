@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -195,7 +196,8 @@ func (a *collectorAnswer) readFields(fields []jsonField, top bool) {
 			// success from being clear. So does a status we do not know, such
 			// as validationFailed: it may be about the file.
 			neutral := slices.Contains(collectorNeutral, strings.ToLower(strings.TrimSpace(text)))
-			said = collectorAnswer{no: said.no, doubts: said.doubts || field.name == "status" && said.unclear && !neutral}
+			said = collectorAnswer{no: said.no, doubts: said.doubts || said.unclear && !neutral && field.name == "status" ||
+				said.unclear && field.name == "success" && !strings.EqualFold(text, "true")}
 		}
 		a.yes, a.no, a.unclear = a.yes || said.yes, a.no || said.no, a.unclear || said.unclear
 		a.doubts = a.doubts || said.doubts
@@ -229,6 +231,8 @@ func (a *collectorAnswer) word(text string) {
 	}
 }
 
+var wordInWord = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
+
 // sentence reads a message, or an answer that is only text.
 func (a *collectorAnswer) sentence(text string) {
 	words := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
@@ -238,8 +242,15 @@ func (a *collectorAnswer) sentence(text string) {
 		a.no = slices.Contains(collectorNo, words[0])
 		a.unclear = slices.Contains(collectorWaiting, words[0])
 	}
+	// A word such as validationFailed is two.
+	words = strings.FieldsFunc(strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	none := []string{"no", "without", "0", "zero", "none"}
 	for i, word := range words {
-		denied := i > 0 && slices.Contains([]string{"no", "without", "0", "zero"}, words[i-1])
+		denied := i > 0 && slices.Contains(none, words[i-1])
+		// "Errors: 0". Not "rejected: 0 rows accepted".
+		if (word == "errors" || word == "failures") && i+1 < len(words) && slices.Contains(none, words[i+1]) {
+			denied = true
+		}
 		a.doubts = a.doubts || slices.Contains(collectorDoubts, word) && !denied
 	}
 }

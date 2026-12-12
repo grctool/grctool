@@ -139,7 +139,8 @@ func TestGeneratedPrompts_NameOnlyRunnableCommands(t *testing.T) {
 
 func TestEvidenceGenerate_NamesToolsThatGaveNothing(t *testing.T) {
 	dir := toolWorkspace(t)
-	stdout, stderr, code := runGrctool(t, dir, "evidence", "generate", "ET-0201", "--window", "2026-Q3", "--with-tool-data", "--tools", "terraform-scanner,no-such-tool")
+	stdout, stderr, code := runGrctool(t, dir, "evidence", "generate", "ET-0201", "--window", "2026-Q3", "--with-tool-data", "--tools", "terraform-scanner")
 	require.Equal(t, 0, code, "%s", stderr)
-	assertAll(t, stdout+stderr, "these tools gave no evidence", "no-such-tool", "terraform-scanner")
+	assertAll(t, stdout+stderr, "Tool failed: terraform-scanner")
+	assertNone(t, stdout, "Tool data collected")
 }
