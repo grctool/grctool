@@ -97,6 +97,9 @@ type SubmitRequest struct {
 	Force           bool
 	ValidationMode  validation.EvidenceValidationMode
 	SubmittedBy     string
+	// CollectedDate (YYYY-MM-DD) is sent with every file of the run in place
+	// of the recorded one. It must lie in the window.
+	CollectedDate string
 }
 
 // SubmitResponse defines the submission response
@@ -140,19 +143,19 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		}
 	}()
 
-	files, err := s.storage.ListWorkingEvidenceFiles(req.TaskRef, req.Window)
-	if err != nil {
-		return nil, err
-	}
 	resp := &SubmitResponse{}
 	if s.submitter == nil && s.tugboatClient == nil {
 		return s.saveDraft(req, task, resp)
 	}
-	if collisionErr := checkUploadBasenames(files); collisionErr != nil {
-		return resp, collisionErr
+	files, err := s.storage.ListWorkingEvidenceFiles(req.TaskRef, req.Window)
+	if err != nil {
+		return nil, err
 	}
-
-	previous, err := s.previousUploads(req)
+	previous, err := s.previousUploads(req, false)
+	if err != nil {
+		return resp, err
+	}
+	dates, err := s.uploadDates(req, previous.receipts.dates, time.Now())
 	if err != nil {
 		return resp, err
 	}
@@ -173,135 +176,111 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		if err != nil {
 			return resp, err
 		}
-		if collisionErr := checkUploadBasenames(files); collisionErr != nil {
-			return resp, collisionErr
+	}
+	// The bytes that are checked, sent and recorded are those of a private copy.
+	snapshots := make(map[naming.FileSum]models.EvidenceFileRef, len(files))
+	takeSnapshot := func(file models.EvidenceFileRef) (models.EvidenceFileRef, error) {
+		snapshot, snapshotErr := s.storage.SnapshotUpload(req.TaskRef, req.Window, file)
+		if snapshotErr != nil {
+			return snapshot, fmt.Errorf("snapshot %s: %w", file.Filename, snapshotErr)
 		}
+		snapshots[sumOf(snapshot)] = snapshot
+		return snapshot, nil
 	}
-	if len(files) == 0 && len(submission.EvidenceFiles) == 0 {
-		return resp, fmt.Errorf("no evidence files to submit")
-	}
-	originalPaths := make(map[string]string, len(files))
-	working := files
-	snapshotFiles := func(sources []models.EvidenceFileRef) ([]models.EvidenceFileRef, error) {
-		var snapshots []models.EvidenceFileRef
-		for _, file := range sources {
-			source := file.RelativePath
-			snapshot, snapshotErr := s.storage.SnapshotUpload(req.TaskRef, req.Window, file)
-			if snapshotErr != nil {
-				return nil, fmt.Errorf("snapshot %s: %w", file.Filename, snapshotErr)
-			}
-			// The same name and bytes in two folders of the window is one file.
-			if findAccepted(snapshots, snapshot) >= 0 {
-				continue
-			}
-			originalPaths[snapshot.Filename+"\x00"+snapshot.ChecksumSHA256] = source
-			snapshots = append(snapshots, snapshot)
+	for i := range files {
+		snapshot, snapshotErr := takeSnapshot(files[i])
+		if snapshotErr != nil {
+			return resp, snapshotErr
 		}
-		return snapshots, nil
+		files[i].ChecksumSHA256, files[i].SizeBytes = snapshot.ChecksumSHA256, snapshot.SizeBytes
 	}
-	files, err = snapshotFiles(files)
+	plan, err := s.planUpload(req, files, previous, dates, func(file models.EvidenceFileRef) models.EvidenceFileRef {
+		if snapshot, ok := snapshots[sumOf(file)]; ok {
+			return snapshot
+		}
+		return file
+	})
 	if err != nil {
 		return resp, err
 	}
-
-	candidates := s.preferAcceptedPDFs(req, resp, filterPreferPDF(files), files, previous)
-	resendAccepted := req.Force && req.ArchiveAccepted
-	for _, prior := range previous.outcomes {
-		resendAccepted = resendAccepted && prior.Status != "unknown"
+	if plan.refused != nil {
+		return resp, plan.refused
 	}
-	for _, file := range candidates {
-		resendAccepted = resendAccepted && findAccepted(previous.files, file) >= 0
-	}
-	if resendAccepted {
-		toResend := archivedUploadsToResend(files, previous.files)
-		if collisionErr := checkUploadBasenames(slices.Concat(working, toResend)); collisionErr != nil {
-			return resp, collisionErr
-		}
-		archived, resendErr := snapshotFiles(toResend)
-		if resendErr != nil {
-			return resp, resendErr
-		}
-		files = append(files, archived...)
-		candidates = filterPreferPDF(append(candidates, archived...))
-	} else if req.Force && req.ArchiveAccepted {
-		candidates = slices.DeleteFunc(candidates, func(file models.EvidenceFileRef) bool {
-			return previous.outcomes[file.Filename].Status != "unknown" && findAccepted(previous.files, file) >= 0
-		})
-		for _, accepted := range previous.files {
-			if !slices.ContainsFunc(candidates, func(file models.EvidenceFileRef) bool {
-				return file.Filename == accepted.Filename && file.ChecksumSHA256 == accepted.ChecksumSHA256
-			}) {
-				addAcceptedSkip(submission, accepted)
-			}
-		}
-	}
-	if len(files) > 0 && !req.SkipValidation {
-		resp.ValidationResult, err = s.validator.ValidateEvidenceFiles(&validation.EvidenceValidationRequest{
-			TaskRef: req.TaskRef, Window: req.Window, ValidationMode: req.ValidationMode,
-		}, files)
-		if err != nil {
-			return resp, err
-		}
-		if !resp.ValidationResult.ReadyForSubmission {
-			resp.Status = "validation_failed"
-			resp.Message = fmt.Sprintf("Evidence validation failed with %d errors", resp.ValidationResult.FailedChecks)
+	if result := plan.validation; result != nil {
+		s.validator.Save(result)
+		resp.ValidationResult = result
+		if !result.ReadyForSubmission {
+			resp.Status, resp.Message = "validation_failed", validationFailure(result).Error()
 			return resp, nil
 		}
-	}
-
-	if result := resp.ValidationResult; result != nil {
 		submission.ValidationStatus = result.Status
 		submission.ValidationErrors, submission.ValidationWarnings = result.Errors, result.WarningsList
 		submission.CompletenessScore = result.CompletenessScore
 		submission.ValidatedAt = &result.ValidationTimestamp
 	}
-	preflight := s.checkUploadCandidates(candidates, submission)
-	if preflight != nil {
-		status := "submission_failed"
-		if len(submission.EvidenceFiles) > 0 {
-			status = "partial"
-		}
-		return s.finishUpload(resp, status, preflight, errors.Join(archiveErrors...))
+	submission.Uploads = plan.uploads()
+	arrived := slices.ContainsFunc(plan.files, func(file plannedFile) bool { return file.state == acceptedHere })
+	if plan.blocked != nil {
+		return s.finishUpload(resp, arrived, plan.blocked, errors.Join(archiveErrors...))
 	}
 
 	var failures []error
-	for _, file := range candidates {
-		prior := previous.outcomes[file.Filename]
-		if prior.Status == "unknown" && !req.Force {
-			reason := "the file may have arrived; another run, possibly on another computer, may be active; use --force only after confirming it is safe to send again"
-			submission.Uploads = append(submission.Uploads, uploadResult(file, "unknown", reason))
-			failures = append(failures, fmt.Errorf("%s: %s", file.Filename, reason))
-			continue
-		}
-		if accepted := findAccepted(submission.EvidenceFiles, file); req.ArchiveAccepted && !req.Force && accepted >= 0 {
-			entry := submission.EvidenceFiles[accepted]
-			addAcceptedSkip(submission, entry)
-			if !entry.ArchivePending {
-				if err := s.archiveAccepted(req, submission, accepted, resp); err != nil {
-					archiveErrors = append(archiveErrors, err)
+	var receipts []*models.UploadReceipt
+	for _, planned := range plan.files {
+		file := planned.EvidenceFileRef
+		if !planned.send {
+			switch {
+			case planned.state != acceptedHere:
+				failures = append(failures, fmt.Errorf("%s: %s", file.Filename, plan.unsent(planned).Reason))
+			case !planned.archived && req.ArchiveAccepted:
+				if archiveErr := s.archiveKnown(req, submission, planned, resp); archiveErr != nil {
+					archiveErrors = append(archiveErrors, archiveErr)
 				}
 			}
 			continue
 		}
-
+		snapshot, ok := snapshots[sumOf(file)]
+		if !ok {
+			if snapshot, err = takeSnapshot(file); err != nil {
+				return resp, err
+			}
+			if file.ChecksumSHA256 == "" {
+				file.ChecksumSHA256, file.SizeBytes = snapshot.ChecksumSHA256, snapshot.SizeBytes
+			}
+			if snapshot.ChecksumSHA256 != file.ChecksumSHA256 {
+				return resp, fmt.Errorf("%s changed while it was being sent; run the command again", file.RelativePath)
+			}
+		}
+		source := file.RelativePath
+		file.RelativePath = snapshot.RelativePath
+		sentResult := func(status, reason string) models.EvidenceUpload {
+			result := uploadResult(file, status, reason)
+			result.Destination, result.CollectedDate = plan.destination, planned.collected
+			return result
+		}
+		if planned.notice != "" {
+			resp.Notices = append(resp.Notices, planned.notice)
+		}
 		// Persist the unknown outcome before the collector can receive any bytes.
 		submission.Status = "submitting"
 		index := len(submission.Uploads)
-		submission.Uploads = append(submission.Uploads, uploadResult(file, "unknown", "upload started; the file may have arrived"))
+		submission.Uploads = append(submission.Uploads, sentResult("unknown", "upload started; the file may have arrived"))
 		recountAccepted(submission)
 		if err := s.storage.SaveSubmission(submission); err != nil {
 			return resp, fmt.Errorf("record upload before sending %s: %w", file.Filename, err)
 		}
-		err := s.uploadFile(ctx, submission, task.ID, file)
+		receipt, err := s.uploadFile(ctx, submission, task.ID, file, planned.collected)
 		switch {
 		case err == nil:
-			submission.Uploads[index] = uploadResult(file, "accepted", "collector accepted the file")
+			submission.Uploads[index] = sentResult("accepted", "collector accepted the file")
+			submission.Uploads[index].Receipt = receipt
+			receipts = append(receipts, receipt)
 			resp.AcceptedCount++
 			now := time.Now().UTC()
 			file.AcceptedAt, submission.SubmittedAt = &now, &now
 			file.ArchivePending = req.ArchiveAccepted
 			if !req.ArchiveAccepted {
-				file.RelativePath = originalPaths[file.Filename+"\x00"+file.ChecksumSHA256]
+				file.RelativePath = source
 			}
 			accepted := findAccepted(submission.EvidenceFiles, file)
 			if accepted >= 0 {
@@ -319,51 +298,19 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 					archiveErrors = append(archiveErrors, archiveErr)
 				}
 			}
-		case errors.Is(err, interfaces.ErrUploadOutcomeUnknown) || prior.Status == "unknown":
+		case errors.Is(err, interfaces.ErrUploadOutcomeUnknown) || planned.state == unknownHere:
 			reason := err.Error() + "; the file may have arrived; another run, possibly on another computer, may be active; verify before using --force"
-			submission.Uploads[index] = uploadResult(file, "unknown", reason)
+			submission.Uploads[index] = sentResult("unknown", reason)
 			failures = append(failures, fmt.Errorf("%s: %s", file.Filename, reason))
 		default:
-			submission.Uploads[index] = uploadResult(file, "failed", err.Error())
+			submission.Uploads[index] = sentResult("failed", err.Error())
 			failures = append(failures, fmt.Errorf("%s: %w", file.Filename, err))
 		}
 		if err := s.storage.SaveSubmission(submission); err != nil {
 			return resp, fmt.Errorf("record upload result for %s: %w", file.Filename, err)
 		}
 	}
-	if resp.AcceptedCount == 0 && len(failures) == 0 {
-		for _, accepted := range submission.EvidenceFiles {
-			if !slices.ContainsFunc(submission.Uploads, func(upload models.EvidenceUpload) bool {
-				return upload.Status == "skipped" && upload.Filename == accepted.Filename && upload.SHA256 == accepted.ChecksumSHA256
-			}) {
-				addAcceptedSkip(submission, accepted)
-			}
-		}
-	}
-	status := "submitted"
-	if len(failures) > 0 {
-		switch {
-		case len(submission.EvidenceFiles) > 0:
-			status = "partial"
-		case slices.ContainsFunc(submission.Uploads, func(file models.EvidenceUpload) bool { return file.Status == "unknown" }):
-			status = "unknown"
-		default:
-			status = "submission_failed"
-		}
-	}
-	return s.finishUpload(resp, status, errors.Join(failures...), errors.Join(archiveErrors...))
-}
-
-func checkUploadBasenames(files []models.EvidenceFileRef) error {
-	seen := make(map[string]string, len(files))
-	for _, file := range files {
-		name := filepath.Base(file.Filename)
-		if previous, ok := seen[name]; ok {
-			return fmt.Errorf("cannot submit %q and %q: both would be uploaded as %q", previous, file.RelativePath, name)
-		}
-		seen[name] = file.RelativePath
-	}
-	return nil
+	return s.finishUpload(resp, arrived, errors.Join(failures...), errors.Join(archiveErrors...), receipts...)
 }
 
 func (s *SubmissionService) saveDraft(req *SubmitRequest, task *domain.EvidenceTask, resp *SubmitResponse) (*SubmitResponse, error) {
@@ -391,39 +338,6 @@ func (s *SubmissionService) saveDraft(req *SubmitRequest, task *domain.EvidenceT
 	return resp, s.recordSubmission(submission, resp.AcceptedCount)
 }
 
-func (s *SubmissionService) checkUploadCandidates(candidates []models.EvidenceFileRef, submission *models.EvidenceSubmission) error {
-	var failures []error
-	for _, file := range candidates {
-		if err := s.validateUploadFilename(filepath.Base(file.Filename)); err != nil {
-			reason := err.Error() + "; move it out of the window or convert it to a supported format, then retry"
-			failures = append(failures, fmt.Errorf("%s: %s", file.Filename, reason))
-			submission.Uploads = append(submission.Uploads, uploadResult(file, "not_sent", reason))
-		}
-	}
-	if len(failures) > 0 {
-		for _, file := range candidates {
-			if !slices.ContainsFunc(submission.Uploads, func(upload models.EvidenceUpload) bool {
-				return upload.Filename == file.Filename && upload.SHA256 == file.ChecksumSHA256
-			}) {
-				submission.Uploads = append(submission.Uploads, uploadResult(file, "not_sent", "submission preflight failed"))
-			}
-		}
-	}
-	return errors.Join(failures...)
-}
-
-func archivedUploadsToResend(working, accepted []models.EvidenceFileRef) []models.EvidenceFileRef {
-	var archived []models.EvidenceFileRef
-	for i := len(accepted) - 1; i >= 0; i-- {
-		entry := accepted[i]
-		sameName := func(file models.EvidenceFileRef) bool { return file.Filename == entry.Filename }
-		if !entry.ArchivePending && !slices.ContainsFunc(working, sameName) && !slices.ContainsFunc(archived, sameName) {
-			archived = append(archived, entry)
-		}
-	}
-	return archived
-}
-
 func findAccepted(files []models.EvidenceFileRef, candidate models.EvidenceFileRef) int {
 	return slices.IndexFunc(files, func(file models.EvidenceFileRef) bool {
 		return file.Filename == candidate.Filename && file.ChecksumSHA256 != "" && file.ChecksumSHA256 == candidate.ChecksumSHA256
@@ -437,12 +351,18 @@ func recountAccepted(submission *models.EvidenceSubmission) {
 	}
 }
 
-func addAcceptedSkip(submission *models.EvidenceSubmission, file models.EvidenceFileRef) {
-	when := "date unavailable in the saved record"
-	if file.AcceptedAt != nil {
-		when = file.AcceptedAt.Format(time.RFC3339)
+// archiveKnown archives a file of the window that was accepted before.
+func (s *SubmissionService) archiveKnown(req *SubmitRequest, submission *models.EvidenceSubmission, file plannedFile, resp *SubmitResponse) error {
+	index := findAccepted(submission.EvidenceFiles, file.EvidenceFileRef)
+	if index < 0 {
+		entry := file.EvidenceFileRef
+		entry.AcceptedAt, entry.ArchivePending = &file.at, true
+		submission.EvidenceFiles = append(submission.EvidenceFiles, entry)
+		index = len(submission.EvidenceFiles) - 1
+	} else if submission.EvidenceFiles[index].ArchivePending {
+		return nil // tried at the start of the run
 	}
-	submission.Uploads = append(submission.Uploads, uploadResult(file, "skipped", "already accepted "+when))
+	return s.archiveAccepted(req, submission, index, resp)
 }
 
 func (s *SubmissionService) archiveAccepted(req *SubmitRequest, submission *models.EvidenceSubmission, index int, resp *SubmitResponse) error {
@@ -458,21 +378,28 @@ func (s *SubmissionService) archiveAccepted(req *SubmitRequest, submission *mode
 	return nil
 }
 
+// previousSubmission is what earlier runs recorded for a window.
 type previousSubmission struct {
-	files       []models.EvidenceFileRef
-	outcomes    map[string]models.EvidenceUpload
+	files       []models.EvidenceFileRef // accepted by any address
+	receipts    receipts
 	pdfSources  map[string]models.EvidenceUpload
 	submittedAt *time.Time
 }
 
-func (s *SubmissionService) previousUploads(req *SubmitRequest) (previousSubmission, error) {
-	result := previousSubmission{outcomes: map[string]models.EvidenceUpload{}, pdfSources: map[string]models.EvidenceUpload{}}
-	previous, err := s.storage.LoadSubmission(req.TaskRef, req.Window)
+// previousUploads reads the records of earlier runs. A preview takes no lock and
+// leaves an interrupted run as it is.
+func (s *SubmissionService) previousUploads(req *SubmitRequest, preview bool) (previousSubmission, error) {
+	result := previousSubmission{receipts: newReceipts(), pdfSources: map[string]models.EvidenceUpload{}}
+	load := s.storage.LoadSubmission
+	if preview {
+		load = s.storage.PeekSubmission
+	}
+	previous, err := load(req.TaskRef, req.Window)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return result, err
 	}
 	if previous != nil {
-		if previous.Status == "submitting" {
+		if previous.Status == "submitting" && !preview {
 			previous.Status = "unknown"
 			if previous.TotalFileCount > 0 {
 				previous.Status = "partial"
@@ -491,56 +418,68 @@ func (s *SubmissionService) previousUploads(req *SubmitRequest) (previousSubmiss
 			}
 			result.files = append(result.files, file)
 		}
-		result.addOutcomes(previous.Uploads)
 	}
 	history, err := s.storage.LoadSubmissionHistory(req.TaskRef, req.Window)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return result, err
 	}
 	if history == nil {
-		return result, nil
+		history = &models.SubmissionHistory{}
+	}
+	// The history is in order of time. The current record is in it, unless its
+	// run was interrupted; then it is the newest. What the records of other
+	// folders of the window add comes last.
+	if previous != nil && !slices.ContainsFunc(history.Entries, func(entry models.SubmissionHistoryEntry) bool {
+		return entry.SubmissionID == previous.SubmissionID
+	}) {
+		result.addUploads(previous.Uploads, previous.CreatedAt)
 	}
 	for _, entry := range history.Entries {
-		result.addOutcomes(entry.Uploads)
+		result.addUploads(entry.Uploads, entry.SubmittedAt)
 	}
-	if req.ArchiveAccepted {
-		// Rebuild legacy snapshots that omitted accepted files on subsequent runs.
-		archived, err := s.storage.GetEvidenceFilesFromSubfolder(req.TaskRef, req.Window, naming.SubfolderSubmitted)
-		if err != nil {
-			return result, err
+	if previous != nil {
+		result.addUploads(previous.Uploads, previous.CreatedAt)
+	}
+	for _, file := range result.files {
+		result.receipts.addLegacy(file)
+	}
+	if !req.ArchiveAccepted {
+		return result, nil
+	}
+	// Rebuild legacy snapshots that omitted accepted files on subsequent runs.
+	archived, err := s.storage.GetEvidenceFilesFromSubfolder(req.TaskRef, req.Window, naming.SubfolderSubmitted)
+	if err != nil {
+		return result, err
+	}
+	for i, accepted := range result.files {
+		if accepted.ArchivePending {
+			continue
 		}
-		for i, accepted := range result.files {
-			if accepted.ArchivePending {
+		if match := findAccepted(archived, accepted); match >= 0 {
+			result.files[i].RelativePath = archived[match].RelativePath
+		}
+	}
+	for _, entry := range history.Entries {
+		for _, upload := range entry.Uploads {
+			if upload.Status != "accepted" {
 				continue
 			}
-			if match := findAccepted(archived, accepted); match >= 0 {
-				result.files[i].RelativePath = archived[match].RelativePath
-			}
-		}
-		for _, entry := range history.Entries {
-			for _, upload := range entry.Uploads {
-				if upload.Status != "accepted" {
-					continue
-				}
-				index := slices.IndexFunc(archived, func(file models.EvidenceFileRef) bool {
-					return file.Filename == upload.Filename && file.ChecksumSHA256 == upload.SHA256
-				})
-				if index >= 0 && findAccepted(result.files, archived[index]) < 0 {
-					file := archived[index]
-					file.AcceptedAt = &entry.SubmittedAt
-					result.files = append(result.files, file)
-				}
+			index := slices.IndexFunc(archived, func(file models.EvidenceFileRef) bool {
+				return file.Filename == upload.Filename && file.ChecksumSHA256 == upload.SHA256
+			})
+			if index >= 0 && findAccepted(result.files, archived[index]) < 0 {
+				file := archived[index]
+				file.AcceptedAt = &entry.SubmittedAt
+				result.files = append(result.files, file)
 			}
 		}
 	}
 	return result, nil
 }
 
-func (s *previousSubmission) addOutcomes(uploads []models.EvidenceUpload) {
+func (s *previousSubmission) addUploads(uploads []models.EvidenceUpload, at time.Time) {
+	s.receipts.add(uploads, at)
 	for _, upload := range uploads {
-		if _, seen := s.outcomes[upload.Filename]; !seen && (upload.Status == "unknown" || upload.Status == "accepted") {
-			s.outcomes[upload.Filename] = upload
-		}
 		if _, seen := s.pdfSources[upload.Filename]; !seen && upload.Status == "not_sent" && strings.HasPrefix(upload.Reason, "PDF version preferred") {
 			s.pdfSources[upload.Filename] = upload
 		}
@@ -557,28 +496,6 @@ func countAcceptedUploads(uploads []models.EvidenceUpload) int {
 	return count
 }
 
-func (s *SubmissionService) preferAcceptedPDFs(req *SubmitRequest, resp *SubmitResponse, candidates, files []models.EvidenceFileRef, previous previousSubmission) []models.EvidenceFileRef {
-	candidates = slices.DeleteFunc(candidates, func(file models.EvidenceFileRef) bool {
-		return req.ArchiveAccepted && strings.EqualFold(filepath.Ext(file.Filename), ".md") &&
-			slices.ContainsFunc(previous.files, func(pdf models.EvidenceFileRef) bool { return matchingPDF(file, pdf) })
-	})
-	for _, file := range files {
-		if slices.ContainsFunc(candidates, func(candidate models.EvidenceFileRef) bool { return candidate.Filename == file.Filename }) {
-			continue
-		}
-		reason := "PDF version preferred"
-		pdfOnDisk := slices.ContainsFunc(files, func(pdf models.EvidenceFileRef) bool {
-			return matchingPDF(file, pdf) && findAccepted(previous.files, pdf) < 0
-		})
-		if prior := previous.pdfSources[file.Filename]; prior.SHA256 != "" && prior.SHA256 != file.ChecksumSHA256 &&
-			!pdfOnDisk && slices.ContainsFunc(previous.files, func(pdf models.EvidenceFileRef) bool { return matchingPDF(file, pdf) }) {
-			reason += "; the source changed and the accepted PDF did not"
-		}
-		resp.Submission.Uploads = append(resp.Submission.Uploads, uploadResult(file, "not_sent", reason))
-	}
-	return candidates
-}
-
 func matchingPDF(source, pdf models.EvidenceFileRef) bool {
 	return strings.EqualFold(filepath.Ext(pdf.Filename), ".pdf") &&
 		strings.TrimSuffix(source.Filename, filepath.Ext(source.Filename)) == strings.TrimSuffix(pdf.Filename, filepath.Ext(pdf.Filename))
@@ -588,8 +505,21 @@ func uploadResult(file models.EvidenceFileRef, status, reason string) models.Evi
 	return models.EvidenceUpload{Filename: file.Filename, SHA256: file.ChecksumSHA256, Status: status, Reason: reason}
 }
 
-func (s *SubmissionService) finishUpload(resp *SubmitResponse, status string, failure, archiveFailure error) (*SubmitResponse, error) {
+// finishUpload records the run. arrived says whether the configured address had
+// accepted a file before it.
+func (s *SubmissionService) finishUpload(resp *SubmitResponse, arrived bool, failure, archiveFailure error, receipts ...*models.UploadReceipt) (*SubmitResponse, error) {
 	submission := resp.Submission
+	status := "submitted"
+	if failure != nil {
+		switch {
+		case arrived || resp.AcceptedCount > 0:
+			status = "partial"
+		case slices.ContainsFunc(submission.Uploads, func(file models.EvidenceUpload) bool { return file.Status == "unknown" }):
+			status = "unknown"
+		default:
+			status = "submission_failed"
+		}
+	}
 	resp.Status, submission.Status = status, status
 	resp.Success = status == "submitted"
 	resp.Message = "Evidence submitted successfully"
@@ -609,7 +539,14 @@ func (s *SubmissionService) finishUpload(resp *SubmitResponse, status string, fa
 		}
 	}
 	submission.TugboatResponse = &models.TugboatSubmissionResponse{
-		SubmissionID: submission.SubmissionID, Status: outcome, Message: historyMessage, ReceivedAt: now,
+		Status: outcome, Message: historyMessage, ReceivedAt: now,
+	}
+	// Each upload keeps its own receipt. With one, it is the response.
+	if len(receipts) == 1 && receipts[0] != nil {
+		submission.TugboatResponse.SubmissionID = receipts[0].ID
+		if failure == nil && receipts[0].Message != "" {
+			submission.TugboatResponse.Message = receipts[0].Message
+		}
 	}
 	if err := s.recordSubmission(submission, resp.AcceptedCount); err != nil {
 		failure = errors.Join(failure, err)
@@ -695,48 +632,53 @@ func filterPreferPDF(files []models.EvidenceFileRef) []models.EvidenceFileRef {
 	return result
 }
 
-func (s *SubmissionService) validateUploadFilename(filename string) error {
-	if validator, ok := s.submitter.(interfaces.EvidenceUploadValidator); ok {
-		return validator.ValidateUploadFilename(filename)
-	}
-	if s.tugboatClient != nil {
-		return tugboat.ValidateFileType(filename)
-	}
-	return nil
-}
-
-func (s *SubmissionService) uploadFile(ctx context.Context, submission *models.EvidenceSubmission, taskID string, file models.EvidenceFileRef) error {
+func (s *SubmissionService) uploadFile(ctx context.Context, submission *models.EvidenceSubmission, taskID string, file models.EvidenceFileRef, collected string) (*models.UploadReceipt, error) {
 	path := filepath.Join(s.storage.GetBaseDir(), file.RelativePath)
 	collectorURL := s.collectorURLs[submission.TaskRef]
 	contentType := s.getContentType(file.Filename)
-	collected := time.Now()
 	if s.submitter != nil {
 		root, relative, _, err := naming.OpenDataPath(s.storage.GetBaseDir(), file.RelativePath)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer func() {
 			_ = root.Close() // #nosec G104 -- Closing the read root cannot change the collector outcome.
 		}()
 		reader, err := root.Open(relative)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer func() {
 			_ = reader.Close() // #nosec G104 -- Closing the read-only file must not turn accepted evidence into a retry.
 		}()
-		return s.submitter.SubmitEvidence(ctx, taskID, reader, interfaces.SubmissionMetadata{
-			CollectedDate: collected.Format(time.DateOnly), Filename: filepath.Base(file.Filename), ContentType: contentType,
+		meta := interfaces.SubmissionMetadata{
+			CollectedDate: collected, Filename: filepath.Base(file.Filename), ContentType: contentType,
 			Window: submission.Window, CollectorURL: collectorURL, Notes: submission.Notes,
-		})
+		}
+		withReceipt, ok := s.submitter.(interfaces.EvidenceReceiptSubmitter)
+		if !ok {
+			return nil, s.submitter.SubmitEvidence(ctx, taskID, reader, meta)
+		}
+		receipt, err := withReceipt.SubmitEvidenceWithReceipt(ctx, taskID, reader, meta)
+		if err != nil || receipt == nil {
+			return nil, err
+		}
+		return &models.UploadReceipt{ID: receipt.ID, Status: receipt.Status, Message: receipt.Message, ReceivedAt: receipt.ReceivedAt.UTC()}, nil
 	}
 	if collectorURL == "" {
-		return fmt.Errorf("collector URL not configured for task %s; run grctool evidence setup", submission.TaskRef)
+		return nil, fmt.Errorf("collector URL not configured for task %s; run grctool evidence setup", submission.TaskRef)
 	}
-	_, err := s.tugboatClient.SubmitEvidence(ctx, &tugboat.SubmitEvidenceRequest{
-		CollectorURL: collectorURL, FilePath: path, CollectedDate: collected, ContentType: contentType,
+	date, err := time.Parse(time.DateOnly, collected)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := s.tugboatClient.SubmitEvidence(ctx, &tugboat.SubmitEvidenceRequest{
+		CollectorURL: collectorURL, FilePath: path, CollectedDate: date, ContentType: contentType,
 	})
-	return err
+	if err != nil {
+		return nil, err
+	}
+	return &models.UploadReceipt{ID: answer.ID, Status: answer.Status, Message: answer.Message, ReceivedAt: answer.ReceivedAt.UTC()}, nil
 }
 
 // getContentType determines the MIME type based on file extension

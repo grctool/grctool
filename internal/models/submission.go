@@ -26,7 +26,7 @@ type EvidenceSubmission struct {
 
 	// Submission tracking
 	Status       string  `yaml:"status" json:"status"`                                   // draft, validated, submitted, accepted, rejected
-	SubmissionID string  `yaml:"submission_id,omitempty" json:"submission_id,omitempty"` // Tugboat submission ID
+	SubmissionID string  `yaml:"submission_id,omitempty" json:"submission_id,omitempty"` // This attempt, as numbered by grctool
 	BatchID      string  `yaml:"batch_id,omitempty" json:"batch_id,omitempty"`           // Associated batch
 	BatchName    *string `yaml:"batch_name,omitempty" json:"batch_name,omitempty"`       // Optional batch name reference
 
@@ -64,6 +64,19 @@ type EvidenceUpload struct {
 	SHA256   string `yaml:"sha256,omitempty" json:"sha256,omitempty"`
 	Status   string `yaml:"status" json:"status"`
 	Reason   string `yaml:"reason,omitempty" json:"reason,omitempty"`
+	// Destination is a digest of the collector address the file was sent to.
+	// Records of earlier versions have none.
+	Destination   string         `yaml:"destination,omitempty" json:"destination,omitempty"`
+	CollectedDate string         `yaml:"collected_date,omitempty" json:"collected_date,omitempty"` // the date sent with the file
+	Receipt       *UploadReceipt `yaml:"receipt,omitempty" json:"receipt,omitempty"`
+}
+
+// UploadReceipt is what the collector answered when it accepted a file.
+type UploadReceipt struct {
+	ID         string    `yaml:"id,omitempty" json:"id,omitempty"`
+	Status     string    `yaml:"status,omitempty" json:"status,omitempty"`
+	Message    string    `yaml:"message,omitempty" json:"message,omitempty"`
+	ReceivedAt time.Time `yaml:"received_at" json:"received_at"`
 }
 
 // RetrievedArtifact records an archived item fetched from a provider.
@@ -101,7 +114,7 @@ type ValidationError struct {
 
 // TugboatSubmissionResponse captures the API response from Tugboat
 type TugboatSubmissionResponse struct {
-	SubmissionID string                 `yaml:"submission_id" json:"submission_id"`
+	SubmissionID string                 `yaml:"submission_id,omitempty" json:"submission_id,omitempty"` // the collector's own, when it gave one
 	Status       string                 `yaml:"status" json:"status"`
 	Message      string                 `yaml:"message,omitempty" json:"message,omitempty"`
 	ReceivedAt   time.Time              `yaml:"received_at" json:"received_at"`

@@ -212,7 +212,7 @@ grctool evidence review ET-0047
 grctool evidence setup ET-0047 --collector-url "https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/"
 
 # 7. Submit evidence to Tugboat Logic
-grctool evidence submit ET-0047
+grctool evidence submit ET-0047 --window 2026-Q4
 ```
 
 ### Batch Evidence Generation
@@ -577,7 +577,7 @@ grctool init                # Initialize configuration
 grctool evidence generate ET-XXXX     # Generate evidence
 grctool evidence evaluate ET-XXXX     # Evaluate quality
 grctool evidence review ET-XXXX       # Human-readable review
-grctool evidence submit ET-XXXX       # Submit to Tugboat
+grctool evidence submit ET-XXXX --window 2026-Q4       # Submit to Tugboat
 
 # Tool operations
 grctool tool evidence-task-list                    # List tasks

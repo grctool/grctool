@@ -20,6 +20,8 @@ type ToolRun struct {
 	Name   string            `json:"name"`
 	Params map[string]string `json:"params,omitempty"`
 	Source map[string]string `json:"source,omitempty"`
+	// SHA256 is the digest of the output saved in the window.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Collection is one captured window for one evidence task. Later windows are
@@ -27,7 +29,7 @@ type ToolRun struct {
 type Collection struct {
 	TaskRef     string    `json:"task_ref"`
 	Window      string    `json:"window"`
-	CollectedAt time.Time `json:"collected_at"`
+	CollectedAt time.Time `json:"collected_at,omitzero"`
 	Tools       []string  `json:"tools,omitempty"`
 	ToolRuns    []ToolRun `json:"tool_runs,omitempty"`
 	Summary     string    `json:"summary,omitempty"`
@@ -70,8 +72,39 @@ func LoadCollections(dataDir string) (Collections, error) {
 	if err := json.Unmarshal(data, &cols); err != nil {
 		return Collections{}, fmt.Errorf("parse evidence collections: %w", err)
 	}
+	for i := range cols.Records {
+		cols.Records[i].correct()
+	}
 	return cols, nil
 }
+
+// correct mends what earlier versions stored: a warning was recorded as a pass,
+// and scoring a window nobody collected recorded the time of that as its
+// collection.
+func (c *Collection) correct() {
+	if c.Evaluation != nil {
+		c.Pass = c.Evaluation.Passed()
+	} else if c.Score < passMark {
+		c.Pass = false
+	}
+	if len(c.Tools) == 0 && len(c.ToolRuns) == 0 && c.Summary == "" {
+		c.CollectedAt = time.Time{}
+	}
+}
+
+// notPassed says that the stored evaluation did not pass, or returns "".
+func (c Collection) notPassed() string {
+	switch {
+	case !c.Evaluated || c.Pass:
+		return ""
+	case c.Score < passMark:
+		return fmt.Sprintf("Did not pass: the score %.1f is below the pass mark of %d.", c.Score, passMark)
+	}
+	return fmt.Sprintf("Did not pass: the score %.1f meets the pass mark of %d, but a high-severity or critical issue stops it passing.", c.Score, passMark)
+}
+
+// passMark is the lowest score that passes.
+const passMark = 70
 
 // SaveCollections writes the package records atomically.
 func SaveCollections(dataDir string, cols Collections) error {

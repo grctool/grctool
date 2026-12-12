@@ -50,9 +50,8 @@ func (us *Storage) windowDirs(taskRef, window string) []string {
 	primary := us.getEvidenceWindowDir(taskRef, window)
 	dirs := []string{primary}
 	// A root that cannot be read leaves the primary, whose reading then fails.
-	taskDirs, _ := naming.EvidenceTaskDirs(us.evidenceRoot(), taskRef)
-	for _, taskDir := range taskDirs {
-		dir := filepath.Join(taskDir, window)
+	folders, _ := naming.ReadFolders(us.evidenceRoot())
+	for _, dir := range folders.WindowDirs(taskRef, window) {
 		if info, err := os.Stat(dir); err == nil && info.IsDir() && dir != primary {
 			dirs = append(dirs, dir)
 		}
@@ -107,9 +106,14 @@ func (us *Storage) loadMergedSubmission(taskRef, window string) (*models.Evidenc
 	for _, file := range current.EvidenceFiles {
 		files[key{file.Filename, file.ChecksumSHA256}] = true
 	}
-	uploads := map[string]bool{}
+	// An outcome belongs to the bytes and the address, not to the name alone.
+	type outcome struct{ name, sum, destination, status string }
+	outcomeOf := func(upload models.EvidenceUpload) outcome {
+		return outcome{upload.Filename, upload.SHA256, upload.Destination, upload.Status}
+	}
+	uploads := map[outcome]bool{}
 	for _, upload := range current.Uploads {
-		uploads[upload.Filename] = true
+		uploads[outcomeOf(upload)] = true
 	}
 	for _, older := range found[1:] {
 		for _, file := range older.EvidenceFiles {
@@ -125,7 +129,7 @@ func (us *Storage) loadMergedSubmission(taskRef, window string) (*models.Evidenc
 			}
 		}
 		for _, upload := range older.Uploads {
-			if (upload.Status == "unknown" || upload.Status == "accepted") && !uploads[upload.Filename] {
+			if (upload.Status == "unknown" || upload.Status == "accepted") && !uploads[outcomeOf(upload)] {
 				current.Uploads = append(current.Uploads, upload)
 			}
 		}

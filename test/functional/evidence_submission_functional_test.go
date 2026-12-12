@@ -100,7 +100,7 @@ storage:
 	}
 	f.mu.Unlock()
 
-	args := []string{"submit", "ET-0001", "--window", "2025-Q3"}
+	args := []string{"submit", "ET-0001", "--window", "2025-Q3", "--collected-date", "2025-09-15"}
 	withoutKey, err := evidenceDownloadCommand(t, dir, args...).CombinedOutput()
 	require.Error(t, err)
 	assert.Contains(t, string(withoutKey), "TUGBOAT_API_KEY")
@@ -153,7 +153,7 @@ storage:
 
 func submitFixtureCommand(t *testing.T, dir string, flags ...string) *exec.Cmd {
 	t.Helper()
-	cmd := evidenceDownloadCommand(t, dir, append([]string{"submit", "ET-0001", "--window", "2026-Q3"}, flags...)...)
+	cmd := evidenceDownloadCommand(t, dir, append([]string{"submit", "ET-0001", "--window", "2026-Q3", "--collected-date", "2026-09-15"}, flags...)...)
 	cmd.Env = append(cmd.Env, "TUGBOAT_API_KEY=fixture-api-key")
 	return cmd
 }
@@ -181,7 +181,7 @@ func TestEvidenceSubmit_PartialUploadRetriesOnlyUnacceptedFiles(t *testing.T) {
 		uploaded = append(uploaded, filename)
 		f.mu.Unlock()
 		if filename == "b.csv" && failing.Load() {
-			http.Error(w, "try again", http.StatusInternalServerError)
+			http.Error(w, "try again", http.StatusTooManyRequests)
 			return
 		}
 		_, _ = fmt.Fprint(w, `{"success":true}`)
@@ -276,7 +276,8 @@ func TestEvidenceSubmit_RefusesRedirectsAndApplicationRejections(t *testing.T) {
 			out, err := submitFixtureCommand(t, dir).CombinedOutput()
 			require.Error(t, err, "%s", out)
 			if status == http.StatusOK {
-				assert.Contains(t, string(out), "report.csv: failed")
+				// A success code with a no in the body leaves open what was kept.
+				assert.Contains(t, string(out), "report.csv: unknown")
 				assert.Contains(t, string(out), "application rejected")
 			} else {
 				// The collector may have kept the file before redirecting.

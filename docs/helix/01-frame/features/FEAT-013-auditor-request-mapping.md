@@ -289,7 +289,14 @@ The input is the request list for `--period`, using the same period rules as
 column is copied unchanged. Rows match a recorded request when
 `--match-column` equals a request id or the request statement. With no
 `--match-column`, a row matches when one cell equals a request statement
-exactly. A row that matches nothing is still a requested item.
+exactly. Spaces before and after a cell are ignored in the comparison; the
+copied column keeps them. A row that matches nothing is still a requested
+item. A named match column is the only one compared.
+
+These are refused, before anything is written: a row with more or fewer cells
+than the header, a match column that is in the header more than once, and a row
+that matches the statements of two requests. The message names the row or the
+column. A request id in the match column settles which request is meant.
 
 ### Annotated list
 
@@ -319,15 +326,33 @@ recorded when the files were written (for example `manual`).
 zip, the csv beside it, and nothing in the master index. Running it again
 replaces those two files. It does not append.
 
+Both paths are checked before anything is written. Neither may be the `--from`
+file or lie in the data folder, and the zip may not end in `.csv`. Both files
+are written privately first and then put in place, so a run that fails leaves
+the files of an earlier one.
+
+One run at a time writes a pair, so the zip and the list beside it are always
+of the same run. Other runs, also in other processes, wait up to a minute and
+then stop with an error. The lock and the private files are hidden names
+beside the outputs and are removed at the end. When a run is killed between
+putting the list and the zip in place, the next run for that output first
+restores the earlier list, then replaces both files. A system without `flock`
+locks only within one process.
+
 The zip contains one folder per input row, in input order. A folder is named
 `<request-id>_<sanitized statement>` using the existing task-name sanitizer.
 An unmatched `--from` row uses its 1-based row number instead of a request
-id. The folder always contains:
+id. A row that repeats a request ends in `_2`, `_3` and so on, in input order.
+The folder always contains:
 
 - `description.md` — the request id and statement, each mapped task's name
   and ref, the window packed, the collection time and evaluation result when
   those are stored, the summary text or an explicit "no summary stored", and
-  the list of raw files copied. A gap is stated here. It is not a narrative
+  the list of raw files copied. `pass` is the rule `evidence review` uses: a
+  warning is not a pass. When the evaluation did not pass, the description, the
+  summary column and the command's output say so. `--strict` does not fail for
+  it. The collection time is the recorded one, or "not
+  recorded"; the time of an evaluation is never shown as one. A gap is stated here. It is not a narrative
   rewrite.
 - `raw/<task-ref>/<window>/` — a copy of that task's evidence files for the
   packed window. Paths inside the window directory are preserved.

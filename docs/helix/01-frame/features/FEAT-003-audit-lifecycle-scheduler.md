@@ -172,7 +172,7 @@ Policies are governance documents that define organizational commitments. They f
 Key behaviors:
 - Published policies have a `review_due_date` derived from their approval date plus the configured review interval (typically annual).
 - When `review_due_date` is approaching (configurable threshold, default 30 days), the scheduler emits a review reminder.
-- Version tracking: each transition from Draft to Approved increments the policy version.
+- Version tracking: each transition to Approved increments the policy version. The approved version is stored as `approved_version` in the lifecycle state, beside the provider's own version text, which it does not change.
 
 ### Control Lifecycle
 
@@ -284,7 +284,7 @@ Key behaviors:
 **so that** governance obligations are met without manual calendar tracking.
 
 **Acceptance Criteria:**
-- Policies have a `review_interval` (default: 12 months) and a `last_approved_date`.
+- Policies have a `review_interval` (default: 12 months) and a `last_approved_date`. Review and test due dates use the latest of the provider's date and the last recorded transition to Approved or Tested.
 - `grctool schedule status` includes policies due for review within the configured reminder window.
 - The reminder threshold is configurable (default: 30 days before due date).
 

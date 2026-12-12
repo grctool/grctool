@@ -27,12 +27,9 @@ func SaveEvaluation(dataDir string, result *models.EvaluationResult) error {
 		if !ok {
 			rec = Collection{TaskRef: result.TaskRef, Window: result.Window}
 		}
-		formats, newest := windowContents(dataDir, result.TaskRef, result.Window)
+		formats := formatsOf(dataDir, result.TaskRef, result.Window)
 		applyEvaluation(&rec, result)
 		rec.Formats = formats
-		if rec.CollectedAt.IsZero() {
-			rec.CollectedAt = newest
-		}
 		cols.Put(rec)
 		return SaveCollections(dataDir, cols)
 	})
@@ -41,26 +38,20 @@ func SaveEvaluation(dataDir string, result *models.EvaluationResult) error {
 func applyEvaluation(rec *Collection, result *models.EvaluationResult) {
 	rec.Evaluated = true
 	rec.Score = result.OverallScore
-	rec.Pass = result.OverallStatus == models.EvaluationPass || result.OverallStatus == models.EvaluationWarning
+	rec.Pass = result.Passed()
 	rec.Evaluation = result
 }
 
-// windowContents lists the file formats of a window's evidence, submitted and
-// archived files included, and the newest modification time among them.
-func windowContents(dataDir, taskRef, window string) ([]string, time.Time) {
-	var newest time.Time
+// formatsOf lists the file formats of a window's evidence.
+func formatsOf(dataDir, taskRef, window string) []string {
 	files, err := WindowFiles(dataDir, taskRef, window)
 	if err != nil {
-		return nil, newest
+		return nil
 	}
 	seen := map[string]bool{}
 	for _, file := range files {
-		if file.Err != nil {
-			continue
-		}
-		seen[FileFormat(file.Name)] = true
-		if file.ModTime.After(newest) {
-			newest = file.ModTime.UTC()
+		if file.Err == nil {
+			seen[FileFormat(file.Name)] = true
 		}
 	}
 	formats := make([]string, 0, len(seen))
@@ -68,7 +59,7 @@ func windowContents(dataDir, taskRef, window string) ([]string, time.Time) {
 		formats = append(formats, f)
 	}
 	sort.Strings(formats)
-	return formats, newest
+	return formats
 }
 
 // FileFormat is a file's format as shown for a window, such as "md".

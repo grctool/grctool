@@ -312,8 +312,8 @@ func TestFEAT013_StoredSummaryIsNotRewritten(t *testing.T) {
 	assert.NotContains(t, taskSection(description, "ET-0001"), "shortened")
 }
 
-// Review shows archived evidence with its date and format, and the collection
-// record carries both.
+// Review shows archived evidence with its date and format. The record carries the
+// format, and no collection time: the file was scored, not collected.
 func TestFEAT010_ArchivedEvidenceIsShown(t *testing.T) {
 	dir, window := layoutWorkspace(t)
 	writeWorkspaceFile(t, dir, "data/evidence/ET-0001/"+window+"/archive/access_review.csv", "user,role\nana,admin\n")
@@ -329,7 +329,7 @@ func TestFEAT010_ArchivedEvidenceIsShown(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &rows), out)
 	require.Len(t, rows, 1)
 	assert.Equal(t, "csv", rows[0]["format"])
-	assert.NotEmpty(t, rows[0]["collected_at"])
+	assert.Empty(t, rows[0]["collected_at"])
 }
 
 // Nested files count for update, evaluate and package alike.

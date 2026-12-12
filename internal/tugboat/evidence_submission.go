@@ -18,17 +18,19 @@ package tugboat
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime/multipart"
-	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/grctool/grctool/internal/interfaces"
+	"github.com/grctool/grctool/internal/logger"
 )
 
 // SubmitEvidenceRequest represents a request to submit evidence via Custom Evidence Integration API
@@ -42,6 +44,8 @@ type SubmitEvidenceRequest struct {
 // SubmitEvidenceResponse represents the response from submitting evidence
 type SubmitEvidenceResponse struct {
 	Success    bool      `json:"success"`
+	ID         string    `json:"id,omitempty"`
+	Status     string    `json:"status,omitempty"`
 	Message    string    `json:"message,omitempty"`
 	ReceivedAt time.Time `json:"received_at"`
 }
@@ -71,10 +75,8 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 		return nil, fmt.Errorf("failed to stat file: %w", err)
 	}
 
-	// Validate file size (max 20MB as per Tugboat API docs)
-	const maxFileSize = 20 * 1024 * 1024 // 20MB
-	if fileInfo.Size() > maxFileSize {
-		return nil, fmt.Errorf("file size %d bytes exceeds maximum allowed size of %d bytes (20MB)", fileInfo.Size(), maxFileSize)
+	if sizeErr := validateFileSize(fileInfo.Size()); sizeErr != nil {
+		return nil, sizeErr
 	}
 
 	// Create multipart form-data body
@@ -112,47 +114,82 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 	}
 	defer resp.Body.Close()
 
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxCollectorAnswer+1))
+	answer := readCollectorAnswer(resp.StatusCode, string(respBody), readErr == nil && len(respBody) <= maxCollectorAnswer)
+	clean := func(text string) string { return c.cleanAnswer(text, req.CollectorURL) }
+	answer.ID, answer.Status, answer.Message = clean(answer.ID), clean(answer.Status), clean(answer.Message)
+	outcome := answer.outcome()
+	if outcome == collectorAccepted {
+		return &SubmitEvidenceResponse{Success: true, ID: answer.ID, Status: answer.Status, Message: answer.Message, ReceivedAt: time.Now()}, nil
+	}
+	detail := fmt.Sprintf("HTTP %d", resp.StatusCode)
+	for _, part := range []struct{ name, value string }{{"status", answer.Status}, {"id", answer.ID}, {"message", answer.Message}} {
+		if part.value != "" {
+			detail += fmt.Sprintf(", %s %q", part.name, part.value)
+		}
+	}
+	if resp.StatusCode >= 300 && answer.Message == "" && len(respBody) > 0 {
+		detail += ": " + clean(string(respBody))
+	}
+	if outcome == collectorRejected && resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("evidence submission failed with status %d: %s", resp.StatusCode, clean(string(respBody)))
+	}
+	if outcome == collectorRejected {
+		return nil, fmt.Errorf("collector rejected evidence (%s)", detail)
+	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		// Whether the collector kept the file before redirecting is not known.
-		return nil, fmt.Errorf("%w: collector redirect (HTTP %d) refused", interfaces.ErrUploadOutcomeUnknown, resp.StatusCode)
+		detail += ", collector redirect refused"
 	}
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("evidence submission failed with status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	return nil, fmt.Errorf("%w: the collector did not say clearly whether it accepted the file (%s)", interfaces.ErrUploadOutcomeUnknown, detail)
+}
+
+// cleanAnswer makes a collector's text safe to print and store: no credential
+// it may have echoed, no control characters, and no more than a few lines.
+func (c *Client) cleanAnswer(text, collectorURL string) string {
+	secrets := []string{collectorURL, c.apiKey, c.password, c.cookieHeader}
+	if c.username != "" || c.password != "" {
+		secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte(c.username+":"+c.password)))
 	}
-	if err != nil || len(respBody) > 1<<20 {
-		return nil, fmt.Errorf("%w: incomplete collector response", interfaces.ErrUploadOutcomeUnknown)
+	if token, err := c.extractBearerToken(); err == nil {
+		secrets = append(secrets, token)
 	}
-	result := &SubmitEvidenceResponse{Success: true, ReceivedAt: time.Now()}
-	bodyText := strings.TrimSpace(string(respBody))
-	if bodyText != "" {
-		contentType := resp.Header.Get("Content-Type")
-		if strings.HasPrefix(bodyText, "{") || strings.Contains(contentType, "json") {
-			if err := json.Unmarshal(respBody, result); err != nil {
-				return nil, fmt.Errorf("%w: invalid collector response", interfaces.ErrUploadOutcomeUnknown)
+	if parsed, err := url.Parse(collectorURL); err == nil {
+		for _, values := range parsed.Query() {
+			secrets = append(secrets, values...)
+		}
+	}
+	for _, secret := range secrets {
+		for _, form := range []string{secret, url.QueryEscape(secret), base64.StdEncoding.EncodeToString([]byte(secret))} {
+			// A value of a few characters is no secret, and would blank words.
+			if len(secret) > 3 {
+				text = strings.ReplaceAll(text, form, "[REDACTED]")
 			}
-		} else {
-			result.Message = bodyText
-		}
-		var details struct {
-			Error  json.RawMessage   `json:"error"`
-			Errors []json.RawMessage `json:"errors"`
-			Status string            `json:"status"`
-		}
-		_ = json.Unmarshal(respBody, &details)
-		status := strings.ToLower(details.Status)
-		responseError := string(details.Error)
-		if !result.Success || responseError != "" && responseError != "null" && responseError != "false" && responseError != `""` ||
-			len(details.Errors) > 0 || status == "failed" || status == "error" || status == "rejected" ||
-			strings.HasPrefix(strings.ToLower(bodyText), "error:") || strings.HasPrefix(strings.ToLower(bodyText), "failure:") {
-			message := result.Message
-			if message == "" {
-				message = http.StatusText(resp.StatusCode) + " response reported failure"
-			}
-			return nil, fmt.Errorf("collector rejected evidence: %s", message)
 		}
 	}
-	return result, nil
+	text = logger.SafeText(text)
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	if runes := []rune(text); len(runes) > 500 {
+		text = string(runes[:500]) + "..."
+	}
+	return text
+}
+
+// maxFileSize is the most the Tugboat API takes, by its documentation.
+const maxFileSize = 20 * 1024 * 1024
+
+func validateFileSize(size int64) error {
+	if size > maxFileSize {
+		return fmt.Errorf("file size %d bytes exceeds maximum allowed size of %d bytes (20MB)", size, maxFileSize)
+	}
+	return nil
+}
+
+// ValidateUpload checks the type and the size of a file before it is sent.
+func ValidateUpload(filename string, size int64) error {
+	if err := ValidateFileType(filename); err != nil {
+		return err
+	}
+	return validateFileSize(size)
 }
 
 // ValidateFileType validates that the file extension is supported by Tugboat

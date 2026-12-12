@@ -113,6 +113,9 @@ func (er *EvaluationResult) CalculateOverallScore() {
 	er.OverallScore = weightedSum / totalWeight
 }
 
+// Passed reports whether the evidence passed. A warning is not a pass.
+func (er *EvaluationResult) Passed() bool { return er.OverallStatus == EvaluationPass }
+
 // DetermineStatus determines the overall status based on score and issues
 func (er *EvaluationResult) DetermineStatus() {
 	// Check for critical issues

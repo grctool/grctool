@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,7 +117,7 @@ func (c toolCollector) Collect(ctx context.Context, taskRef, window string, name
 		if err != nil {
 			return "", nil, fmt.Errorf("%s: %w", name, err)
 		}
-		run := requests.ToolRun{Name: name, Params: map[string]string{"task_ref": taskRef}}
+		run := requests.ToolRun{Name: name, Params: map[string]string{"task_ref": taskRef}, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}
 		attr := name
 		if source != nil {
 			src := map[string]string{}
@@ -171,8 +172,7 @@ func (e windowEvaluator) Evaluate(ctx context.Context, taskRef, window string) (
 	if err != nil {
 		return 0, false, err
 	}
-	pass := result.OverallStatus == models.EvaluationPass || result.OverallStatus == models.EvaluationWarning
-	return result.OverallScore, pass, nil
+	return result.OverallScore, result.Passed(), nil
 }
 
 // EvaluateDetailed returns the whole result, which evidence update stores.

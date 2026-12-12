@@ -290,19 +290,11 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	} else {
 		rec.Score, rec.Pass, rec.Evaluated = score, pass, true
 	}
-	rec.Formats, _ = windowContents(req.DataDir, task.Reference, window)
-	if rec.CollectedAt.IsZero() {
-		rec.CollectedAt = req.Now.UTC()
-	}
+	rec.Formats = formatsOf(req.DataDir, task.Reference, window)
 	cols.Put(rec)
 	row.Score = score
 	if row.Action != ActionCaptured {
 		row.Action = ActionEvaluated
 	}
 	return row, nil
-}
-
-func formatsOf(dataDir, taskRef, window string) []string {
-	formats, _ := windowContents(dataDir, taskRef, window)
-	return formats
 }

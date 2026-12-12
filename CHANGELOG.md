@@ -42,6 +42,10 @@ if you have a workspace from v0.0.5.
   and otherwise from the folder name. If those disagree, or the name fits two
   tasks, it cannot tell. It names the folder, says how to settle it, and does
   not read, move or write it.
+- A folder whose own records name another task or window is not scored,
+  reviewed, packaged or uploaded. These are the collection plan, the generation
+  metadata and the submission records. GRCTool names the file that disagrees and
+  where to move the folder. Folders without such records work as before.
 - `evidence migrate` renames old folders. It never overwrites. It names each
   folder it left alone and exits non-zero.
 
@@ -66,7 +70,31 @@ if you have a workspace from v0.0.5.
 - `evidence submit` skips files the collector already accepted. `--force` retries
   uploads that are pending or unknown. When every file is accepted, `--force`
   sends them all again.
+- `evidence submit` sends the date recorded when the evidence was collected.
+  Earlier versions sent today's date, which filed a late upload in the wrong
+  period. For a past window with no recorded date in it, nothing is sent until
+  you give one with `--collected-date YYYY-MM-DD`.
+- A file that is sent again keeps the date it was sent with before.
+  `--collected-date` overrides it, and the output names both dates.
+- A recorded date counts only for the bytes it was recorded for. After you
+  replace a file, its old date is not sent. Records from v0.0.5 without a
+  checksum still count.
+- Only a clear success counts as accepted: HTTP 200 or 201 that does not say
+  otherwise in its body. A refusal (HTTP 4xx) is a failure, and the next run
+  sends the file again. All else is unknown: HTTP 200 that says no, HTTP 202,
+  `pending`, a contradiction, an unreadable answer, a server error (HTTP 5xx)
+  and a timeout. FEAT-010 has the full table.
 - If an upload's outcome is unknown, check the collector before you retry.
+- If a task's collector address changed since files of the window were sent,
+  nothing goes to the new one without `--force`. The history keeps a digest of
+  the address, not the address. Uploads by earlier versions have no digest and
+  still count as sent. What counts for a file is its latest outcome at the
+  configured address; one accepted elsewhere is not shown as accepted.
+- `evidence submit --dry-run` shows what the run would send with the same flags:
+  the files, their dates and why others are left out. It writes nothing.
+- `submit` checks the type and the size of every file before it sends the first.
+- `.submission/history.yaml` keeps the collector's own answer for each accepted
+  file: its message, status and ID. Credentials in it are removed.
 - Run `submit` for one shared folder from one computer at a time.
 - `submit` also sends files in subfolders, under their base name. It stops on an
   unreadable file or a linked subfolder. Two different files with one name in a
@@ -74,6 +102,24 @@ if you have a workspace from v0.0.5.
 - `evidence package` includes files that `submit` moved to `.submitted/` and
   recorded as accepted. `--strict` writes nothing when a request has no raw data
   or a folder's task cannot be told.
+- `evidence package` gives every row of `--from` its own folder. Rows that repeat
+  a request end in `_2`, `_3` and so on. They shared one folder before.
+- `evidence package` refuses an `--output` that would replace the `--from` file
+  or write inside the data folder, or that ends in `.csv`. If the zip or the list
+  cannot be written, the files of an earlier run are still there.
+- A `--from` row with more or fewer cells than the header is refused, with its
+  row number. So are a `--match-column` that is in the header twice and a row
+  that fits two requests; the first one was taken before.
+- Two `evidence package` runs for one output take turns, so the zip and the list
+  beside it are always of the same run. After a killed run, the next one repairs
+  the pair.
+- A score passes only when `evidence review` says pass. A warning was stored and
+  packaged as a pass. A package and its list now say so when a score did not
+  pass; `--strict` still does not fail for it. Scores stored by earlier versions are read the same way.
+- Scoring a file is no longer shown as collecting it. Evidence added by hand,
+  with no recorded collection, shows `Collected: not recorded`.
+- `evidence review` says `NOT EVALUATED` for evidence nobody has scored. It said
+  it was ready.
 - A stored score turns **out of date** when files are added, changed or removed.
   Run `evidence update` or `evidence evaluate` again.
 
@@ -81,6 +127,11 @@ if you have a workspace from v0.0.5.
 
 - `schedule` and `lifecycle` exit 2 for a bad flag, argument, configuration or
   audit period. `schedule run` exits 1 when some task failed.
+- `schedule status` counts a policy approval or control test that you recorded
+  with `lifecycle transition`, and uses the latest of that and the provider's
+  date. Each approval of a policy makes a new `approved_version` in
+  `.state/lifecycle_state.yaml`. `lifecycle transition audit_period` records its
+  `--reason`.
 - `evidence update` exits 2 when no audit period covers today and you pass no
   `--period`, `--task` or `--all-tasks`.
 - `sync` exits non-zero when a listing failed or is not complete, or when a
@@ -105,6 +156,13 @@ if you have a workspace from v0.0.5.
   current quarter. `download` did both before. The undated one is counted as not
   saved, and `sync` exits non-zero until you place it with
   `evidence download <ref> --window <window>`. Copies already saved are kept.
+- Only a task's Tugboat link names it in Tugboat. A number that another provider
+  gave is no longer used, so another task's files are not saved under it. Tasks
+  that v0.0.5 synced from Tugboat keep working without a link.
+- `evidence download --window` and `--end-date` include submissions collected at
+  any time on the last day. With `--list-only --output json`, a task without a
+  provider ID gives the usual document with an empty list, and `quiet` prints
+  nothing for it.
 - An earlier full `sync` could erase what a Tugboat list answer does not carry,
   including links. The next full `sync` brings back the links from tasks to
   controls, and the content, tags and other fields that the lists carry. It
@@ -189,6 +247,11 @@ if you have a workspace from v0.0.5.
 
 ### Security
 
+- With `tugboat.log_api_requests` on, or in any GitHub tool, a debug log held
+  any secret in a URL, and a trace log also the password, API key, tokens,
+  cookies and evidence sent. Requests are now logged with a few harmless headers, without bodies, and
+  with URLs cut before the query. If you ever logged at debug or trace level,
+  delete those log files and replace the credentials.
 - Path traversal in `evidence download`: a file name sent by the provider could
   write outside the evidence folder. Fixed. Affects v0.0.5 and earlier.
 - Path traversal in a full `sync`: the same names were joined to the evidence

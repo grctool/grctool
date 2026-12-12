@@ -279,7 +279,7 @@ func printAuditPeriodStates(cmd *cobra.Command) error {
 // transitionAuditPeriod applies a validated transition through the period store.
 // Unknown period names fail. The change is not written onto policy, control, or
 // evidence-task entities.
-func transitionAuditPeriod(cmd *cobra.Command, name string, to lifecycle.State) error {
+func transitionAuditPeriod(cmd *cobra.Command, name string, to lifecycle.State, reason string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -292,7 +292,7 @@ func transitionAuditPeriod(cmd *cobra.Command, name string, to lifecycle.State) 
 	}
 
 	store := lifecycle.NewPeriodStore(stateDir)
-	updated, err := store.Transition(name, to, now, "")
+	updated, err := store.Transition(name, to, now, reason)
 	if err != nil {
 		return err
 	}
@@ -371,8 +371,9 @@ func runLifecycleTransition(cmd *cobra.Command, args []string) error {
 			newState, entityType, joinStates(sm.States))
 	}
 
+	reason, _ := cmd.Flags().GetString("reason")
 	if entityType == "audit_period" {
-		return transitionAuditPeriod(cmd, entityID, targetState)
+		return transitionAuditPeriod(cmd, entityID, targetState, reason)
 	}
 
 	// Load config and storage to read/write entity state.
@@ -391,7 +392,6 @@ func runLifecycleTransition(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	reason, _ := cmd.Flags().GetString("reason")
 	from, err := lifecycle.NewEntityStateStore(scheduleStateDir(cfg)).Transition(sm, key, legacy, targetState, reason, time.Now())
 	if err != nil {
 		return err

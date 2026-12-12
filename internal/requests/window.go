@@ -87,3 +87,22 @@ func ValidWindow(label string) bool {
 		windowMonth.MatchString(label) ||
 		windowHalf.MatchString(label)
 }
+
+// WindowDates returns the first and last day of a window label. The last day
+// is at midnight, like the first.
+func WindowDates(label string) (first, last time.Time, ok bool) {
+	first, ok = WindowStart(label)
+	if !ok {
+		return time.Time{}, time.Time{}, false
+	}
+	months := 1
+	switch {
+	case windowYear.MatchString(label):
+		months = 12
+	case windowHalf.MatchString(label):
+		months = 6
+	case windowQuarter.MatchString(label):
+		months = 3
+	}
+	return first, first.AddDate(0, months, -1), true
+}

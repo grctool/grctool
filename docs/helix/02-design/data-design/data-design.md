@@ -340,7 +340,7 @@ grctool evidence generate ET-0047
 ### Submission Flow (Evidence Files -> Tugboat)
 
 ```
-grctool evidence submit ET-0047
+grctool evidence submit ET-0047 --window 2026-Q4
     |
     v
 [Load Submission State]       Read .submission/submission.yaml if exists

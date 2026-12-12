@@ -364,6 +364,7 @@ func TestSubmitRequest_Fields(t *testing.T) {
 	req := SubmitRequest{
 		TaskRef:        "ET-0001",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		Notes:          "test notes",
 		SkipValidation: true,
 		SubmittedBy:    "user@example.com",
@@ -398,6 +399,7 @@ func TestSubmit_MissingCollectorURL(t *testing.T) {
 	_, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 	})
 	// Should fail because collector URL is not configured
@@ -473,6 +475,7 @@ func TestSubmit_NoTugboatClient_Draft(t *testing.T) {
 	resp, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		Notes:          "Q4 evidence",
 		SkipValidation: true,
 		SubmittedBy:    "test@example.com",
@@ -494,6 +497,7 @@ func TestSubmit_TaskNotFound(t *testing.T) {
 	_, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-9999",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 	})
 	require.Error(t, err)
@@ -538,6 +542,7 @@ func TestSubmit_ThenGetStatus(t *testing.T) {
 	resp, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 		SubmittedBy:    "test@example.com",
 	})
@@ -568,6 +573,7 @@ func TestSubmit_WithValidation(t *testing.T) {
 	resp, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: false, // Run validation
 		SubmittedBy:    "test@example.com",
 	})
@@ -607,6 +613,7 @@ func TestSubmit_WithPDFAndMDFiles(t *testing.T) {
 	resp, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 		SubmittedBy:    "test@example.com",
 	})
@@ -640,6 +647,7 @@ func TestSubmit_NoEvidenceFiles(t *testing.T) {
 	resp, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 	})
 	// Should succeed with 0 files in draft mode
@@ -665,6 +673,7 @@ func TestSubmit_ThenGetHistory(t *testing.T) {
 	_, err := svc.Submit(context.Background(), &SubmitRequest{
 		TaskRef:        "ET-0047",
 		Window:         "2025-Q4",
+		CollectedDate:  "2025-11-15",
 		SkipValidation: true,
 		SubmittedBy:    "test@example.com",
 		Notes:          "Test submission",
@@ -691,13 +700,13 @@ func TestSubmit_ProviderSuccessReportsStatusAndAppendsPerWindowHistory(t *testin
 	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 	require.NoError(t, err)
 	for i := 0; i < 2; i++ {
-		response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, SubmittedBy: "operator"})
+		response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", SkipValidation: true, SubmittedBy: "operator"})
 		require.NoError(t, err)
 		assert.True(t, response.Success)
 		assert.Equal(t, "submitted", response.Status)
 		assert.Contains(t, response.Message, "successfully")
 	}
-	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q3", SkipValidation: true, SubmittedBy: "operator"})
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q3", CollectedDate: "2025-08-15", SkipValidation: true, SubmittedBy: "operator"})
 	require.NoError(t, err)
 	q4, err := st.LoadSubmissionHistory("ET-0047", "2025-Q4")
 	require.NoError(t, err)
@@ -726,7 +735,7 @@ func TestSubmit_RejectsDuplicateCollectorBasenamesBeforeUpload(t *testing.T) {
 	require.NoError(t, reg.Register(provider))
 	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 	require.NoError(t, err)
-	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, ArchiveAccepted: true})
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", SkipValidation: true, ArchiveAccepted: true})
 	require.ErrorContains(t, err, filepath.FromSlash("east/access.csv"))
 	require.ErrorContains(t, err, filepath.FromSlash("west/access.csv"))
 	require.Empty(t, provider.submissions)
@@ -742,7 +751,7 @@ func TestSubmit_ProviderFailureIsActionableAndRecorded(t *testing.T) {
 	require.NoError(t, reg.Register(provider))
 	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 	require.NoError(t, err)
-	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, SubmittedBy: "operator"})
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", SkipValidation: true, SubmittedBy: "operator"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "evidence submission failed")
 	assert.Contains(t, err.Error(), "provider rejected upload")
@@ -768,7 +777,7 @@ func TestSubmit_ValidationFailureBlocksProviderCall(t *testing.T) {
 	require.NoError(t, reg.Register(provider))
 	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 	require.NoError(t, err)
-	response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SubmittedBy: "operator"})
+	response, err := svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", SubmittedBy: "operator"})
 	require.NoError(t, err)
 	require.NotNil(t, response)
 	assert.False(t, response.Success)
@@ -835,7 +844,7 @@ func TestSubmit_SecondUploadMetadataContainsOnlyCurrentFiles(t *testing.T) {
 	require.NoError(t, reg.Register(provider))
 	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 	require.NoError(t, err)
-	req := &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true}
+	req := &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", SkipValidation: true}
 	first, err := svc.Submit(context.Background(), req)
 	require.NoError(t, err)
 	require.Equal(t, 2, first.Submission.TotalFileCount)
@@ -881,7 +890,7 @@ func TestSubmit_StrictValidationChecksNarrativeFieldsAndSources(t *testing.T) {
 			svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
 			require.NoError(t, err)
 			response, err := svc.Submit(context.Background(), &SubmitRequest{
-				TaskRef: "ET-0047", Window: "2025-Q4", ValidationMode: validation.EvidenceValidationModeStrict,
+				TaskRef: "ET-0047", Window: "2025-Q4", CollectedDate: "2025-11-15", ValidationMode: validation.EvidenceValidationModeStrict,
 			})
 			require.NoError(t, err)
 			if tt.warning == "" {

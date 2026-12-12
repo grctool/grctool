@@ -153,7 +153,9 @@ func (c *Client) GetEvidenceAttachmentsByTaskAndWindow(ctx context.Context, task
 		startDate = "2013-01-01"
 	}
 	if endDate == "" {
-		endDate = max(startDate, time.Now().UTC().Format(time.DateOnly))
+		// The service compares times with the start of the last day, so without
+		// the day after today it would leave out what was collected today.
+		endDate = max(startDate, time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly))
 	}
 	observationPeriod := fmt.Sprintf("%s,%s", startDate, endDate)
 	return c.GetAllEvidenceAttachments(ctx, taskID, observationPeriod)

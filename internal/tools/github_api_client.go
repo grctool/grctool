@@ -90,7 +90,7 @@ func (client *GitHubAPIClient) makeRESTRequest(ctx context.Context, method, endp
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 
 	// Check for rate limiting
@@ -128,7 +128,7 @@ func (client *GitHubAPIClient) makeGraphQLRequest(ctx context.Context, query str
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make GraphQL request: %w", err)
+		return nil, fmt.Errorf("failed to make GraphQL request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

@@ -100,7 +100,7 @@ func filterAttachmentsByDateRange(attachments []interfaces.Attachment, window, s
 	}
 	var result []interfaces.Attachment
 	for _, attachment := range attachments {
-		date := attachment.CollectedDate
+		date := collectedDay(attachment.CollectedDate)
 		if startDate != "" && date < startDate {
 			continue
 		}
@@ -110,6 +110,26 @@ func filterAttachmentsByDateRange(attachments []interfaces.Attachment, window, s
 		result = append(result, attachment)
 	}
 	return result
+}
+
+// collectedDay is the calendar day of a provider's collected date, which may
+// carry a time. The bounds it is compared with are days.
+func collectedDay(date string) string {
+	date = strings.TrimSpace(date)
+	if len(date) > 10 && strings.ContainsRune("Tt ", rune(date[10])) {
+		return date[:10]
+	}
+	return date
+}
+
+// dayAfter is the next calendar day. Without one, or past the last year that has
+// four digits, the bound stays as it is.
+func dayAfter(date string) string {
+	day, err := time.Parse(time.DateOnly, date)
+	if err != nil || day.AddDate(0, 0, 1).Year() > 9999 {
+		return date
+	}
+	return day.AddDate(0, 0, 1).Format(time.DateOnly)
 }
 
 func attachmentForDisplay(att interfaces.Attachment) tugboatModels.EvidenceAttachment {
@@ -173,7 +193,7 @@ func init() {
 	evidenceDownloadCmd.Flags().String("window", "", "collection window (e.g., 2025-Q3)")
 	evidenceDownloadCmd.Flags().Bool("list-only", false, "list submissions without downloading")
 	evidenceDownloadCmd.Flags().String("type", "", "filter by attachment type: file, url, or text")
-	evidenceDownloadCmd.Flags().String("output", "table", "output format: table, json, quiet")
+	evidenceDownloadCmd.Flags().String("output", "table", "output format: table, json, quiet; json needs --list-only to print a document")
 	evidenceDownloadCmd.Flags().Bool("all", false, "download for all tasks")
 	evidenceDownloadCmd.Flags().Bool("force", false, "retrieve again and replace existing files, URL documents, and text")
 	evidenceDownloadCmd.Flags().String("category", "", "filter by evidence category from the configuration (or a built-in category)")
@@ -278,11 +298,8 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	}
 	if providerFlag == "" && allTasksLackProviderID(tasks) {
 		for _, task := range tasks {
-			if outputFormat == "json" {
-				cmd.PrintErrf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
-			} else {
-				cmd.Printf("Task %s has no provider ID; nothing to download.\n", task.ReferenceID)
-			}
+			displayNothingLinked(cmd, task.ReferenceID, task.Name, listOnly, outputFormat,
+				fmt.Sprintf("Task %s has no provider ID; nothing to download.", task.ReferenceID))
 		}
 		return nil
 	}
@@ -309,7 +326,9 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 	if window != "" {
 		from, through, _ = windowToDateRange(window)
 	}
-	listOptions := interfaces.ListOptions{CollectedFrom: from, CollectedThrough: through}
+	// A provider that compares times would leave out most of the last day, so
+	// one day more is asked for. filterAttachmentsByDateRange keeps whole days.
+	listOptions := interfaces.ListOptions{CollectedFrom: from, CollectedThrough: dayAfter(through)}
 	// With one task named, --window also places the submissions that carry no
 	// readable date.
 	placeIn := ""
@@ -328,13 +347,8 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 
 		providerTaskID := providerEvidenceTaskID(task, providerName)
 		if providerTaskID == "" {
-			switch outputFormat {
-			case "quiet":
-			case "json":
-				cmd.PrintErrf("  No %s task ID is linked for %s; nothing to download\n", providerName, ref)
-			default:
-				cmd.Printf("  No %s task ID is linked for %s; nothing to download\n", providerName, ref)
-			}
+			displayNothingLinked(cmd, ref, task.Name, listOnly, outputFormat,
+				fmt.Sprintf("  No %s task ID is linked for %s; nothing to download", providerName, ref))
 			continue
 		}
 
@@ -423,6 +437,21 @@ func runEvidenceDownload(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("evidence download encountered %d error(s)", stats.Errors)
 	}
 	return nil
+}
+
+// displayNothingLinked reports a task the provider does not know, in the format
+// the user asked for. A JSON list is the same document as any empty one.
+func displayNothingLinked(cmd *cobra.Command, ref, name string, listOnly bool, format, message string) {
+	switch format {
+	case "quiet":
+	case "json":
+		cmd.PrintErrln(message)
+		if listOnly {
+			displaySubmissions(cmd, ref, name, nil, format)
+		}
+	default:
+		cmd.Println(message)
+	}
 }
 
 func displayDownloadSummary(cmd *cobra.Command, stats *downloadStats, listOnly bool, format string) {
@@ -558,20 +587,9 @@ func sortedCategoryNames(categories map[string][]string) []string {
 
 // windowToDateRange converts a window like "2025-Q3" to start and end dates
 func windowToDateRange(window string) (string, string, error) {
-	start, ok := requests.WindowStart(window)
+	start, end, ok := requests.WindowDates(window)
 	if !ok {
 		return "", "", fmt.Errorf("invalid evidence window %q", window)
-	}
-	var end time.Time
-	switch {
-	case len(window) == 4:
-		end = start.AddDate(1, 0, 0).AddDate(0, 0, -1)
-	case strings.Contains(window, "-Q"):
-		end = start.AddDate(0, 3, 0).AddDate(0, 0, -1)
-	case strings.Contains(window, "-H"):
-		end = start.AddDate(0, 6, 0).AddDate(0, 0, -1)
-	default:
-		end = start.AddDate(0, 1, 0).AddDate(0, 0, -1)
 	}
 	return start.Format("2006-01-02"), end.Format("2006-01-02"), nil
 }
@@ -1526,10 +1544,7 @@ func attachmentLabel(att interfaces.Attachment) string {
 // starts with one) to a window identifier (YYYY-Qn). It reports false for a
 // date it cannot read: the period is then unknown, not the current one.
 func getWindowFromDate(dateStr string) (string, bool) {
-	if len(dateStr) > 10 && dateStr[10] == 'T' {
-		dateStr = dateStr[:10]
-	}
-	t, err := time.Parse("2006-01-02", dateStr)
+	t, err := time.Parse("2006-01-02", collectedDay(dateStr))
 	if err != nil {
 		return "", false
 	}

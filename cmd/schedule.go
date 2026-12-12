@@ -569,6 +569,31 @@ func printTaskGrouping(out interface{ Write([]byte) (int, error) }, grouping *sc
 	}
 }
 
+// applyRecordedDates gives each policy and control the latest of the approval or
+// test date its provider sent and the one "lifecycle transition" recorded.
+func applyRecordedDates(cfg *config.Config, policies []domain.Policy, controls []domain.Control) error {
+	state, err := lifecycle.NewEntityStateStore(scheduleStateDir(cfg)).Load()
+	if err != nil {
+		return err
+	}
+	latest := func(provider *time.Time, t lifecycle.EntityType, id, ref string, to lifecycle.State) *time.Time {
+		recorded := state.LastReached(t, lifecycle.EntityKey(id, ref), to)
+		if recorded.IsZero() || provider != nil && provider.After(recorded) {
+			return provider
+		}
+		return &recorded
+	}
+	for i := range policies {
+		p := &policies[i]
+		p.LastApprovedAt = latest(p.LastApprovedAt, lifecycle.EntityPolicy, p.ID, p.ReferenceID, lifecycle.PolicyApproved)
+	}
+	for i := range controls {
+		c := &controls[i]
+		c.TestedDate = latest(c.TestedDate, lifecycle.EntityControl, c.ID, c.ReferenceID, lifecycle.ControlTested)
+	}
+	return nil
+}
+
 func printPolicyReviews(out interface{ Write([]byte) (int, error) }, cfg *config.Config, now time.Time) {
 	store, err := storage.NewStorage(cfg.Storage)
 	if err != nil {
@@ -576,6 +601,10 @@ func printPolicyReviews(out interface{ Write([]byte) (int, error) }, cfg *config
 	}
 	policies, err := store.GetAllPolicies()
 	if err != nil {
+		return
+	}
+	if err := applyRecordedDates(cfg, policies, nil); err != nil {
+		fmt.Fprintf(out, "=== Policies Due for Review ===\n  Not known: %v\n\n", err)
 		return
 	}
 	due := scheduler.PolicyReviewsDue(policies, cfg.Lifecycle.PolicyReviewCadence, cfg.Lifecycle.PolicyReviewReminder, now)
@@ -603,6 +632,10 @@ func printControlTests(out interface{ Write([]byte) (int, error) }, cfg *config.
 	}
 	controls, err := store.GetAllControls()
 	if err != nil {
+		return
+	}
+	if err := applyRecordedDates(cfg, nil, controls); err != nil {
+		fmt.Fprintf(out, "=== Controls Overdue for Testing ===\n  Not known: %v\n\n", err)
 		return
 	}
 	flagged := scheduler.ControlsOverdueForTesting(controls, cfg.Lifecycle.ControlTestCadence, now)
@@ -680,11 +713,17 @@ func writeScheduleStatusJSON(out io.Writer, cfg *config.Config, s *scheduler.Sch
 			report.Tasks = groupEvidenceTasks(cfg, tasks, loadTaskMappings(cfg), now)
 		}
 		if policies, err := store.GetAllPolicies(); err == nil {
+			if err := applyRecordedDates(cfg, policies, nil); err != nil {
+				return err
+			}
 			if items := scheduler.PolicyReviewsDue(policies, cfg.Lifecycle.PolicyReviewCadence, cfg.Lifecycle.PolicyReviewReminder, now); items != nil {
 				report.PoliciesDue = items
 			}
 		}
 		if controls, err := store.GetAllControls(); err == nil {
+			if err := applyRecordedDates(cfg, nil, controls); err != nil {
+				return err
+			}
 			if items := scheduler.ControlsOverdueForTesting(controls, cfg.Lifecycle.ControlTestCadence, now); items != nil {
 				report.ControlsOverdue = items
 			}

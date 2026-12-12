@@ -397,6 +397,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		// Create evidence entry
 		entry := EvidenceEntry{
 			Filename:          filename,
+			Checksum:          checksum,
 			Title:             title,
 			Source:            ewt.formatSource(sourceType, sourceLocation),
 			ControlsSatisfied: controls,

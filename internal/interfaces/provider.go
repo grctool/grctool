@@ -238,12 +238,26 @@ type Attachment struct {
 	Deleted            bool   `json:"deleted,omitempty"`
 }
 
+// SubmissionReceipt is what a provider answered when it accepted a file.
+type SubmissionReceipt struct {
+	ID         string
+	Status     string
+	Message    string
+	ReceivedAt time.Time
+}
+
+// EvidenceReceiptSubmitter is an EvidenceSubmitter that also returns the
+// provider's answer.
+type EvidenceReceiptSubmitter interface {
+	SubmitEvidenceWithReceipt(ctx context.Context, taskID string, file io.Reader, meta SubmissionMetadata) (*SubmissionReceipt, error)
+}
+
 // ErrUploadOutcomeUnknown indicates the provider may have accepted the file.
 var ErrUploadOutcomeUnknown = errors.New("upload outcome unknown; the file may have arrived")
 
 // EvidenceUploadValidator can reject unsupported files before the first upload.
 type EvidenceUploadValidator interface {
-	ValidateUploadFilename(filename string) error
+	ValidateUpload(filename string, size int64) error
 }
 
 // EvidenceSubmitter is an optional interface for providers that support

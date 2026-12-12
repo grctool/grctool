@@ -16,18 +16,17 @@
 package transport
 
 import (
-	"bytes"
-	"fmt"
-	"io"
 	"net/http"
-	"net/http/httputil"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/logger"
 )
 
-// LoggingTransport wraps an http.RoundTripper to log requests and responses
+// LoggingTransport wraps an http.RoundTripper to log requests and responses: the
+// method, the URL without user, query and fragment, the status, the sizes and a
+// few harmless headers. Bodies are never logged, at any level: they hold
+// evidence, signed links and credentials.
 type LoggingTransport struct {
 	Transport http.RoundTripper
 	Logger    logger.Logger
@@ -59,32 +58,15 @@ func NewLoggingTransport(transport http.RoundTripper, log logger.Logger) *Loggin
 func (t *LoggingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
 
-	// Clone the request to avoid mutating the original
-	reqClone := req.Clone(req.Context())
-
-	// Read and restore request body if present
-	var reqBody []byte
-	if req.Body != nil {
-		var err error
-		reqBody, err = io.ReadAll(req.Body)
-		if err != nil {
-			t.Logger.Error("failed to read request body for logging", logger.Error(err))
-		} else {
-			req.Body = io.NopCloser(bytes.NewReader(reqBody))
-			reqClone.Body = io.NopCloser(bytes.NewReader(reqBody))
-		}
-	}
-
 	// Debug log: method, URL, and basic info
 	t.Logger.Debug("http request",
 		logger.String("method", req.Method),
-		logger.String("url", req.URL.String()),
+		logger.String("url", logger.SafeURL(req.URL)),
 		logger.String("host", req.Host),
 		logger.Int("content_length", int(req.ContentLength)),
 	)
 
-	// Trace log: full request in curl format (no redaction as requested)
-	t.logRequestAsCurl(reqClone, reqBody)
+	t.Logger.Trace("http request details", headerFields(req.Header)...)
 
 	// Execute the request
 	resp, err := t.Transport.RoundTrip(req)
@@ -94,99 +76,44 @@ func (t *LoggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if err != nil {
 		t.Logger.Debug("http request failed",
 			logger.String("method", req.Method),
-			logger.String("url", req.URL.String()),
+			logger.String("url", logger.SafeURL(req.URL)),
 			logger.Duration("duration", duration),
 			logger.Error(err),
 		)
 		return nil, err
 	}
 
-	// Clone response body for logging
-	var respBody []byte
-	if resp.Body != nil {
-		respBody, err = io.ReadAll(resp.Body)
-		if err != nil {
-			t.Logger.Error("failed to read response body for logging", logger.Error(err))
-		} else {
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-		}
-	}
-
 	// Debug log: response code and basic info
 	t.Logger.Debug("http response",
 		logger.String("method", req.Method),
-		logger.String("url", req.URL.String()),
+		logger.String("url", logger.SafeURL(req.URL)),
 		logger.Int("status_code", resp.StatusCode),
 		logger.String("status", resp.Status),
 		logger.Duration("duration", duration),
 		logger.Int("content_length", int(resp.ContentLength)),
 	)
 
-	// Trace log: full response headers and body
-	t.logResponse(resp, respBody)
+	t.Logger.Trace("http response details", headerFields(resp.Header)...)
 
 	return resp, nil
 }
 
-// logRequestAsCurl logs the request in curl format at trace level
-func (t *LoggingTransport) logRequestAsCurl(req *http.Request, body []byte) {
-	var curlCmd strings.Builder
-
-	// Start with curl command
-	curlCmd.WriteString("curl")
-
-	// Add method if not GET
-	if req.Method != "GET" {
-		curlCmd.WriteString(fmt.Sprintf(" -X %s", req.Method))
-	}
-
-	// Add headers (no redaction as requested)
-	for key, values := range req.Header {
-		for _, value := range values {
-			curlCmd.WriteString(fmt.Sprintf(" -H '%s: %s'", key, value))
-		}
-	}
-
-	// Add body if present
-	if len(body) > 0 {
-		// Escape single quotes in body
-		bodyStr := strings.ReplaceAll(string(body), "'", "'\"'\"'")
-		curlCmd.WriteString(fmt.Sprintf(" -d '%s'", bodyStr))
-	}
-
-	// Add URL
-	curlCmd.WriteString(fmt.Sprintf(" '%s'", req.URL.String()))
-
-	// Also log the raw request dump
-	reqDump, err := httputil.DumpRequestOut(req, len(body) > 0)
-	if err != nil {
-		t.Logger.Trace("http request (curl format)",
-			logger.String("curl", curlCmd.String()),
-			logger.String("error", "failed to dump request"),
-		)
-	} else {
-		t.Logger.Trace("http request details",
-			logger.String("curl", curlCmd.String()),
-			logger.String("raw_request", string(reqDump)),
-		)
-	}
+// loggedHeaders are the only headers logged. Any other may hold a credential,
+// under a name nobody thought of.
+var loggedHeaders = []string{
+	"Accept", "Content-Length", "Content-Type", "Date", "Location", "Retry-After", "User-Agent",
+	"X-Github-Api-Version", "X-Github-Request-Id", "X-Ratelimit-Limit", "X-Ratelimit-Remaining", "X-Ratelimit-Reset", "X-Request-Id",
 }
 
-// logResponse logs the full response at trace level
-func (t *LoggingTransport) logResponse(resp *http.Response, body []byte) {
-	// Create a response dump
-	respDump, err := httputil.DumpResponse(resp, false)
-	if err != nil {
-		t.Logger.Trace("http response details",
-			logger.String("error", "failed to dump response"),
-		)
-		return
+func headerFields(header http.Header) []logger.Field {
+	var fields []logger.Field
+	for _, name := range loggedHeaders {
+		for _, value := range header.Values(name) {
+			if name == "Location" {
+				value = logger.SafeURLText(value)
+			}
+			fields = append(fields, logger.String("header_"+strings.ReplaceAll(strings.ToLower(name), "-", "_"), value))
+		}
 	}
-
-	// Log response headers and body separately for clarity
-	t.Logger.Trace("http response details",
-		logger.String("raw_headers", string(respDump)),
-		logger.String("body", string(body)),
-		logger.Int("body_length", len(body)),
-	)
+	return fields
 }

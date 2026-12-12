@@ -86,6 +86,10 @@ func (f Folders) WindowFiles(taskRef, window string) (_ []WindowFile, err error)
 	var files []WindowFile
 	for _, dir := range dirs {
 		folder := filepath.Base(dir)
+		if misplaced, is := f.owners[folder].misplaced[window]; is {
+			warnOnce(misplaced.Error())
+			continue
+		}
 		if err := RejectEvidenceLinks(root, filepath.Join(folder, window)); err != nil {
 			return nil, err
 		}

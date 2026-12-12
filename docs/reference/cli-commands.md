@@ -679,7 +679,7 @@ grctool evidence evaluate ET-0001 --window 2026-Q4
 
 `grctool evidence review [task-id]`
 
-Show the files, the score, the sources and what to do next. When an evaluation did not pass, it says why. With Tugboat set up (`tugboat.base_url` and `org_id`) the next step is `evidence submit`; otherwise it is `evidence package`.
+Show the files, the score, the sources and what to do next. When an evaluation did not pass, it says why. With Tugboat set up (`tugboat.base_url` and `org_id`) the next step is `evidence submit`; otherwise it is `evidence package`. Evidence that was never scored shows `NOT EVALUATED` with the command that scores it.
 
 ```bash
 grctool evidence review ET-0001
@@ -696,6 +696,13 @@ grctool evidence review ET-0001
 #### grctool evidence package
 
 Answer a request list: a zip with one folder per request, and a CSV list with an `included_summary` column beside it. `--strict` writes nothing when a request has no raw data or a folder's task cannot be told. The summary names the tool and source of each collection; for files added by hand it is what `evidence-writer` recorded, such as `manual`.
+
+- The CSV list is written beside the zip, under the same name ending in `.csv`. Neither may replace the `--from` file or lie in the data folder. If one cannot be written, the files of an earlier run stay.
+- When an evaluation did not pass, the description, the list and the output say so. `--strict` does not fail for a low score.
+- Every row has its own folder. Rows that repeat a request end in `_2`, `_3` and so on.
+- Every `--from` row needs as many cells as the header. With `--match-column`, only that column is matched, and it must be in the header once. Spaces around a cell are ignored.
+- A row that fits two requests is refused. Add a column with the request ID and name it with `--match-column`.
+- Runs that write the same zip take turns. After a killed run, the next one repairs the pair.
 
 ```bash
 grctool evidence package --period first-audit --dry-run
@@ -771,19 +778,28 @@ grctool evidence setup ET-0001 --collector-url "https://openapi.tugboatlogic.com
 **Preview: tested only against a fake server.** Upload a window to the task's Tugboat collector. Needs `TUGBOAT_API_KEY` and a collector URL.
 
 - Accepted files move to `.submitted/` and are not sent again.
+- `--dry-run` shows the files, dates and refusals of the run with the same flags, and writes nothing.
 - `--force` retries pending and unknown uploads. When every file is accepted, it sends them all again.
-- If an outcome is unknown, check the collector before you retry. A redirect from the collector is refused and counts as unknown.
+- Each file is sent with the date recorded when it was collected. For a past window without such a date, nothing is sent until you give one with `--collected-date`. It must lie in the window and not in the future.
+- A file that is sent again keeps the date it was sent with. `--collected-date` overrides that, and the output says so.
+- Only a clear success counts as accepted. HTTP 200 that says no, HTTP 202, `pending`, an unreadable answer, a redirect, a server error and a timeout count as unknown: check the collector before you retry. A refusal (HTTP 4xx) is a failure, and the next run sends the file again.
+- What counts is the latest outcome at the configured collector address. If the address changed since files of the window were sent, nothing is sent without `--force`. With it, the window's files go to the new address.
+- Every file's type and size (20 MB at most) is checked before the first one is sent.
+- The collector's answer to each accepted file is kept in `.submission/history.yaml`.
+- A window whose own records name another task or window is not sent.
 - Files in subfolders are sent under their base name. Two different files with one name in a window are refused before anything is sent.
 - Submit for a shared folder from one computer at a time.
 
 ```bash
 grctool evidence submit ET-0001 --window 2026-Q4 --dry-run
+grctool evidence submit ET-0001 --window 2026-Q3 --collected-date 2026-09-30
 ```
 
 | Flag | Meaning |
 |---|---|
+| `--collected-date string` | date the evidence was collected (YYYY-MM-DD, in the window), sent with every file of this run in place of any recorded one |
 | `--dry-run` | preview submission without uploading to Tugboat |
-| `--force` | retry pending and unknown uploads, or resend accepted files when all files are accepted |
+| `--force` | retry pending and unknown uploads, resend accepted files when all files are accepted, or send to a changed collector address |
 | `--notes string` | submission notes for auditors |
 | `--skip-validation` | skip evidence validation checks |
 | `--window string` | evidence collection window (e.g., 2025-Q4) |
@@ -794,7 +810,7 @@ grctool evidence submit ET-0001 --window 2026-Q4 --dry-run
 
 `grctool evidence download [task-ref]`
 
-**Preview: tested only against a fake server.** Retrieve submitted evidence into `archive/` under the window. A task with no provider ID has nothing to download. A submission withdrawn at the provider is not retrieved.
+**Preview: tested only against a fake server.** Retrieve submitted evidence into `archive/` under the window. A task with no provider ID has nothing to download. The first and last day of a window or date range are included whole. A submission withdrawn at the provider is not retrieved.
 
 A submission with no readable collected date is not saved, because its period is unknown. To file it, name one task and the window: every undated file of that task goes there, and later `evidence download` and `sync` runs count it as saved.
 
@@ -813,7 +829,7 @@ grctool evidence download ET-0001 --list-only
 | `--end-date string` | end of date range (YYYY-MM-DD) |
 | `--force` | retrieve again and replace existing files, URL documents, and text |
 | `--list-only` | list submissions without downloading |
-| `--output string` | output format: table, json, quiet (default "table") |
+| `--output string` | output format: table, json, quiet; json needs --list-only to print a document (default "table") |
 | `--provider string` | provider to retrieve evidence from |
 | `--search string` | search task names by keyword pattern |
 | `--start-date string` | start of date range (YYYY-MM-DD) |
@@ -905,7 +921,7 @@ grctool lifecycle status policy --output json
 
 `grctool lifecycle transition <entity-type> <entity-id> <new-state>`
 
-Move an entity to a new state. Types: `policy`, `control`, `evidence_task`, `audit_period`.
+Move an entity to a new state. Approving a policy makes the next `approved_version`. Types: `policy`, `control`, `evidence_task`, `audit_period`.
 
 ```bash
 grctool lifecycle transition policy POL-0001 review --reason "ready for review"
@@ -935,7 +951,7 @@ grctool schedule list
 
 #### grctool schedule status
 
-Show what is due, policy reviews and control tests.
+Show what is due, policy reviews and control tests. Reviews and tests are due from the latest of the provider's date and the approval or test recorded with `lifecycle transition`.
 
 ```bash
 grctool schedule status

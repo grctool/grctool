@@ -22,6 +22,7 @@ import (
 
 // Compile-time assertion.
 var _ interfaces.EvidenceSubmitter = (*TugboatDataProvider)(nil)
+var _ interfaces.EvidenceReceiptSubmitter = (*TugboatDataProvider)(nil)
 var _ interfaces.EvidenceURLDownloader = (*TugboatDataProvider)(nil)
 
 func (p *TugboatDataProvider) DownloadEvidenceURL(ctx context.Context, sourceURL, destDir, fallbackName string) (string, int64, error) {
@@ -32,39 +33,43 @@ func (p *TugboatDataProvider) DownloadEvidenceURL(ctx context.Context, sourceURL
 	return result.Filename, result.BytesWritten, nil
 }
 
-// SubmitEvidence uploads evidence to Tugboat via the Custom Evidence Integration API.
+// SubmitEvidence is SubmitEvidenceWithReceipt without the collector's answer.
+func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string, file io.Reader, meta interfaces.SubmissionMetadata) error {
+	_, err := p.SubmitEvidenceWithReceipt(ctx, taskID, file, meta)
+	return err
+}
+
+// SubmitEvidenceWithReceipt uploads evidence to Tugboat via the Custom Evidence Integration API.
 // Requires a collector URL configured per task in .grctool.yaml.
 // The file is written to a temp file since Tugboat's client expects a file path.
-func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string, file io.Reader, meta interfaces.SubmissionMetadata) error {
+func (p *TugboatDataProvider) SubmitEvidenceWithReceipt(ctx context.Context, taskID string, file io.Reader, meta interfaces.SubmissionMetadata) (*interfaces.SubmissionReceipt, error) {
 	if meta.CollectorURL == "" {
-		return fmt.Errorf("collector URL not configured for task %s; run grctool evidence setup", taskID)
+		return nil, fmt.Errorf("collector URL not configured for task %s; run grctool evidence setup", taskID)
 	}
 
 	filename := filepath.Base(meta.Filename)
 	if err := tugboatclient.ValidateFileType(filename); err != nil {
-		return fmt.Errorf("invalid evidence filename %q: %w", filename, err)
+		return nil, fmt.Errorf("invalid evidence filename %q: %w", filename, err)
 	}
 	tmpDir, err := os.MkdirTemp("", "grctool-upload-*")
 	if err != nil {
-		return fmt.Errorf("create evidence staging directory: %w", err)
+		return nil, fmt.Errorf("create evidence staging directory: %w", err)
 	}
 	defer os.RemoveAll(tmpDir)
 	tmpPath := filepath.Join(tmpDir, filename)
 	tmpFile, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- The file is exclusively created from a validated basename in a new private temporary directory.
 	if err != nil {
-		return fmt.Errorf("stage evidence file: %w", err)
+		return nil, fmt.Errorf("stage evidence file: %w", err)
 	}
 	_, copyErr := io.Copy(tmpFile, file)
 	if joinErr := errors.Join(copyErr, tmpFile.Close()); joinErr != nil {
-		return fmt.Errorf("write staged evidence file: %w", joinErr)
+		return nil, fmt.Errorf("write staged evidence file: %w", joinErr)
 	}
 
-	// Parse collected date
-	collectedDate := time.Now()
-	if meta.CollectedDate != "" {
-		if parsed, parseErr := time.Parse("2006-01-02", meta.CollectedDate); parseErr == nil {
-			collectedDate = parsed
-		}
+	// The date files the evidence under a period, so none is made up.
+	collectedDate, err := time.Parse(time.DateOnly, meta.CollectedDate)
+	if err != nil {
+		return nil, fmt.Errorf("evidence for task %s needs a collected date as YYYY-MM-DD, not %q", taskID, meta.CollectedDate)
 	}
 
 	// Build request — collector URL must be configured externally
@@ -80,12 +85,15 @@ func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string,
 		logger.Field{Key: "task_id", Value: taskID},
 		logger.Field{Key: "filename", Value: filename})
 
-	_, err = p.client.SubmitEvidence(ctx, req)
-	return err
+	answer, err := p.client.SubmitEvidence(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &interfaces.SubmissionReceipt{ID: answer.ID, Status: answer.Status, Message: answer.Message, ReceivedAt: answer.ReceivedAt}, nil
 }
 
-func (p *TugboatDataProvider) ValidateUploadFilename(filename string) error {
-	return tugboatclient.ValidateFileType(filename)
+func (p *TugboatDataProvider) ValidateUpload(filename string, size int64) error {
+	return tugboatclient.ValidateUpload(filename, size)
 }
 
 // ListAttachments returns evidence attachments for a task from Tugboat.

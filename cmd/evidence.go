@@ -114,9 +114,30 @@ var evidenceReviewCmd = &cobra.Command{
 var evidenceSubmitCmd = &cobra.Command{
 	Use:   "submit [task-id]",
 	Short: "Submit evidence to Tugboat Logic",
-	Long:  `Submit completed evidence to Tugboat Logic for compliance review.`,
-	Args:  cobra.ExactArgs(1),
-	RunE:  runEvidenceSubmit,
+	Long: `Submit completed evidence to Tugboat Logic for compliance review.
+
+Tugboat Logic files evidence under its collected date. The date recorded when
+the evidence was collected is sent if it lies in the window. For a past window
+without such a date, give one with --collected-date; nothing is sent before.
+
+A file that is sent again keeps the date it was sent with before, unless you
+give another one.
+
+Only a clear success from the collector counts as accepted, and only a clear
+refusal is sent again by the next run. After any other answer, or a server
+error, the file may have arrived: check the collector before you use --force.
+What counts is the latest outcome at the configured collector address. When the
+address changed since files of the window were sent, nothing goes to the new one
+without --force.
+
+--dry-run shows what this command would send with the same flags, and writes
+nothing.
+
+Examples:
+  grctool evidence submit ET-0001 --window 2025-Q4
+  grctool evidence submit ET-0001 --window 2025-Q3 --collected-date 2025-09-30`,
+	Args: cobra.ExactArgs(1),
+	RunE: runEvidenceSubmit,
 }
 
 func init() {
@@ -197,7 +218,8 @@ func init() {
 	evidenceSubmitCmd.Flags().String("notes", "", "submission notes for auditors")
 	evidenceSubmitCmd.Flags().Bool("skip-validation", false, "skip evidence validation checks")
 	evidenceSubmitCmd.Flags().Bool("dry-run", false, "preview submission without uploading to Tugboat")
-	evidenceSubmitCmd.Flags().Bool("force", false, "retry pending and unknown uploads, or resend accepted files when all files are accepted")
+	evidenceSubmitCmd.Flags().Bool("force", false, "retry pending and unknown uploads, resend accepted files when all files are accepted, or send to a changed collector address")
+	evidenceSubmitCmd.Flags().String("collected-date", "", "date the evidence was collected (YYYY-MM-DD, in the window), sent with every file of this run in place of any recorded one")
 	_ = evidenceSubmitCmd.MarkFlagRequired("window") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
 }
 
@@ -668,7 +690,6 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	var validationResult *models.ValidationResult
-	var hasValidation bool
 	switch {
 	case hasRecord && rec.Evaluated && !state.HasEvidence:
 		cmd.Println("📊 EVALUATION STATUS")
@@ -676,15 +697,22 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 		cmd.Println("No evidence files remain in this window, so the stored evaluation no longer applies.")
 		cmd.Println()
 	case hasRecord && rec.Evaluated:
-		validationResult, hasValidation = displayStoredEvaluation(cmd, rec, state.OutOfDate), true
+		validationResult = displayStoredEvaluation(cmd, rec, state.OutOfDate)
 	default:
 		var validationErr error
 		validationResult, validationErr = storage.LoadValidationResult(task.ReferenceID, window)
-		hasValidation = validationErr == nil && validationResult != nil
 		displayValidationStatus(cmd, validationResult, validationErr)
 	}
 	if show, _ := cmd.Flags().GetBool("show-sources"); show {
-		displayEvidenceSources(cmd, windowDir, rec, hasRecord)
+		times, timesErr := requests.ReadCollectedTimes(cfg.Storage.DataDir, task.ReferenceID, window)
+		if timesErr != nil {
+			return timesErr
+		}
+		sums, sumErr := naming.SumFiles(windowFiles)
+		if sumErr != nil {
+			return sumErr
+		}
+		displayEvidenceSources(cmd, windowDir, rec, hasRecord, times.WindowText(sums))
 	}
 
 	// 3. Display requirements checklist
@@ -701,7 +729,7 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	displaySubmissionRecommendation(cmd, task, window, hasFiles, hasValidation, validationResult, alreadySubmitted, packageCommand)
+	displaySubmissionRecommendation(cmd, task, window, hasFiles, hasRecord && rec.Evaluated, validationResult, alreadySubmitted, packageCommand)
 
 	return nil
 }
@@ -715,6 +743,7 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 	skipValidation, _ := cmd.Flags().GetBool("skip-validation")
 	dryRun, _ := cmd.Flags().GetBool("dry-run")
 	force, _ := cmd.Flags().GetBool("force")
+	collectedDate, _ := cmd.Flags().GetString("collected-date")
 
 	taskRef := args[0]
 
@@ -740,15 +769,14 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 
 	// Initialize submission service — prefer registry-based path, fall back to direct client
 	var submissionService *submission.SubmissionService
-	if !dryRun {
-		if reg := providers.GlobalRegistry(); reg != nil {
-			if svc, newErr := submission.NewSubmissionServiceWithRegistry(storage, reg, "tugboat", cfg.Tugboat.CollectorURLs); newErr == nil {
-				submissionService = svc
-			}
+	if reg := providers.GlobalRegistry(); reg != nil {
+		if svc, newErr := submission.NewSubmissionServiceWithRegistry(storage, reg, "tugboat", cfg.Tugboat.CollectorURLs); newErr == nil {
+			submissionService = svc
 		}
 	}
 	if submissionService == nil {
-		// Fallback: direct Tugboat client (backward compat, dry-run, or no registry)
+		// Fallback: direct Tugboat client (backward compat, or no registry). A
+		// preview needs none.
 		var tugboatClient *tugboat.Client
 		if !dryRun {
 			tugboatClient = tugboat.NewClient(&cfg.Tugboat, nil)
@@ -761,30 +789,19 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 		)
 	}
 
+	request := &submission.SubmitRequest{
+		TaskRef: taskRef, Window: window, Notes: notes, SkipValidation: skipValidation,
+		SubmittedBy: "grctool-cli", ArchiveAccepted: true, Force: force, CollectedDate: collectedDate,
+	}
 	if !dryRun {
-		resp, submitErr := submissionService.Submit(ctx, &submission.SubmitRequest{
-			TaskRef: taskRef, Window: window, Notes: notes, SkipValidation: skipValidation,
-			SubmittedBy: "grctool-cli", ArchiveAccepted: true, Force: force,
-		})
+		resp, submitErr := submissionService.Submit(ctx, request)
 		if resp != nil {
-			if resp.ValidationResult != nil {
-				for _, warning := range resp.ValidationResult.WarningsList {
-					cmd.PrintErrf("Warning: %s %s\n", warning.Field, warning.Message)
-				}
-				for _, problem := range resp.ValidationResult.Errors {
-					cmd.PrintErrf("Validation error: %s\n", problem.Message)
-					if problem.Suggestion != "" {
-						cmd.PrintErrln(problem.Suggestion)
-					}
-				}
-			}
+			displaySubmissionChecks(cmd, resp.ValidationResult)
 			if resp.Status != "" {
 				cmd.Printf("Status: %s\n", resp.Status)
 			}
 			if resp.Submission != nil {
-				for _, upload := range resp.Submission.Uploads {
-					cmd.Printf("%s: %s (%s)\n", upload.Filename, upload.Status, upload.Reason)
-				}
+				displayUploads(cmd, resp.Submission.Uploads)
 				cmd.Printf("Files submitted: %d\n", resp.AcceptedCount)
 			}
 			for _, notice := range resp.Notices {
@@ -799,27 +816,54 @@ func runEvidenceSubmit(cmd *cobra.Command, args []string) error {
 		return submitErr
 	}
 
-	// Preview files (from root directory)
-	files, err := storage.GetEvidenceFiles(taskRef, window)
+	preview, err := submissionService.Preview(request)
 	if err != nil {
-		return fmt.Errorf("failed to get evidence files: %w", err)
+		return fmt.Errorf("failed to preview the submission: %w", err)
 	}
-
-	cmd.Printf("📁 Evidence directory: data/evidence/%s/%s (root)\n", taskRef, window)
-	cmd.Printf("📄 Files to submit: %d\n\n", len(files))
-	for i, file := range files {
-		cmd.Printf("  %d. %s (%d bytes)\n", i+1, file.Filename, file.SizeBytes)
+	displaySubmissionChecks(cmd, preview.Validation)
+	cmd.Printf("📁 Evidence directory: data/evidence/%s/%s (root)\n", preview.TaskRef, window)
+	cmd.Printf("📄 Files to submit: %d\n\n", len(preview.Files))
+	for i, file := range preview.Files {
+		cmd.Printf("  %d. %s (%d bytes, collected %s)\n", i+1, file.Filename, file.SizeBytes, file.Collected)
+	}
+	displayUploads(cmd, preview.Uploads)
+	for _, notice := range preview.Notices {
+		cmd.Println(notice)
+	}
+	if preview.Stopped != nil {
+		cmd.PrintErrf("⚠️  Warning: the run would stop: %v\n", preview.Stopped)
 	}
 	cmd.Println()
 
 	cmd.PrintErrln("🔍 Dry-run mode - no files will be uploaded")
-	if collectorURL, ok := cfg.Tugboat.CollectorURLs[taskRef]; ok {
-		cmd.Printf("Would submit to: %s\n", collectorURL)
+	if preview.CollectorURL != "" {
+		cmd.Printf("Would submit to: %s\n", logger.SafeURLText(preview.CollectorURL))
 	} else {
-		cmd.PrintErrf("⚠️  Warning: No collector URL configured for %s\n", taskRef)
+		cmd.PrintErrf("⚠️  Warning: No collector URL configured for %s\n", preview.TaskRef)
 		cmd.PrintErrln("Add to .grctool.yaml under tugboat.collector_urls")
 	}
 	return nil
+}
+
+func displayUploads(cmd *cobra.Command, uploads []models.EvidenceUpload) {
+	for _, upload := range uploads {
+		cmd.Printf("%s: %s (%s)\n", upload.Filename, upload.Status, upload.Reason)
+	}
+}
+
+func displaySubmissionChecks(cmd *cobra.Command, result *models.ValidationResult) {
+	if result == nil {
+		return
+	}
+	for _, warning := range result.WarningsList {
+		cmd.PrintErrf("Warning: %s %s\n", warning.Field, warning.Message)
+	}
+	for _, problem := range result.Errors {
+		cmd.PrintErrf("Validation error: %s\n", problem.Message)
+		if problem.Suggestion != "" {
+			cmd.PrintErrln(problem.Suggestion)
+		}
+	}
 }
 
 // Helper functions
@@ -1578,11 +1622,10 @@ func displayRequirementsChecklist(cmd *cobra.Command, task *domain.EvidenceTask,
 		}
 	} else {
 		for _, req := range requirements {
-			icon := "⚠️ "
-			if hasFiles {
-				icon = "✓"
-			}
-			cmd.Printf("  %s %s\n", icon, req)
+			cmd.Printf("  • %s\n", req)
+		}
+		if !hasFiles {
+			cmd.Println("  ⚠️  No evidence files found")
 		}
 	}
 
@@ -1625,12 +1668,12 @@ func displayControlAlignment(cmd *cobra.Command, task *domain.EvidenceTask, stor
 	cmd.Println()
 }
 
-func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTask, window string, hasFiles bool, hasValidation bool, result *models.ValidationResult, alreadySubmitted bool, packageCommand string) {
+func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTask, window string, hasFiles bool, evaluated bool, result *models.ValidationResult, alreadySubmitted bool, packageCommand string) {
 	// packageCommand is set when Tugboat is not, and there is nothing to submit to.
 	local := packageCommand != ""
 	// Check if ready
 	outOfDate := result != nil && result.Status == statusOutOfDate
-	isReady := hasFiles && (!hasValidation || (result != nil && result.ReadyForSubmission))
+	isReady := hasFiles && evaluated && result != nil && result.ReadyForSubmission
 
 	if alreadySubmitted && local {
 		cmd.Println("📦 STATUS: ALREADY SENT")
@@ -1651,6 +1694,23 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		cmd.Println("To resubmit:")
 		cmd.Println("  1. Move files from .submitted/ back to root directory")
 		cmd.Println("  2. Run: grctool evidence submit " + task.ReferenceID + " --window " + window)
+		cmd.Println(strings.Repeat("=", 67))
+		return
+	}
+
+	// Nobody has scored these files, so nothing says they are ready.
+	if hasFiles && !evaluated {
+		cmd.Println("⚠️  RECOMMENDATION: NOT EVALUATED")
+		cmd.Println(strings.Repeat("─", 67))
+		cmd.Println("This evidence has not been scored against the task.")
+		cmd.Println()
+		next := fmt.Sprintf("grctool evidence submit %s --window %s", task.ReferenceID, window)
+		if local {
+			next = packageCommand
+		}
+		cmd.Println("Next steps:")
+		cmd.Printf("  1. Run: grctool evidence evaluate %s --window %s\n", task.ReferenceID, window)
+		cmd.Printf("  2. If it passes, run: %s\n", next)
 		cmd.Println(strings.Repeat("=", 67))
 		return
 	}
@@ -1676,7 +1736,7 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		cmd.Println()
 		cmd.Println("Reasons:")
 		cmd.Println("  ✓ All required files present")
-		if hasValidation && result != nil {
+		if result != nil {
 			cmd.Printf("  ✓ Meets quality threshold (%.0f/100)\n", result.CompletenessScore)
 		}
 		cmd.Println("  ✓ Addresses key requirements")
@@ -1702,7 +1762,7 @@ func displaySubmissionRecommendation(cmd *cobra.Command, task *domain.EvidenceTa
 		}
 		if outOfDate {
 			cmd.Println("  ❌ The evaluation is out of date")
-		} else if hasValidation && result != nil && !result.ReadyForSubmission {
+		} else if evaluated && result != nil && !result.ReadyForSubmission {
 			for _, reason := range notPassedReasons(result) {
 				cmd.Println("  ❌ " + reason)
 			}

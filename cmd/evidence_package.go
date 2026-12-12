@@ -19,7 +19,13 @@ func init() {
 		Long: `Build the response to an auditor's list from evidence that is already
 collected. The response is the list plus an included_summary column, and a
 zip with one folder per requested item. Each folder holds a description and
-a copy of the raw evidence.
+a copy of the raw evidence. A request that is on the list more than once has a
+folder for each row; the repeats end in _2, _3 and so on.
+
+The annotated list is written beside the zip, with the same name ending in
+.csv. Both are written only when both can be, and neither may be the --from
+file or lie in the data folder. Every row of --from needs as many cells as the
+header.
 
 This command does not collect, evaluate, submit, or call a model.
 It takes no --framework flag.`,
@@ -55,9 +61,6 @@ func runEvidencePackage(cmd *cobra.Command, _ []string) error {
 	dry, _ := cmd.Flags().GetBool("dry-run")
 	if output == "" && !dry {
 		return exitCoded(cmd, 2, fmt.Errorf("--output is required"))
-	}
-	if output == "" {
-		output = "evidence-package.zip"
 	}
 	rows, err := requests.BuildPackage(requests.PackageInput{
 		DataDir:     cfg.Storage.DataDir,

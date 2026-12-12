@@ -363,7 +363,7 @@ func (v *VCR) playback(cassetteName string, req *http.Request) (*http.Response, 
 	interaction := v.findMatchingInteraction(cassette, req)
 	if interaction == nil {
 		return nil, fmt.Errorf("no matching interaction found in cassette %s for %s %s",
-			cassetteName, req.Method, req.URL.String())
+			cassetteName, req.Method, logger.SafeURL(req.URL))
 	}
 
 	v.logger.Debug("playing back interaction",

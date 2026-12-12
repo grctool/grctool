@@ -137,10 +137,15 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 	if err := checkComponents(taskRef, window); err != nil {
 		return "", err
 	}
-	dirs, err := EvidenceTaskDirs(evidenceRoot, taskRef)
+	folders, err := ReadFolders(evidenceRoot)
 	if err != nil {
 		return "", err
 	}
+	// Nothing is read from or written to a window that says it is another one.
+	if misplaced := folders.Misplaced(taskRef, window); len(misplaced) > 0 {
+		return "", misplaced[0]
+	}
+	dirs := folders.TaskDirs(taskRef)
 	first := ""
 	for _, dir := range dirs {
 		candidate := filepath.Join(dir, window)

@@ -263,7 +263,7 @@ func (gt *GitHubTool) SearchSecurityIssues(ctx context.Context, query string, la
 
 	resp, err := gt.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

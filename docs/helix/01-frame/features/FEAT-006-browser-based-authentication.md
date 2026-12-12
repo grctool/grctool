@@ -51,7 +51,7 @@ Tugboat Logic does not provide a public API key or OAuth client credentials flow
 ### Non-Functional Requirements
 
 - **Performance**: Authentication flow completes within the user's login time + 5 seconds of extraction
-- **Security**: Credentials stored in `.grctool.yaml` with restricted file permissions; never logged or displayed in plaintext; redacted in `config show` output
+- **Security**: Credentials stored in `.grctool.yaml` with restricted file permissions; never logged or displayed in plaintext, also with request logging on at trace level (SEC-015); redacted in `config show` output
 - **Reliability**: Credential validation before storage prevents saving expired or invalid tokens
 - **Usability**: Single command (`grctool auth login`) handles the entire flow; status messages guide the user through browser interaction
 

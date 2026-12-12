@@ -45,6 +45,9 @@ type EntityRecord struct {
 	State     State         `json:"state" yaml:"state"`
 	UpdatedAt time.Time     `json:"updated_at" yaml:"updated_at"`
 	History   []StateChange `json:"history,omitempty" yaml:"history,omitempty"`
+	// ApprovedVersion counts the approvals of a policy. Each transition to
+	// approved makes the next version. It is not the provider's version text.
+	ApprovedVersion int `json:"approved_version,omitempty" yaml:"approved_version,omitempty"`
 }
 
 // EntityStateFile is the persisted content of lifecycle_state.yaml:
@@ -110,6 +113,20 @@ func (f *EntityStateFile) EverReached(t EntityType, key string, state State, und
 		}
 	}
 	return reached
+}
+
+// LastReached returns when the entity was last recorded to enter a state, or
+// the zero time.
+func (f *EntityStateFile) LastReached(t EntityType, key string, state State) time.Time {
+	var last time.Time
+	if r := f.Record(t, key); r != nil {
+		for _, c := range r.History {
+			if c.To == state && c.At.After(last) {
+				last = c.At
+			}
+		}
+	}
+	return last
 }
 
 // EntityStateStore persists policy, control and evidence-task lifecycle state.
@@ -210,6 +227,17 @@ func (s *EntityStateStore) Transition(sm *StateMachine, key, legacy string, to S
 	if r == nil {
 		r = &EntityRecord{}
 		f.Entities[sm.EntityType][key] = r
+	}
+	if sm.EntityType == EntityPolicy && to == PolicyApproved {
+		if r.ApprovedVersion == 0 {
+			// Approvals recorded before versions were counted.
+			for _, c := range r.History {
+				if c.To == to {
+					r.ApprovedVersion++
+				}
+			}
+		}
+		r.ApprovedVersion++
 	}
 	r.State = to
 	r.UpdatedAt = at

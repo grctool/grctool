@@ -37,6 +37,15 @@ func (h flockHandle) unlock() error {
 	return err
 }
 
+func (h flockHandle) isFile(path string) bool {
+	locked, err := h.f.Stat()
+	if err != nil {
+		return false
+	}
+	named, err := os.Lstat(path)
+	return err == nil && os.SameFile(locked, named)
+}
+
 func lockFile(path string, timeout time.Duration) (handle, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("creating directory for lock file %s: %w", path, err)

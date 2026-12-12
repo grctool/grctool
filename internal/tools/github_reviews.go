@@ -317,7 +317,7 @@ func (gra *GitHubReviewAnalyzer) getPullRequests(ctx context.Context, state stri
 
 		resp, err := gra.httpClient.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("failed to make request: %w", err)
+			return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 		}
 		defer resp.Body.Close()
 
@@ -459,7 +459,7 @@ func (gra *GitHubReviewAnalyzer) getPRReviews(ctx context.Context, prNumber int)
 
 	resp, err := gra.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -492,7 +492,7 @@ func (gra *GitHubReviewAnalyzer) getPRStatusChecks(ctx context.Context, prNumber
 
 	resp, err := gra.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -549,7 +549,7 @@ func (gra *GitHubReviewAnalyzer) getPRCommitStatus(ctx context.Context, sha stri
 
 	resp, err := gra.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

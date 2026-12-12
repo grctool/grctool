@@ -168,7 +168,7 @@ func (p *GitHubAuthProvider) validateToken(ctx context.Context) error {
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("GitHub API request failed: %w", err)
+		return fmt.Errorf("GitHub API request failed: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

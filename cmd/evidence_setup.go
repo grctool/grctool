@@ -15,6 +15,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/filelock"
+	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/spf13/cobra"
@@ -128,9 +129,9 @@ func runEvidenceSetup(cmd *cobra.Command, args []string) error {
 		cmd.Printf("  Section: tugboat.collector_urls\n")
 		cmd.Printf("  Key: %s\n", taskRef)
 		if existingURL != "" {
-			cmd.Printf("  Current: %s\n", existingURL)
+			cmd.Printf("  Current: %s\n", logger.SafeURLText(existingURL))
 		}
-		cmd.Printf("  New: %s\n", collectorURL)
+		cmd.Printf("  New: %s\n", logger.SafeURLText(collectorURL))
 		cmd.Println("\n✅ No changes made (dry-run mode)")
 		return nil
 	}
@@ -149,7 +150,7 @@ func runEvidenceSetup(cmd *cobra.Command, args []string) error {
 	cmd.Println("\n✅ Configuration updated successfully")
 	cmd.Println("═══════════════════════════════════════════════════════")
 	cmd.Printf("  Task: %s\n", taskRef)
-	cmd.Printf("  Collector URL: %s\n", collectorURL)
+	cmd.Printf("  Collector URL: %s\n", logger.SafeURLText(collectorURL))
 	cmd.Printf("  Config file: %s\n", configPath)
 	cmd.Println()
 	cmd.Println("Next steps:")
@@ -241,8 +242,8 @@ func promptForCollectorURL(reader *bufio.Reader) (string, error) {
 // confirmOverwrite prompts the user to confirm overwriting an existing URL
 func confirmOverwrite(reader *bufio.Reader, taskRef, oldURL, newURL string) (bool, error) {
 	fmt.Fprintf(os.Stderr, "\n⚠️  Task %s already has a collector URL configured\n", taskRef)
-	fmt.Fprintf(os.Stderr, "   Current: %s\n", oldURL)
-	fmt.Fprintf(os.Stderr, "   New:     %s\n", newURL)
+	fmt.Fprintf(os.Stderr, "   Current: %s\n", logger.SafeURLText(oldURL))
+	fmt.Fprintf(os.Stderr, "   New:     %s\n", logger.SafeURLText(newURL))
 	fmt.Fprint(os.Stderr, "\nOverwrite? [y/N]: ")
 
 	response, err := reader.ReadString('\n')

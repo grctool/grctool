@@ -7,11 +7,11 @@ package functional
 
 import (
 	"bytes"
+	"crypto/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -214,16 +214,20 @@ func TestFEAT013_OldSummaryNeedsTheToolsOwnFile(t *testing.T) {
 	assert.Contains(t, section, "The full output is in the raw files.")
 }
 
-// FEAT-013: the ZIP holds the bytes the score was compared with. The annotated
-// list is a pipe here, which stops the build between that check and the write.
+// FEAT-013: the ZIP holds the bytes the score was compared with. A large file
+// ahead of the one replaced keeps the build busy between that check and the
+// write of that file.
 func TestFEAT013_PackageWritesTheBytesItChecked(t *testing.T) {
 	dir, window := layoutWorkspace(t)
 	file := "data/evidence/ET-0001/" + window + "/access_review.md"
 	writeWorkspaceFile(t, dir, file, "# as scored\n")
+	large := make([]byte, 64<<20)
+	_, err := rand.Read(large)
+	require.NoError(t, err)
+	writeWorkspaceFile(t, dir, "data/evidence/ET-0001/"+window+"/0_large.bin", string(large))
 	writeWorkspaceFile(t, dir, "data/evidence/ET-0002/"+window+"/alerts.md", "# alerts\n")
 	mustRun(t, dir, "evidence", "evaluate", "ET-0001", "--window", window)
-	zipPath, list := filepath.Join(dir, "pkg.zip"), filepath.Join(dir, "pkg.csv")
-	require.NoError(t, syscall.Mkfifo(list, 0o600))
+	zipPath := filepath.Join(dir, "pkg.zip")
 
 	var out bytes.Buffer
 	cmd := exec.Command(ensureBinaryExists(t), "evidence", "package", "--period", "now", "--window", window, "--strict", "--output", zipPath)
@@ -233,24 +237,15 @@ func TestFEAT013_PackageWritesTheBytesItChecked(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
-	require.Eventually(t, func() bool { _, err := os.Stat(zipPath); return err == nil }, 20*time.Second, 20*time.Millisecond)
-	writeWorkspaceFile(t, dir, file, "# replaced after the check\n")
-	// Let the build go on: feed it the list it is waiting to read.
-	var err error
+	// The checks are over when the staged output appears.
 	require.Eventually(t, func() bool {
-		pipe, openErr := os.OpenFile(list, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-		if openErr == nil {
-			_, _ = pipe.WriteString("request_id\n")
-			_ = pipe.Close()
-		}
-		select {
-		case err = <-done:
-			return true
-		default:
-			return false
-		}
-	}, 20*time.Second, 100*time.Millisecond)
-	require.NoError(t, err, out.String())
+		staged, err := filepath.Glob(filepath.Join(dir, ".grctool-package-*"))
+		return err == nil && len(staged) > 0 // the lock, then the staged files
+	}, 60*time.Second, time.Millisecond)
+	assert.NoFileExists(t, zipPath)
+	writeWorkspaceFile(t, dir, file, "# replaced after the check\n")
+	assert.NoFileExists(t, zipPath, "the file was replaced too late to test anything")
+	require.NoError(t, <-done, out.String())
 
 	assert.Equal(t, "# as scored\n", zipEntry(t, zipPath, "AR-0001_Show_access_reviews/raw/ET-0001/"+window+"/access_review.md"))
 	assert.Contains(t, zipEntry(t, zipPath, "AR-0001_Show_access_reviews/description.md"), "Evaluation: score")

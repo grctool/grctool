@@ -187,12 +187,12 @@ This document defines the security requirements for GRCTool, an agentic complian
 - **As a** system
 - **I must** never log sensitive credential data
 - **So that** credentials cannot be leaked through log files or console output
-- **Implementation Note**: Field-name redaction at log time is implemented in `internal/logger/zerolog_logger.go`. `ZerologLogger` stores `Config.RedactFields` and replaces values for case-insensitive exact field-name matches with `[REDACTED]` in `addFieldToEvent` and `addFieldToContext`. `RedactionHook.Run` remains a no-op; redaction is not a second hook framework. Tool-output redaction (`RedactSensitiveData` in `internal/tools/output.go`) is unchanged. URL sanitization, bearer-token message scanning, and auth-error message scrubbing are separate and not covered by this field-name redaction.
+- **Implementation Note**: Field-name redaction at log time is implemented in `internal/logger/zerolog_logger.go`. `ZerologLogger` stores `Config.RedactFields` and replaces values for case-insensitive exact field-name matches with `[REDACTED]` in `addFieldToEvent` and `addFieldToContext`. `RedactionHook.Run` remains a no-op; redaction is not a second hook framework. Tool-output redaction (`RedactSensitiveData` in `internal/tools/output.go`) is unchanged. Request logging (`internal/transport/logging.go`, used by the Tugboat and GitHub clients and the sign-in check) records the method, the URL, the status, the sizes and an allow-list of harmless headers. It logs no other header and no body, at any level. Every logger removes the user, query and fragment from each URL in a message, a text field or an error, whatever `sanitize_urls` says (`internal/logger/urls.go`). The Tugboat, GitHub and AccountableHQ clients do the same in the errors they return, because net/http puts whole URLs there. The Tugboat client also removes its own credentials from an answer it prints or records. Other text is not searched for unknown secrets.
 - **Acceptance Criteria**:
   - [x] Default redaction fields include: `password`, `token`, `key`, `secret`, `api_key`, `cookie`
-  - [ ] URL sanitization is enabled by default (`sanitize_urls: true`) to strip query parameters containing secrets
+  - [x] URLs are logged without user, query and fragment at every level; this cannot be switched off (`TestRequestLog_HoldsNoCredentials`)
   - [ ] Log buffer size is configurable (default: 100 entries) with configurable flush intervals (default: 5s)
-  - [ ] Bearer tokens are never included in log output
+  - [x] Bearer tokens, passwords, API keys and cookies that the clients send or receive are not in the log or the command output at trace level, also not in base64 or URL-encoded form (`TestRequestLog_HoldsNoCredentials`)
   - [ ] Error messages from authentication failures do not include token values
 
 **SEC-016: Evidence Audit Trail**

@@ -96,7 +96,7 @@ integration. Live tenant validation remains outstanding.
 - FR-010: Idempotent re-run — a recorded artifact with a matching checksum is skipped unless `--force` is given
 - FR-011: Provenance header on rendered text submissions: submitter display name, submitted date, collected date, integration type/subtype, and submission ID
 - FR-012: Fallback URL reference file when a URL fetch fails, recording the URL, notes, collected date, and the download error
-- FR-013: Output control via `--output table|json|quiet` and a run summary reporting tasks processed, files downloaded, bytes, skips, URL and text artifacts, and errors
+- FR-013: Output control via `--output table|json|quiet` (`json` prints a document only with `--list-only`) and a run summary reporting tasks processed, files downloaded, bytes, skips, URL and text artifacts, and errors
 - FR-014: Per-task error isolation — a task that fails to query or download is reported and counted, and processing continues with the next task
 - FR-015: Shell completion of task references for the positional argument
 - FR-016: Argument validation — an unknown `--type` or `--category` fails before any network call, and invoking the command with no selector at all fails with guidance
@@ -136,11 +136,13 @@ integration. Live tenant validation remains outstanding.
 
 **Acceptance Criteria:**
 
+- [x] A task is looked up in Tugboat only by its Tugboat ID. A numeric task ID stands in for it only on a record an earlier version synced from Tugboat; a number from another provider is not used, also by `sync` (`TestReviewB6_DownloadUsesOnlyTheTugboatID`)
+- [x] Date bounds are calendar days. A collected date with a time counts as its day (`TestReviewB13_LastDayOfTheWindowIsIncluded`). The provider is asked for one day more than the range, because it may compare times with the start of the last day; whole days are then chosen locally (`TestRecheckS2_LastDayDoesNotDependOnTheService`)
 - [x] `--list-only` lists submissions and writes nothing to the archive
 - [x] The listing shows submission ID, artifact class (file/url/text), collected date, and filename/URL/notes excerpt
 - [x] The listing ends with a count broken down by artifact class
 - [x] `--output quiet` suppresses per-task chatter
-- [x] `--output json` emits machine-readable JSON — `--list-only --output json` writes one parseable JSON document per task (task ref, name, submissions array, and totals) to stdout, with human-readable headers and summary lines suppressed (see G3 in *Known Gaps*)
+- [x] `--list-only --output json` emits machine-readable JSON. Without `--list-only`, `json` prints no document. It writes one parseable JSON document per task (task ref, name, submissions array, and totals) to stdout, with human-readable headers and summary lines suppressed, also for a task with no provider ID, whose list is empty (see G3 in *Known Gaps*)
 
 ### US-113: Scope Retrieval to an Audit Window [FEAT-011]
 
@@ -233,7 +235,7 @@ Providers without the evidence submission capability receive an actionable error
 - **Unrecorded local file**: retrieval compares the provider content with the local file before recording a checksum.
 - **Different local file**: retrieval preserves it, reports its filename, and exits with an error. Use `--force` to replace it.
 - **Reserved or empty filename**: attachments fall back to `attachment_{id}`.
-- **Submission with an unparseable collected date**: the window falls back to the current quarter, so the artifact is archived rather than dropped
+- **Submission with an unparseable collected date**: it is not saved, because its period is unknown. It is counted as an error and named, and the command exits non-zero. To file it, name its task and the window with `--window`
 - **Archive directory cannot be created**: that window is skipped with an error; other windows continue
 - **Submission with neither file, URL, nor notes**: silently produces no artifact — it is counted in the query total but nothing is written
 - **Invalid `--type` or `--category`**: rejected before querying the provider

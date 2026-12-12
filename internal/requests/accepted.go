@@ -23,11 +23,8 @@ import (
 // accepted for a window, in any of its folders.
 func acceptedFiles(folders naming.Folders, taskRef, window string) (map[naming.FileSum]bool, error) {
 	accepted := map[naming.FileSum]bool{}
-	for _, taskDir := range folders.TaskDirs(taskRef) {
-		for _, dir := range []string{
-			filepath.Join(taskDir, window),
-			filepath.Join(taskDir, window, naming.SubfolderSubmitted),
-		} {
+	for _, windowDir := range folders.WindowDirs(taskRef, window) {
+		for _, dir := range []string{windowDir, filepath.Join(windowDir, naming.SubfolderSubmitted)} {
 			var submission models.EvidenceSubmission
 			if err := readRecord(filepath.Join(dir, ".submission", "submission.yaml"), &submission); err != nil {
 				return nil, err

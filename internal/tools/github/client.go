@@ -178,7 +178,7 @@ func (client *GitHubClient) makeRESTRequest(ctx context.Context, method, endpoin
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 
 	// Check for rate limiting
@@ -215,7 +215,7 @@ func (client *GitHubClient) makeGraphQLRequest(ctx context.Context, query string
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make GraphQL request: %w", err)
+		return nil, fmt.Errorf("failed to make GraphQL request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -338,7 +338,7 @@ func (client *GitHubClient) searchCommits(ctx context.Context, query, since stri
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -391,7 +391,7 @@ func (client *GitHubClient) searchWorkflows(ctx context.Context, query, since st
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -458,7 +458,7 @@ func (client *GitHubClient) searchIssues(ctx context.Context, query, since strin
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -713,7 +713,7 @@ func (client *GitHubClient) SearchSecurityIssues(ctx context.Context, query stri
 
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

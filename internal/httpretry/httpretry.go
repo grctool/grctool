@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/grctool/grctool/internal/logger"
 )
 
 // Defaults used for zero Policy fields.
@@ -131,7 +133,8 @@ func Do(client *http.Client, req *http.Request, p Policy) (*http.Response, error
 	if client == nil {
 		client = http.DefaultClient
 	}
-	return p.run(req, client.Do)
+	resp, err := p.run(req, client.Do)
+	return resp, logger.SafeError(err)
 }
 
 // Transport applies a Policy to every request sent through Base. Do not set

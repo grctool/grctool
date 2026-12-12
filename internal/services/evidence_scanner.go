@@ -261,9 +261,9 @@ func (s *evidenceScannerImpl) scanWindow(ctx context.Context, folders naming.Fol
 		return nil, fmt.Errorf("task directory not found for %s", taskRef)
 	}
 	var windowDirs []string
-	for _, dir := range dirs {
-		if info, err := os.Stat(filepath.Join(dir, window)); err == nil && info.IsDir() {
-			windowDirs = append(windowDirs, filepath.Join(dir, window))
+	for _, dir := range folders.WindowDirs(taskRef, window) {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			windowDirs = append(windowDirs, dir)
 		}
 	}
 	files, err := folders.WindowFiles(taskRef, window)

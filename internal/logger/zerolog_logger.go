@@ -156,27 +156,27 @@ func parseZerologLevel(level LogLevel) zerolog.Level {
 
 func (l *ZerologLogger) Trace(msg string, fields ...Field) {
 	event := l.logger.Trace()
-	l.addFields(event, fields...).Msg(msg)
+	l.addFields(event, fields...).Msg(SafeText(msg))
 }
 
 func (l *ZerologLogger) Debug(msg string, fields ...Field) {
 	event := l.logger.Debug()
-	l.addFields(event, fields...).Msg(msg)
+	l.addFields(event, fields...).Msg(SafeText(msg))
 }
 
 func (l *ZerologLogger) Info(msg string, fields ...Field) {
 	event := l.logger.Info()
-	l.addFields(event, fields...).Msg(msg)
+	l.addFields(event, fields...).Msg(SafeText(msg))
 }
 
 func (l *ZerologLogger) Warn(msg string, fields ...Field) {
 	event := l.logger.Warn()
-	l.addFields(event, fields...).Msg(msg)
+	l.addFields(event, fields...).Msg(SafeText(msg))
 }
 
 func (l *ZerologLogger) Error(msg string, fields ...Field) {
 	event := l.logger.Error()
-	l.addFields(event, fields...).Msg(msg)
+	l.addFields(event, fields...).Msg(SafeText(msg))
 }
 
 func (l *ZerologLogger) WithFields(fields ...Field) Logger {
@@ -230,14 +230,23 @@ func (l *ZerologLogger) addFields(event *zerolog.Event, fields ...Field) *zerolo
 	return event
 }
 
-// Helper method to add a field to a zerolog event
+func safeTexts(texts []string) []string {
+	safe := make([]string, len(texts))
+	for i, text := range texts {
+		safe[i] = SafeText(text)
+	}
+	return safe
+}
+
+// Helper method to add a field to a zerolog event. Every URL is logged without
+// its user, query and fragment.
 func (l *ZerologLogger) addFieldToEvent(event *zerolog.Event, field Field) *zerolog.Event {
 	if l.shouldRedact(field.Key) {
 		return event.Str(field.Key, redactedValue)
 	}
 	switch v := field.Value.(type) {
 	case string:
-		return event.Str(field.Key, v)
+		return event.Str(field.Key, SafeText(v))
 	case int:
 		return event.Int(field.Key, v)
 	case int64:
@@ -247,11 +256,13 @@ func (l *ZerologLogger) addFieldToEvent(event *zerolog.Event, field Field) *zero
 	case bool:
 		return event.Bool(field.Key, v)
 	case error:
-		return event.Err(v)
+		return event.Err(SafeError(v))
 	case time.Duration:
 		return event.Dur(field.Key, v)
 	case time.Time:
 		return event.Time(field.Key, v)
+	case []string:
+		return event.Strs(field.Key, safeTexts(v))
 	default:
 		return event.Interface(field.Key, v)
 	}
@@ -264,7 +275,7 @@ func (l *ZerologLogger) addFieldToContext(ctx zerolog.Context, field Field) zero
 	}
 	switch v := field.Value.(type) {
 	case string:
-		return ctx.Str(field.Key, v)
+		return ctx.Str(field.Key, SafeText(v))
 	case int:
 		return ctx.Int(field.Key, v)
 	case int64:
@@ -274,11 +285,13 @@ func (l *ZerologLogger) addFieldToContext(ctx zerolog.Context, field Field) zero
 	case bool:
 		return ctx.Bool(field.Key, v)
 	case error:
-		return ctx.Err(v)
+		return ctx.Err(SafeError(v))
 	case time.Duration:
 		return ctx.Dur(field.Key, v)
 	case time.Time:
 		return ctx.Time(field.Key, v)
+	case []string:
+		return ctx.Strs(field.Key, safeTexts(v))
 	default:
 		return ctx.Interface(field.Key, v)
 	}
@@ -319,7 +332,7 @@ func (t *zerologTracer) Error(err error, fields ...Field) {
 		Dur("duration", time.Since(t.startTime)).
 		Int("total_steps", len(t.steps)).
 		Str("outcome", "error").
-		Err(err)
+		Err(SafeError(err))
 
 	t.logger.addFields(event, fields...).Msg("operation_failed")
 }

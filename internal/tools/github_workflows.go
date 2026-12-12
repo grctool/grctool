@@ -278,7 +278,7 @@ func (gwa *GitHubWorkflowAnalyzer) getWorkflowFiles(ctx context.Context, filterW
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -341,7 +341,7 @@ func (gwa *GitHubWorkflowAnalyzer) parseWorkflowFile(ctx context.Context, name, 
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to download workflow: %w", err)
+		return nil, fmt.Errorf("failed to download workflow: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -662,7 +662,7 @@ func (gwa *GitHubWorkflowAnalyzer) checkCodeQLConfiguration(ctx context.Context)
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -701,7 +701,7 @@ func (gwa *GitHubWorkflowAnalyzer) checkDependabotConfiguration(ctx context.Cont
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -738,7 +738,7 @@ func (gwa *GitHubWorkflowAnalyzer) checkSecretScanningConfiguration(ctx context.
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -776,7 +776,7 @@ func (gwa *GitHubWorkflowAnalyzer) analyzeBranchProtection(ctx context.Context, 
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -827,7 +827,7 @@ func (gwa *GitHubWorkflowAnalyzer) getBranchProtectionDetails(ctx context.Contex
 
 	resp, err := gwa.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

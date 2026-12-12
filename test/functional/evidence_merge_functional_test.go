@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -76,9 +77,9 @@ func (c *collector) submit(t *testing.T, window string, flags ...string) (string
 	return string(out), err
 }
 
-func (c *collector) mustSubmit(t *testing.T, window string) string {
+func (c *collector) mustSubmit(t *testing.T, window string, flags ...string) string {
 	t.Helper()
-	out, err := c.submit(t, window)
+	out, err := c.submit(t, window, flags...)
 	require.NoError(t, err, "%s", out)
 	return out
 }
@@ -137,7 +138,7 @@ func quarter(at time.Time) string {
 func TestFEAT010_SubmitMigrateSubmitPackage(t *testing.T) {
 	c := newCollector(t)
 	now := time.Now().UTC()
-	window, next := quarter(now), quarter(now.AddDate(0, 3, 0))
+	window, next := quarter(now), quarter(now.AddDate(0, -3, 0))
 	c.request(t)
 	c.write(t, legacyFolder, window, "access.csv", "member,ok\nalice,yes\n")
 	c.write(t, legacyFolder, window, "detail/members.csv", "member\nalice\n")
@@ -167,7 +168,9 @@ func TestFEAT010_SubmitMigrateSubmitPackage(t *testing.T) {
 
 	c.write(t, "ET-0001", next, "access.csv", "member,ok\nbob,yes\n")
 	assert.Equal(t, "evaluated", updateAction(t, c.dir, "ET-0001", next, 0)["Action"])
-	c.mustSubmit(t, next)
+	start, _, ok := requests.WindowDates(next)
+	require.True(t, ok)
+	c.mustSubmit(t, next, "--collected-date", start.Format(time.DateOnly))
 	assert.Len(t, c.received(), 3)
 	c.notOutOfDate(t, next)
 	assert.Equal(t, map[string]string{"access.csv": "member,ok\nbob,yes\n"}, c.rawEntries(t, next))

@@ -1327,7 +1327,7 @@ func TestGetEvidenceAttachmentsByTask(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Contains(t, r.URL.RawQuery, "observation_period=2013-01-01,"+time.Now().UTC().Format(time.DateOnly))
+		assert.Contains(t, r.URL.RawQuery, "observation_period=2013-01-01,"+time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly))
 		if responseErr := json.NewEncoder(w).Encode(models.EvidenceAttachmentListResponse{Results: []models.EvidenceAttachment{}}); responseErr != nil {
 			t.Errorf("write HTTP test response: %v", responseErr)
 		}

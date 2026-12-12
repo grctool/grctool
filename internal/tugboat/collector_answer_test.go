@@ -1,0 +1,79 @@
+// Copyright 2024 GRCTool Authors
+// SPDX-License-Identifier: Apache-2.0
+
+package tugboat
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestReadCollectorAnswer(t *testing.T) {
+	t.Parallel()
+	for outcome, answers := range map[collectorOutcome][]string{
+		collectorAccepted: {
+			`200 `, `201 `, "200  \n", `200 OK`, `201 Accepted.`, `200 "OK"`,
+			`200 {"success":true}`, `201 {"success":true}`, `200 {"status":"accepted"}`, `200 {"Status":"Created"}`,
+			`200 {"message":"accepted"}`, `200 {"success":true,"message":"accepted job number 177"}`,
+			`200 {"success":true,"error":null,"errors":[]}`, `200 {"success":true,"errors":[ ]}`, `200 {"success":true,"errors":{ }}`,
+			`200 {"success":true,"error":0}`, `200 {"success":true,"error":0.0}`, `200 {"success":true,"error":false}`, `200 {"success":true,"error":"  "}`,
+			`200 {"success":true,"message":"stored, 0 errors"}`, `200 {"success":true,"message":"Thanks"}`,
+			`200 {"success":true,"task":{"status":"open"}}`,
+			`201 {"id":7}`, `201 {}`, `201 {"id":7,"error":null,"message":""}`,
+		},
+		collectorRejected: {
+			`400 `, `400 bad file`, `401 {"message":"who are you"}`, `409 {"status":"duplicate"}`, `422 {"success":false}`, `429 slow down`,
+		},
+		collectorUnknown: {
+			`200 {"success":false}`, `200 {"status":"failed"}`, `200 {"error":"too big"}`, `200 {"errors":["too big"]}`, `200 {"errors":{"file":"too big"}}`,
+			`200 {"error":1}`, `200 {"error":true}`, `200 {"success":false,"message":"your submitted file is too big"}`,
+			`200 rejected`, `200 error: too big`, `200 {"message":"rejected"}`, `200 {"success":false,"status":"error","error":"x"}`,
+			`200 {"success":false,"message":"File accepted but indexing failed"}`, `200 {"success":false,"results":[{"status":"accepted"}]}`,
+			`200 {"success":`, `200 {"success"`, `200 "success`, `200 ["success"]`, `201 {"success"`,
+			`200 {"success":true,"results":[{"message":"The file was rejected"}]}`, `200 {"success":true,"results":[{"status":"pending"}]}`,
+			`200 {"success":true,"message":"Upload pending review"}`, `200 {"success":true,"results":[{"status":"Queued."}]}`,
+			`202 `, `202 {"success":true}`, `202 {"success":false}`, `202 {"success":false,"status":"pending"}`, `202 rejected`,
+			`203 {"success":true}`, `204 `, `206 {"success":true}`, `302 `, `500 {"success":false}`, `502 bad`, `503 {"success":true}`,
+			`200 {"success":true,"status":"pending"}`, `200 {"success":true,"status":"failed"}`, `200 {"success":false,"status":"accepted"}`,
+			`200 {"success":true,"error":"x"}`, `200 {"success":true,"errors":[0]}`, `200 {"success":true,"message":"rejected"}`,
+			`200 {"success":true,"message":"the file was not stored"}`, `200 {"success":true,"message":"pending"}`,
+			`200 {"success":true,"success":false}`, `200 {"success":true,"Success":false}`,
+			`200 {"success":true,"results":[{"success":false}]}`, `200 {"success":true,"data":{"errors":["x"]}}`,
+			`200 {"success":false,"message":"this file was already accepted"}`, `200 {"success":null}`, `200 {"success":"yes"}`,
+			`200 {"message":"hello"}`, `200 {}`, `200 []`, `200 null`, `200 <html>Sign in</html>`, `200 {"success":tr`,
+			`201 {"message":"rejected"}`, `201 {"message":"queued"}`, `201 {"success":false}`, `201 {"error":"x"}`, `201 rejected`,
+			`201 {"id":7,"data":{"status":"pending"}}`, `201 []`, `201 hello`,
+			`400 {"success":true}`, `409 {"status":"accepted"}`,
+		},
+	} {
+		for _, answer := range answers {
+			var code int
+			number, body, _ := strings.Cut(answer, " ")
+			_, err := fmt.Sscan(number, &code)
+			require.NoError(t, err)
+			assert.Equal(t, outcome, readCollectorAnswer(code, body, true).outcome(), answer)
+		}
+	}
+	// What could not be read whole is no success and no refusal.
+	for _, body := range []string{"", "OK", `{"success":false}`} {
+		assert.Equal(t, collectorUnknown, readCollectorAnswer(200, body, false).outcome(), body)
+	}
+	assert.Equal(t, collectorRejected, readCollectorAnswer(413, "", false).outcome())
+}
+
+// The table in the spec is the one the program uses.
+func TestCollectorRulesAreInTheSpec(t *testing.T) {
+	t.Parallel()
+	spec, err := os.ReadFile("../../docs/helix/01-frame/features/FEAT-010-evidence-submission-and-lifecycle.md")
+	require.NoError(t, err)
+	var table strings.Builder
+	for _, rule := range collectorRules {
+		fmt.Fprintf(&table, "| %s | %s |\n", rule.answer, rule.outcome)
+	}
+	assert.Contains(t, string(spec), table.String())
+}

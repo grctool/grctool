@@ -277,7 +277,7 @@ func TestBuildPackage_AnnotatedListAndZip(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(base, ".submitted", "hidden.txt"), []byte("no"), 0o644))
 		require.NoError(t, os.WriteFile(filepath.Join(base, "archive", "old.txt"), []byte("no"), 0o644))
 	}
-	zipPath := filepath.Join(dir, "out", "pkg.zip")
+	zipPath := filepath.Join(t.TempDir(), "out", "pkg.zip")
 	rows, err := BuildPackage(PackageInput{
 		DataDir:   dir,
 		Period:    "Q1-2026",
@@ -334,6 +334,7 @@ func TestBuildPackage_AnnotatedListAndZip(t *testing.T) {
 }
 
 func TestBuildPackage_FromCSVKeepsColumns(t *testing.T) {
+	out := t.TempDir()
 	dir := t.TempDir()
 	var cat Catalog
 	cat.Next = 1
@@ -346,10 +347,10 @@ func TestBuildPackage_FromCSVKeepsColumns(t *testing.T) {
 		Now: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC), Catalog: cat,
 		Tasks:     []Task{{Reference: "ET-0047", Interval: "quarterly"}},
 		FromCSV:   csvPath,
-		OutputZip: filepath.Join(dir, "pkg.zip"),
+		OutputZip: filepath.Join(out, "pkg.zip"),
 	})
 	require.NoError(t, err)
-	body, err := os.ReadFile(filepath.Join(dir, "pkg.csv"))
+	body, err := os.ReadFile(filepath.Join(out, "pkg.csv"))
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "ask,owner,included_summary")
 	assert.Contains(t, string(body), "access reviews,ada,")
@@ -492,7 +493,7 @@ func TestBuildPackage_CopiesGenerationDirectory(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(base, ".submitted"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(base, "raw.txt"), []byte("kept"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(base, ".submitted", "hidden.txt"), []byte("no"), 0o644))
-	zipPath := filepath.Join(dir, "pkg.zip")
+	zipPath := filepath.Join(t.TempDir(), "pkg.zip")
 	rows, err := BuildPackage(PackageInput{
 		DataDir:   dir,
 		Period:    "Q1-2026",
@@ -529,7 +530,7 @@ func TestBuildPackage_UnmatchedRowUsesRowNumber(t *testing.T) {
 		Now:       time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC),
 		Catalog:   cat,
 		FromCSV:   csvPath,
-		OutputZip: filepath.Join(dir, "pkg.zip"),
+		OutputZip: filepath.Join(t.TempDir(), "pkg.zip"),
 	})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)

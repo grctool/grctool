@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/httpretry"
+	"github.com/grctool/grctool/internal/logger"
 )
 
 // ScraperClient implements AccountableHQClient by scraping the web UI.
@@ -89,7 +90,7 @@ func (c *ScraperClient) Login(ctx context.Context, username, password string) er
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("login request: %w", err)
+		return fmt.Errorf("login request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 	if _, drainErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10)); drainErr != nil {

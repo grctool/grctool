@@ -74,8 +74,26 @@ func (vs *EvidenceValidationService) ValidateEvidence(req *EvidenceValidationReq
 	return vs.ValidateEvidenceFiles(req, files)
 }
 
-// ValidateEvidenceFiles validates a caller's stable snapshot of the evidence.
+// ValidateEvidenceFiles validates a caller's stable snapshot of the evidence and
+// saves the result.
 func (vs *EvidenceValidationService) ValidateEvidenceFiles(req *EvidenceValidationRequest, files []models.EvidenceFileRef) (*models.ValidationResult, error) {
+	result, err := vs.CheckEvidenceFiles(req, files)
+	if err == nil && req.ValidationMode != EvidenceValidationModeSkip {
+		vs.Save(result)
+	}
+	return result, err
+}
+
+// Save stores a result for evidence review to show.
+func (vs *EvidenceValidationService) Save(result *models.ValidationResult) {
+	if err := vs.storage.SaveValidationResult(result.TaskRef, result.Window, result); err != nil {
+		// Report the error but don't fail validation
+		fmt.Fprintf(os.Stderr, "Warning: failed to save validation result: %v\n", err)
+	}
+}
+
+// CheckEvidenceFiles runs the checks and writes nothing.
+func (vs *EvidenceValidationService) CheckEvidenceFiles(req *EvidenceValidationRequest, files []models.EvidenceFileRef) (*models.ValidationResult, error) {
 	result := &models.ValidationResult{
 		TaskRef:             req.TaskRef,
 		Window:              req.Window,
@@ -129,12 +147,6 @@ func (vs *EvidenceValidationService) ValidateEvidenceFiles(req *EvidenceValidati
 		result.Status = "warning"
 	} else {
 		result.Status = "passed"
-	}
-
-	// Save validation result
-	if err := vs.storage.SaveValidationResult(req.TaskRef, req.Window, result); err != nil {
-		// Log error but don't fail validation
-		fmt.Fprintf(os.Stderr, "Warning: failed to save validation result: %v\n", err)
 	}
 
 	return result, nil

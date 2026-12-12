@@ -38,6 +38,8 @@ func (h memHandle) unlock() error {
 	return nil
 }
 
+func (h memHandle) isFile(string) bool { return true }
+
 func lockFile(path string, timeout time.Duration) (handle, error) {
 	deadline := time.Now().Add(timeout)
 	for {

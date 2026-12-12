@@ -39,9 +39,9 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 ### Functional Requirements
 
-- FR-001: Evaluate evidence quality via `grctool evidence evaluate <task-id>`
+- FR-001: Evaluate evidence quality via `grctool evidence evaluate <task-id> --window <window>`
 - FR-002: Review evidence with human-readable assessment via `grctool evidence review <task-id>`. It suggests `evidence submit` only when Tugboat is set up (`tugboat.base_url` and `org_id`); otherwise it suggests `evidence package`
-- FR-003: Submit evidence to Tugboat Logic via `grctool evidence submit <task-id>`
+- FR-003: Submit evidence to Tugboat Logic via `grctool evidence submit <task-id> --window <window>`
 - FR-004: Configure collector URLs per evidence task via `grctool evidence setup <task-id> --collector-url <url>`
 - FR-005: Collector URL storage in `.grctool.yaml` under `tugboat.collector_urls`
 - FR-006: Support Tugboat task ID or GRCTool reference ID (`ET-NNNN` or numeric ID) for setup
@@ -56,7 +56,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - **Performance**: Evaluation and review complete within 30 seconds; submission within 10 seconds
 - **Security**: Custom Integration API credentials (username/password) stored securely in config; submission over HTTPS only
 - **Reliability**: Submission failures produce clear error messages with retry guidance; failed submissions do not mark evidence as submitted
-- **Auditability**: Complete submission history with timestamps, statuses, and response data preserved in `submission_history.json`
+- **Auditability**: Complete submission history with timestamps, statuses, and response data preserved per window in `.submission/history.yaml`
 
 ---
 
@@ -70,7 +70,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 **Acceptance Criteria:**
 
-- [x] `grctool evidence evaluate ET-0001` scores evidence on multiple dimensions
+- [x] `grctool evidence evaluate ET-0001 --window 2026-Q4` scores evidence on multiple dimensions
 - [x] Scoring dimensions include: completeness (requirements coverage), quality (reasoning, sources, specificity), readiness (submission-ready)
 - [x] Scores are numeric with clear pass/fail thresholds
 - [x] Specific recommendations for improvement when scores are below threshold
@@ -87,6 +87,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - [x] `grctool evidence review ET-0001` displays evidence with review context
 - [x] Review shows: evidence content, quality scores, related controls addressed, sources cited
 - [x] Assessment includes specific strengths and weaknesses
+- [x] Only a stored evaluation makes evidence ready. Without one the review says `NOT EVALUATED` and gives the command (`TestReviewB18_UnevaluatedEvidenceIsNotReady`)
 - [ ] Output format is human-readable markdown suitable for sharing with auditors (the review is a plain text report, not Markdown)
 
 ### US-103: Configure Collector URL [FEAT-010]
@@ -112,10 +113,16 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 **Acceptance Criteria:**
 
-- [x] `grctool evidence submit ET-0001` submits evidence to the configured collector URL
+- [x] `grctool evidence submit ET-0001 --window 2026-Q4` submits evidence to the configured collector URL
 - [x] Pre-submission validation checks evidence exists and collector URL is configured
 - [x] Submission uses Custom Evidence Integration API with HTTP Basic Auth
 - [x] Success/failure status is clearly reported
+- [x] Each file carries the date it was collected. A past window without a recorded date in it needs `--collected-date`, checked against the window; today's date is never sent for it (`TestReviewB3_UploadCarriesADateInItsWindow`)
+- [x] The same bytes sent again carry the date they were sent with before. `--collected-date` overrides it, and the output names both dates when they differ (`TestRecheckM5_SameBytesKeepTheirDate`)
+- [x] A recorded date counts only for the bytes it was recorded for, when the record has a checksum. `evidence-writer` and `evidence update` record one for every file they write (`TestRecheckM6_*`)
+- [x] `--dry-run` shows the files, dates and refusals of the run with the same flags, and changes no evidence or submission record (`TestRecheckS1_PreviewIsTheRun`)
+- [x] A file is accepted only on a clear success: see *What a Collector's Answer Means* (`TestReviewB4_*`, `TestRecheckM1_AnswersAreReadByOneTable`)
+- [x] A changed collector address is reported, and nothing is sent to it without `--force`. Only a digest of the address is recorded (`TestReviewB17_ChangedCollectorNeedsForce`, `TestRecheckM3_LatestOutcomeHereCounts`, `TestRecheckM4_EveryPathAndQueryIsItsOwnAddress`)
 - [x] Submission metadata (timestamp, status, response) recorded in the window’s `.submission/history.yaml`
 - [x] Failed submissions produce actionable error messages
 
@@ -127,7 +134,7 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 
 **Acceptance Criteria:**
 
-- [x] Each submission attempt is recorded with timestamp, status, and response
+- [x] Each submission attempt is recorded with timestamp, status, and response. An accepted file keeps the collector's message, status and ID, with credentials removed (`TestReviewB16_CollectorAnswerIsRecorded`)
 - [x] History is stored per task and window in `.submission/history.yaml`
 - [x] History is append-only — previous entries are never modified
 - [x] History includes both successful and failed submission attempts
@@ -153,9 +160,56 @@ Generated evidence is only valuable if it can be validated, reviewed, and submit
 - Collector URL not configured for task: Submit fails with clear message directing to `evidence setup`
 - Tugboat API returns authentication error: Fail with message to check `tugboat.username` and `tugboat.password` in config
 - Evidence file missing or empty: Validation catches before submission attempt
-- Network error during submission: Submission recorded as failed in history; retryable
+- Network error, timeout or HTTP 5xx after the file was sent: recorded as unknown, because it may have arrived. Not sent again without `--force`. HTTP 4xx is recorded as failed, unless its body says yes; retryable
+- A window folder whose records (collection plan, generation metadata, submission, history) name another task or window: not scored, reviewed, packaged or submitted. The message names the record and how to settle it. v0.0.5 folders without such records are used (`TestReviewB1_*`, `TestReviewB2_*`)
 - Collector URL format invalid: Validation rejects during `evidence setup`
-- Submission succeeds but Tugboat returns unexpected response: Log response, mark as submitted, warn about unexpected format
+- Tugboat returns an unclear response (HTTP 202, `pending`, null or unreadable): recorded as unknown, with what it said
+
+---
+
+## What a Collector's Answer Means
+
+Every answer to an upload is read by this table, in `internal/tugboat/collector_answer.go`. The first row that applies counts. Accepted and unknown files are not sent again without `--force`. A rejected file is sent again by the next run, so only HTTP 4xx is a rejection: a success code with a no in its body leaves open what the collector kept.
+
+| Answer | Outcome |
+|--------|---------|
+| The answer was cut off or is too long to read, and is not HTTP 4xx | unknown |
+| HTTP 4xx that does not say yes | rejected |
+| HTTP 200 or 201 with an empty body | accepted |
+| HTTP 200 or 201 that says yes, with nothing that says no, waits or is unclear | accepted |
+| HTTP 201 with a JSON object that has no success, status, message or error, also not in an inner object | accepted |
+| Anything else: HTTP 200 that says no, HTTP 202, any other code, a redirect, a contradiction, broken JSON, or text that is neither | unknown |
+
+- **Yes**: `success` is true; `status`, a one-word message, or an answer of one word is `accepted`, `success`, `succeeded`, `successful`, `ok`, `created`, `received`, `submitted`, `complete` or `completed`.
+- **No**: `success` is false; the same places hold `failed`, `failure`, `error`, `errors`, `rejected`, `invalid`, `denied`, `refused` or `unsuccessful`; a text starts with `error:` or `failure:`; or `error` or `errors` holds something. An error field is judged by its type and length: null, false, zero, a blank text and an empty list or object hold nothing.
+- **Unclear**: any other `success` or `status`, or a one-word message such as `pending`. Also a message with a word such as `not`, `failed` or `pending`, and text that starts like JSON or a web page but is not a JSON object or text value.
+- Field names are read without regard to letter case, and a repeated field counts each time. A no, or a `pending`, `queued`, `processing` or `unknown`, in an inner object or list keeps a success from being clear. A yes there is not a success. `detail` is read like `message`.
+
+A connection that breaks after the file was sent is unknown too.
+
+---
+
+## What Counts as Sent
+
+A receipt is a recorded upload that was accepted or is unknown. It belongs to one collector address, file name and SHA-256 checksum. For each file of a run, its latest receipt at the configured address counts:
+
+| Latest receipt at this address | Ordinary run | `--force` |
+|--------------------------------|--------------|-----------|
+| accepted | skipped | sent again when every eligible file is accepted here |
+| unknown | not sent, reported as unknown | sent |
+| none, but one at another address | not sent, reported | sent |
+| none | sent | sent |
+
+- An upload accepted at another address is never reported as accepted here.
+- A refused upload leaves no receipt. One from before still counts. An edited file has none.
+- Two addresses are the same when they differ only in the letter case of scheme and host, or in a default port (80 for `http`, 443 for `https`). Path and query count exactly as written, with every slash.
+- When the latest receipt of the window is for another address and a file has none for this one, an ordinary run stops before it sends anything.
+- Receipts from v0.0.5, and others without an address, count for any address, until a later upload of the same bytes records one.
+- The eligible files are those of the window and, for names no longer in it, the newest submitted copies. A copy that no longer has the bytes that were sent is not sent again.
+
+The date sent with a file is the first of these that lies in the window: `--collected-date`; the date last sent with the same name and bytes; the date recorded when those bytes were written; today.
+
+The type and size of every file are checked before the first one is sent.
 
 ---
 

@@ -359,7 +359,7 @@ func (get *GitHubEnhancedTool) searchCommits(ctx context.Context, query, since s
 
 	resp, err := get.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -403,7 +403,7 @@ func (get *GitHubEnhancedTool) searchWorkflows(ctx context.Context, query, since
 
 	resp, err := get.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 
@@ -461,7 +461,7 @@ func (get *GitHubEnhancedTool) searchIssues(ctx context.Context, query, since st
 
 	resp, err := get.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to make request: %w", err)
+		return nil, fmt.Errorf("failed to make request: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

@@ -36,6 +36,8 @@ type downloadFixture struct {
 	paths   map[string]http.HandlerFunc
 	hits    map[string]int
 	periods []string
+	// anyPeriod answers every period query with everything.
+	anyPeriod bool
 }
 
 func newDownloadFixture(t *testing.T) (*downloadFixture, string) {
@@ -70,7 +72,7 @@ func (f *downloadFixture) serve(w http.ResponseWriter, r *http.Request) {
 		from, through, _ := strings.Cut(period, ",")
 		items := make([]tugboat.EvidenceAttachment, 0, len(f.items))
 		for _, item := range f.items {
-			if (from == "" || item.Collected >= from) && (through == "" || item.Collected <= through) {
+			if f.anyPeriod || (from == "" || item.Collected >= from) && (through == "" || item.Collected <= through) {
 				items = append(items, item)
 			}
 		}
@@ -411,15 +413,18 @@ func TestEvidenceDownload_ProviderReceivesCurrentObservationPeriod(t *testing.T)
 	f.mu.Lock()
 	f.items[0].Collected = "2026-08-01"
 	f.mu.Unlock()
+	// One day more than the range: the service compares times, so the last day
+	// asked for would be cut short.
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
 	tests := []struct {
 		args []string
 		want string
 	}{
-		{[]string{"--window", "2026-Q3"}, "2026-07-01,2026-09-30"},
-		{[]string{"--start-date", "2026-01-01", "--end-date", "2026-12-31"}, "2026-01-01,2026-12-31"},
-		{[]string{"--end-date", "2026-09-30"}, "2013-01-01,2026-09-30"},
-		{[]string{"--start-date", "2026-01-01"}, "2026-01-01," + time.Now().UTC().Format(time.DateOnly)},
-		{nil, "2013-01-01," + time.Now().UTC().Format(time.DateOnly)},
+		{[]string{"--window", "2026-Q3"}, "2026-07-01,2026-10-01"},
+		{[]string{"--start-date", "2026-01-01", "--end-date", "2026-12-31"}, "2026-01-01,2027-01-01"},
+		{[]string{"--end-date", "2026-09-30"}, "2013-01-01,2026-10-01"},
+		{[]string{"--start-date", "2026-01-01"}, "2026-01-01," + tomorrow},
+		{nil, "2013-01-01," + tomorrow},
 	}
 	for _, tt := range tests {
 		out := assertDownloadCommand(t, dir, append([]string{"download", "ET-0001", "--list-only"}, tt.args...)...)

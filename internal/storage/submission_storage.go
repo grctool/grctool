@@ -145,6 +145,12 @@ func (us *Storage) LoadSubmission(taskRef, window string) (*models.EvidenceSubmi
 	return us.LoadSubmissionFromSubfolder(taskRef, window, "")
 }
 
+// PeekSubmission is LoadSubmission for a caller that must not write anything, not
+// even a lock file. Records are replaced whole, so what it reads is complete.
+func (us *Storage) PeekSubmission(taskRef, window string) (*models.EvidenceSubmission, error) {
+	return us.loadMergedSubmission(taskRef, window)
+}
+
 // LoadSubmissionFromSubfolder loads submission metadata from a window subfolder.
 func (us *Storage) LoadSubmissionFromSubfolder(taskRef, window, subfolder string) (_ *models.EvidenceSubmission, resultErr error) {
 	lock, err := us.lockSubmissionMetadata(taskRef, window, subfolder)

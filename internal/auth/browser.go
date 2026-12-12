@@ -109,7 +109,7 @@ func ValidateCredentials(ctx context.Context, baseURL string, creds *AuthCredent
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("validation request failed: %w", err)
+		return fmt.Errorf("validation request failed: %w", logger.SafeError(err))
 	}
 	defer resp.Body.Close()
 

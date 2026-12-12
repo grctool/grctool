@@ -28,6 +28,7 @@ package filelock
 import (
 	"errors"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -39,8 +40,9 @@ var ErrTimeout = errors.New("timed out waiting for lock")
 
 // Lock is a held lock. Release it exactly once.
 type Lock struct {
-	path string
-	h    handle
+	path      string
+	h         handle
+	temporary bool
 }
 
 // Path returns the lock file path.
@@ -57,6 +59,26 @@ func Acquire(path string, timeout time.Duration) (*Lock, error) {
 	return &Lock{path: path, h: h}, nil
 }
 
+// AcquireTemporary is Acquire for a lock file that stands in a folder of the
+// user's: Release removes the file. A waiter that then holds a lock on the
+// removed file takes the lock again on the one that others now use.
+func AcquireTemporary(path string, timeout time.Duration) (*Lock, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		l, err := Acquire(path, time.Until(deadline))
+		if err != nil {
+			return nil, err
+		}
+		if l.h.isFile(path) {
+			l.temporary = true
+			return l, nil
+		}
+		if err := l.Release(); err != nil {
+			return nil, err
+		}
+	}
+}
+
 // Release drops the lock. It is safe to call on a nil Lock.
 func (l *Lock) Release() error {
 	if l == nil || l.h == nil {
@@ -64,7 +86,14 @@ func (l *Lock) Release() error {
 	}
 	h := l.h
 	l.h = nil
-	if err := h.unlock(); err != nil {
+	var removeErr error
+	if l.temporary {
+		// Removed while still held, so that nobody else's lock file goes.
+		if removeErr = os.Remove(l.path); errors.Is(removeErr, os.ErrNotExist) {
+			removeErr = nil
+		}
+	}
+	if err := errors.Join(h.unlock(), removeErr); err != nil {
 		return fmt.Errorf("releasing lock %s: %w", l.path, err)
 	}
 	return nil
@@ -87,4 +116,8 @@ func With(path string, timeout time.Duration, fn func() error) (result error) {
 	return fn()
 }
 
-type handle interface{ unlock() error }
+type handle interface {
+	unlock() error
+	// isFile reports whether path still names the locked file.
+	isFile(path string) bool
+}

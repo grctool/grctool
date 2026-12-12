@@ -231,7 +231,7 @@ func (c *Client) makeRequest(ctx context.Context, method, endpoint string, body 
 	// Make request
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, fmt.Errorf("request failed: %w", logger.SafeError(err))
 	}
 
 	return resp, nil
@@ -246,24 +246,12 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
 
-	// Log raw API response for debugging if debug logging is enabled
-	if c.logger != nil && strings.Contains(resp.Request.URL.Path, "policy") {
-		bodyLen := len(body)
-		previewLen := 1000
-		if bodyLen < previewLen {
-			previewLen = bodyLen
-		}
-		c.logger.Debug("Raw API response body",
-			logger.String("url", resp.Request.URL.Path),
-			logger.String("body_preview", string(body[:previewLen])))
-	}
-
 	// Check for HTTP errors. A redirect left here answered a write.
 	if resp.StatusCode >= 300 {
-		text := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))
+		text := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, c.cleanAnswer(string(body), ""))
 		var apiResp APIResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.Error != nil {
-			text = fmt.Sprintf("API error %s: %s", apiResp.Error.Code, apiResp.Error.Message)
+			text = fmt.Sprintf("API error %s: %s", apiResp.Error.Code, c.cleanAnswer(apiResp.Error.Message, ""))
 		}
 		return &statusError{code: resp.StatusCode, text: text}
 	}
@@ -420,9 +408,9 @@ func (c *Client) makeEvidenceRequest(ctx context.Context, method, endpoint strin
 			err = requestErr.Err
 		}
 		if wroteRequest.Load() || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, fmt.Errorf("%w: %v", interfaces.ErrUploadOutcomeUnknown, err)
+			return nil, fmt.Errorf("%w: %v", interfaces.ErrUploadOutcomeUnknown, logger.SafeError(err))
 		}
-		return nil, fmt.Errorf("collector request failed: %w", err)
+		return nil, fmt.Errorf("collector request failed: %w", logger.SafeError(err))
 	}
 
 	return resp, nil

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -49,6 +50,7 @@ var (
 	// LegacyDirRegex matches <ref>_<name>.
 	LegacyDirRegex  = regexp.MustCompile(`(?s)^(ET-\d{4,})_(.+)$`)
 	lastRefDirRegex = regexp.MustCompile(`(?s)^(.*)_(ET-\d{4,})_(.+)$`)
+	typedRefRegex   = regexp.MustCompile(`(?i)^ET-?(\d+)$`)
 	taskIDRegex     = regexp.MustCompile(`^(\d+|local-[0-9A-Za-z]+)$`)
 )
 
@@ -139,6 +141,8 @@ type folderOwner struct {
 	ref     string
 	form    FolderForm
 	unclear UnclearTaskFolder
+	// misplaced are the folder's windows whose records name another window.
+	misplaced map[string]MisplacedWindow
 }
 
 var (
@@ -241,25 +245,46 @@ func loadTaskRecords(evidenceRoot string) TaskRecords {
 	return records
 }
 
-// recordedTasks returns the tasks grctool recorded inside a folder, each with
-// the places that record it. Missing or damaged metadata says nothing.
-func recordedTasks(folder string) map[string][]string {
-	found := map[string][]string{}
+// folderRecord is one file grctool wrote inside a window folder, with the task
+// and the window that file names.
+type folderRecord struct {
+	window string // the window folder it is in
+	file   string // its path under the task folder
+	ref    string
+	names  string // the window it names
+}
+
+// windowRecordFiles are the files in a window folder that name their task and
+// window.
+var windowRecordFiles = func() []string {
+	files := []string{"collection_plan_metadata.yaml"}
+	for _, dir := range []string{"", SubfolderSubmitted, SubfolderArchive} {
+		files = append(files,
+			filepath.Join(dir, ".generation", "metadata.yaml"),
+			filepath.Join(dir, ".submission", "submission.yaml"),
+			filepath.Join(dir, ".submission", "history.yaml"))
+	}
+	return files
+}()
+
+// folderRecords returns what grctool recorded inside a folder. Missing or
+// damaged records say nothing.
+func folderRecords(folder string, records func() TaskRecords) []folderRecord {
 	windows, err := os.ReadDir(folder)
 	if err != nil {
-		return found
+		return nil
 	}
+	var found []folderRecord
 	for _, window := range windows {
 		if strings.HasPrefix(window.Name(), ".") {
 			continue
 		}
-		dir := filepath.Join(folder, window.Name())
-		for _, rel := range []string{
-			filepath.Join(".generation", "metadata.yaml"),
-			filepath.Join(SubfolderSubmitted, ".generation", "metadata.yaml"),
-			"collection_plan_metadata.yaml",
-		} {
-			path := filepath.Join(dir, rel)
+		for _, rel := range windowRecordFiles {
+			file := filepath.Join(window.Name(), rel)
+			path := filepath.Join(folder, file)
+			if _, err := os.Stat(path); err != nil {
+				continue
+			}
 			if err := CheckEvidenceLinks(filepath.Dir(folder), path); err != nil {
 				continue
 			}
@@ -269,18 +294,90 @@ func recordedTasks(folder string) map[string][]string {
 			}
 			var meta struct {
 				TaskRef string `yaml:"task_ref"`
+				Window  string `yaml:"window"`
 			}
 			if yaml.Unmarshal(data, &meta) != nil {
 				continue
 			}
-			ref := strings.TrimSpace(meta.TaskRef)
-			if ref == "" || strings.ContainsAny(ref, "/\\\n") {
-				continue
+			record := folderRecord{window: window.Name(), file: filepath.ToSlash(file),
+				ref: recordedRef(meta.TaskRef, records), names: strings.TrimSpace(meta.Window)}
+			if strings.ContainsAny(record.names, "/\\\n") {
+				record.names = ""
 			}
-			if !slices.Contains(found[ref], window.Name()) {
-				found[ref] = append(found[ref], window.Name())
+			if record.ref != "" || record.names != "" {
+				found = append(found, record)
 			}
 		}
+	}
+	return found
+}
+
+// recordedRef is the task a record names. v0.0.5 recorded a submission under
+// whatever the user typed, such as the task's ID. One that no task record
+// explains names no task.
+func recordedRef(ref string, records func() TaskRecords) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" || strings.ContainsAny(ref, "/\\\n") {
+		return ""
+	}
+	if refOnlyRegex.MatchString(ref) {
+		return ref
+	}
+	if _, ok := records()[ref]; ok {
+		return ref
+	}
+	for known, record := range records() {
+		if record.IDs[ref] {
+			return known
+		}
+	}
+	if m := typedRefRegex.FindStringSubmatch(ref); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			padded := fmt.Sprintf("ET-%04d", n)
+			if _, ok := records()[padded]; ok {
+				return padded
+			}
+		}
+	}
+	if strings.Trim(ref, "0123456789") == "" {
+		return ""
+	}
+	return ref
+}
+
+// MisplacedWindow is a window folder whose own records name another window.
+type MisplacedWindow struct {
+	Path    string
+	Window  string
+	Records []string // "<file> says <window>"
+	Named   []string // the windows the records name
+}
+
+// Error says which files disagree and how to settle it.
+func (m MisplacedWindow) Error() string {
+	remedy := "If the evidence is from " + strings.Join(m.Named, " or ") + ", move the files there."
+	if len(m.Named) == 1 {
+		remedy = fmt.Sprintf("If the evidence is from %s, move the folder to %q.",
+			m.Named[0], filepath.Join(filepath.Dir(m.Path), m.Named[0]))
+	}
+	return fmt.Sprintf("the evidence folder %q is not used for %s: %s. %s If it really is from %s, move those records out of the evidence folder",
+		m.Path, m.Window, strings.Join(m.Records, "; "), remedy, m.Window)
+}
+
+// misplacedWindows finds the window folders whose records name another window.
+func misplacedWindows(path string, records []folderRecord) map[string]MisplacedWindow {
+	found := map[string]MisplacedWindow{}
+	for _, record := range records {
+		if record.names == "" || strings.EqualFold(record.names, record.window) {
+			continue
+		}
+		window := found[record.window]
+		window.Path, window.Window = filepath.Join(path, record.window), record.window
+		window.Records = append(window.Records, record.file+" says "+record.names)
+		if !slices.Contains(window.Named, record.names) {
+			window.Named = append(window.Named, record.names)
+		}
+		found[record.window] = window
 	}
 	return found
 }
@@ -289,14 +386,32 @@ func recordedTasks(folder string) map[string][]string {
 // It reads the folder each time it is asked. A folder whose name says one task
 // and whose files record another is unclear, like one that records two.
 func ownerOf(evidenceRoot, name string, records func() TaskRecords) folderOwner {
+	path := filepath.Join(evidenceRoot, name)
+	var inside []folderRecord
+	if info, err := os.Lstat(path); err == nil && info.IsDir() && !strings.HasPrefix(name, ".") {
+		inside = folderRecords(path, records)
+	}
+	owner := ownerByRecords(path, name, inside, records)
+	if owner.form != UnclearFolder {
+		owner.misplaced = misplacedWindows(path, inside)
+	}
+	return owner
+}
+
+func ownerByRecords(path, name string, inside []folderRecord, records func() TaskRecords) folderOwner {
 	if strings.HasPrefix(name, ".") {
 		return folderOwner{form: NotTaskFolder}
 	}
-	path := filepath.Join(evidenceRoot, name)
 	named, nameForm, candidates := readName(name, records)
-	var recorded map[string][]string
-	if info, err := os.Lstat(path); err == nil && info.IsDir() {
-		recorded = recordedTasks(path)
+	recorded, files := map[string][]string{}, map[string][]string{}
+	for _, record := range inside {
+		if record.ref == "" {
+			continue
+		}
+		if !slices.Contains(recorded[record.ref], record.window) {
+			recorded[record.ref] = append(recorded[record.ref], record.window)
+		}
+		files[record.ref] = append(files[record.ref], record.file)
 	}
 
 	if len(recorded) == 0 {
@@ -332,8 +447,11 @@ func ownerOf(evidenceRoot, name string, records func() TaskRecords) folderOwner 
 		remedy := "Move each window into evidence/<ref>/ of the task it records."
 		for _, count := range places {
 			if count > 1 {
-				remedy = "In the window that records two tasks, delete the metadata naming the wrong one, then move each window into evidence/<ref>/ of its task."
+				remedy = "In the window that records two tasks, move the records naming the wrong one out of the evidence folder, then move each window into evidence/<ref>/ of its task."
 			}
+		}
+		for _, ref := range refs {
+			remedy += fmt.Sprintf(" %s is named in %s.", ref, strings.Join(files[ref], ", "))
 		}
 		all := slices.Clone(refs)
 		if named != "" {
@@ -362,7 +480,7 @@ func ownerOf(evidenceRoot, name string, records func() TaskRecords) folderOwner 
 	said := strings.Join(candidates, " or ")
 	return unclear(
 		fmt.Sprintf("its name says %s but its files record %s", said, says[0]),
-		fmt.Sprintf("If the files are %s's, move its window folders into evidence/%s/. If they are not, delete the metadata naming %s (.generation/metadata.yaml and collection_plan_metadata.yaml).", ref, ref, ref),
+		fmt.Sprintf("If the files are %s's, move its window folders into evidence/%s/. If they are not, move the records naming %s out of the evidence folder (%s).", ref, ref, ref, strings.Join(files[ref], ", ")),
 		append(candidates, ref))
 }
 
@@ -499,6 +617,36 @@ func (f Folders) TaskDirs(taskRef string) []string {
 		dirs[i] = filepath.Join(f.root, name)
 	}
 	return dirs
+}
+
+// WindowDirs returns the existing directories that hold one window of a task, in
+// the order of TaskDirs. A directory whose records name another window is
+// reported on stderr and left out.
+func (f Folders) WindowDirs(taskRef, window string) []string {
+	var dirs []string
+	for _, dir := range f.TaskDirs(taskRef) {
+		if misplaced, is := f.owners[filepath.Base(dir)].misplaced[window]; is {
+			warnOnce(misplaced.Error())
+			continue
+		}
+		path := filepath.Join(dir, window)
+		if _, err := os.Lstat(path); err == nil {
+			dirs = append(dirs, path)
+		}
+	}
+	return dirs
+}
+
+// Misplaced lists the task's folders for a window whose records name another
+// window.
+func (f Folders) Misplaced(taskRef, window string) []MisplacedWindow {
+	var out []MisplacedWindow
+	for _, dir := range f.TaskDirs(taskRef) {
+		if misplaced, is := f.owners[filepath.Base(dir)].misplaced[window]; is {
+			out = append(out, misplaced)
+		}
+	}
+	return out
 }
 
 // EvidenceTaskDirs is Folders.TaskDirs of the evidence root as it is now.

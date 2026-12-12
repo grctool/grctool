@@ -64,6 +64,7 @@ type CollectionPlan struct {
 // EvidenceEntry represents a single evidence file in the collection plan
 type EvidenceEntry struct {
 	Filename          string    `json:"filename" yaml:"filename"`
+	Checksum          string    `json:"checksum,omitempty" yaml:"checksum,omitempty"` // "sha256:abc123...", of the file as it was written
 	Title             string    `json:"title" yaml:"title"`
 	Source            string    `json:"source" yaml:"source"`
 	ControlsSatisfied []string  `json:"controls_satisfied" yaml:"controls_satisfied"`

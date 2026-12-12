@@ -109,7 +109,7 @@ func displayStoredEvaluation(cmd *cobra.Command, rec requests.Collection, outOfD
 	return &models.ValidationResult{
 		Status:             status,
 		CompletenessScore:  result.OverallScore,
-		ReadyForSubmission: result.OverallStatus == models.EvaluationPass,
+		ReadyForSubmission: result.Passed(),
 		Errors:             convertIssuesToValidationErrors(result.Issues),
 	}
 }
@@ -193,14 +193,12 @@ func shellWord(value string) string {
 }
 
 // displayEvidenceSources names what the evidence was collected from.
-func displayEvidenceSources(cmd *cobra.Command, windowDir string, rec requests.Collection, hasRecord bool) {
+func displayEvidenceSources(cmd *cobra.Command, windowDir string, rec requests.Collection, hasRecord bool, collected string) {
 	cmd.Println("🔎 SOURCES")
 	cmd.Println(strings.Repeat("─", 67))
 	found := false
+	cmd.Printf("  Collected: %s\n", collected)
 	if hasRecord {
-		if !rec.CollectedAt.IsZero() {
-			cmd.Printf("  Collected: %s\n", rec.CollectedAt.UTC().Format("2006-01-02T15:04:05Z"))
-		}
 		for _, run := range rec.ToolRuns {
 			found = true
 			line := "  • " + run.Name

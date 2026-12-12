@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -136,7 +137,41 @@ func TestCrashedHolderReleasesLock(t *testing.T) {
 
 type failingUnlock struct{ err error }
 
-func (h failingUnlock) unlock() error { return h.err }
+func (h failingUnlock) unlock() error      { return h.err }
+func (h failingUnlock) isFile(string) bool { return true }
+
+// The file goes when the lock does, and a waiter on the removed file still
+// shares one lock with a run that comes later.
+func TestTemporaryLockRemovesItsFileAndStillExcludes(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.lock")
+	var holders, worst atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				l, err := AcquireTemporary(p, 30*time.Second)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if n := holders.Add(1); n > 1 {
+					worst.Store(n)
+				}
+				holders.Add(-1)
+				if err := l.Release(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if worst.Load() > 1 {
+		t.Fatalf("%d holders at once", worst.Load())
+	}
+	if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the lock file is still there: %v", err)
+	}
+}
 
 func TestReleaseIntoPreservesBothErrors(t *testing.T) {
 	operationErr := errors.New("operation failed")
