@@ -18,6 +18,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,9 +74,8 @@ func (s *StorageReadTool) GetClaudeToolDefinition() models.ClaudeTool {
 }
 
 // Execute runs the storage read tool
-func (s *StorageReadTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	s.logger.Info("Starting storage read operation",
-		logger.Field{Key: "params", Value: params})
+func (s *StorageReadTool) Execute(ctx context.Context, params map[string]interface{}) (_ string, _ *models.EvidenceSource, err error) {
+	s.logger.Info("Starting storage read operation")
 
 	// Parse parameters
 	path, ok := params["path"].(string)
@@ -91,9 +91,14 @@ func (s *StorageReadTool) Execute(ctx context.Context, params map[string]interfa
 	if err != nil {
 		return "", nil, fmt.Errorf("invalid path: %w", err)
 	}
+	root, relative, err := openStorageRoot(s.config.Storage.DataDir, cleanPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to access file: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 
 	// Check if file exists
-	fileInfo, err := os.Stat(cleanPath)
+	fileInfo, err := root.Stat(relative)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil, fmt.Errorf("file does not exist: %s", cleanPath)
@@ -107,7 +112,7 @@ func (s *StorageReadTool) Execute(ctx context.Context, params map[string]interfa
 	}
 
 	// Read file content
-	content, err := os.ReadFile(cleanPath)
+	content, err := root.ReadFile(relative)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to read file: %w", err)
 	}
@@ -121,8 +126,7 @@ func (s *StorageReadTool) Execute(ctx context.Context, params map[string]interfa
 	parsedContent, err := s.parseContent(string(content), format)
 	if err != nil {
 		s.logger.Warn("Failed to parse content, returning raw content",
-			logger.Field{Key: "format", Value: format},
-			logger.Field{Key: "error", Value: err})
+			logger.Field{Key: "format", Value: format})
 		// Return raw content if parsing fails
 		parsedContent = string(content)
 	}
@@ -244,9 +248,8 @@ func (s *StorageWriteTool) GetClaudeToolDefinition() models.ClaudeTool {
 }
 
 // Execute runs the storage write tool
-func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interface{}) (string, *models.EvidenceSource, error) {
-	s.logger.Info("Starting storage write operation",
-		logger.Field{Key: "params", Value: params})
+func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interface{}) (_ string, _ *models.EvidenceSource, err error) {
+	s.logger.Info("Starting storage write operation")
 
 	// Parse parameters
 	path, ok := params["path"].(string)
@@ -280,15 +283,23 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 	formattedContent, err := s.formatContent(content, format)
 	if err != nil {
 		s.logger.Warn("Failed to format content, using raw content",
-			logger.Field{Key: "format", Value: format},
-			logger.Field{Key: "error", Value: err})
+			logger.Field{Key: "format", Value: format})
 		formattedContent = content
 	}
 
 	// Create parent directories if needed
 	if createDirs {
-		parentDir := filepath.Dir(cleanPath)
-		if mkdirErr := os.MkdirAll(parentDir, 0700); mkdirErr != nil {
+		if mkdirErr := os.MkdirAll(filepath.Clean(s.config.Storage.DataDir), 0700); mkdirErr != nil {
+			return "", nil, fmt.Errorf("failed to create parent directories: %w", mkdirErr)
+		}
+	}
+	root, relative, err := openStorageRoot(s.config.Storage.DataDir, cleanPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to write file: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if createDirs {
+		if mkdirErr := root.MkdirAll(filepath.Dir(relative), 0700); mkdirErr != nil {
 			return "", nil, fmt.Errorf("failed to create parent directories: %w", mkdirErr)
 		}
 	}
@@ -296,18 +307,18 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 	// Check if file exists for backup/overwrite handling
 	var existedBefore bool
 	var originalSize int64
-	if fileInfo, statErr := os.Stat(cleanPath); statErr == nil {
+	if fileInfo, statErr := root.Stat(relative); statErr == nil {
 		existedBefore = true
 		originalSize = fileInfo.Size()
 	}
 
 	// Write content to file
-	if writeErr := os.WriteFile(cleanPath, []byte(formattedContent), 0600); writeErr != nil {
+	if writeErr := writeStorageFile(root, relative, formattedContent); writeErr != nil {
 		return "", nil, fmt.Errorf("failed to write file: %w", writeErr)
 	}
 
 	// Verify write was successful
-	if verifyInfo, verifyErr := os.Stat(cleanPath); verifyErr != nil {
+	if verifyInfo, verifyErr := root.Stat(relative); verifyErr != nil {
 		return "", nil, fmt.Errorf("failed to verify written file: %w", verifyErr)
 	} else {
 		if verifyInfo.Size() != int64(len(formattedContent)) {
@@ -358,6 +369,35 @@ func (s *StorageWriteTool) Execute(ctx context.Context, params map[string]interf
 		logger.Field{Key: "existed_before", Value: existedBefore})
 
 	return string(responseJSON), source, nil
+}
+
+func openStorageRoot(dataDir, absolutePath string) (*os.Root, string, error) {
+	dir, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, "", err
+	}
+	relative, err := filepath.Rel(dir, absolutePath)
+	if err != nil {
+		return nil, "", err
+	}
+	root, err := os.OpenRoot(dir)
+	return root, relative, err
+}
+
+func writeStorageFile(root *os.Root, relative, content string) (err error) {
+	file, err := root.OpenFile(relative, os.O_WRONLY|os.O_CREATE, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	if err := file.Chmod(0600); err != nil {
+		return err
+	}
+	if err := file.Truncate(0); err != nil {
+		return err
+	}
+	_, err = file.WriteString(content)
+	return err
 }
 
 // Name returns the tool name
@@ -417,7 +457,8 @@ func validateAndCleanPath(path, dataDir string) (string, error) {
 	}
 
 	// Ensure the path is within the data directory
-	if !strings.HasPrefix(absCleanPath, absDataDir) {
+	relative, err := filepath.Rel(absDataDir, absCleanPath)
+	if err != nil || !filepath.IsLocal(relative) {
 		return "", fmt.Errorf("path outside data directory: %s", absCleanPath)
 	}
 

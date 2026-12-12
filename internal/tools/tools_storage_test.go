@@ -56,6 +56,32 @@ func TestValidateAndCleanPath(t *testing.T) {
 	})
 }
 
+func TestStorageToolsRejectPathsOutsideDataRoot(t *testing.T) {
+	base := t.TempDir()
+	dataDir := filepath.Join(base, "data")
+	sibling := filepath.Join(base, "data-neighbor")
+	require.NoError(t, os.Mkdir(dataDir, 0700))
+	require.NoError(t, os.Mkdir(sibling, 0700))
+	outside := filepath.Join(sibling, "file.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("outside"), 0600))
+	link := filepath.Join(dataDir, "link.txt")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	cfg := newTestConfig(dataDir)
+	read := NewStorageReadTool(cfg, testhelpers.NewStubLogger())
+	write := NewStorageWriteTool(cfg, testhelpers.NewStubLogger())
+	for _, path := range []string{outside, link} {
+		_, _, err := read.Execute(context.Background(), map[string]interface{}{"path": path})
+		require.Error(t, err)
+		_, _, err = write.Execute(context.Background(), map[string]interface{}{"path": path, "content": "changed"})
+		require.Error(t, err)
+	}
+	data, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	require.Equal(t, "outside", string(data))
+}
+
 // ---------------------------------------------------------------------------
 // detectFormat (package-level helper)
 // ---------------------------------------------------------------------------
