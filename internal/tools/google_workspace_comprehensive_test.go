@@ -411,7 +411,9 @@ func TestGoogleWorkspaceErrorHandling(t *testing.T) {
 				// Always return valid token for auth
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			case "/timeout":
 				// Simulate timeout
 				time.Sleep(10 * time.Second)
@@ -419,15 +421,21 @@ func TestGoogleWorkspaceErrorHandling(t *testing.T) {
 			case "/rate-limit":
 				// Simulate rate limiting
 				w.WriteHeader(http.StatusTooManyRequests)
-				w.Write([]byte(`{"error": "Rate limit exceeded"}`))
+				if _, responseErr := w.Write([]byte(`{"error": "Rate limit exceeded"}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			case "/server-error":
 				// Simulate server error
 				w.WriteHeader(http.StatusInternalServerError)
-				w.Write([]byte(`{"error": "Internal server error"}`))
+				if _, responseErr := w.Write([]byte(`{"error": "Internal server error"}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			default:
 				// For drive API calls, return 404
 				w.WriteHeader(http.StatusNotFound)
-				w.Write([]byte(`{"error": "File not found"}`))
+				if _, responseErr := w.Write([]byte(`{"error": "File not found"}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			}
 		}))
 		defer errorServer.Close()
@@ -451,13 +459,17 @@ func TestGoogleWorkspaceErrorHandling(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
 			// Simulate permission denied
 			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte(`{"error": "Permission denied"}`))
+			if _, responseErr := w.Write([]byte(`{"error": "Permission denied"}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}))
 		defer permissionServer.Close()
 
@@ -839,26 +851,30 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 		switch {
 		case strings.Contains(r.URL.Path, "/token"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"access_token": "mock-access-token",
 				"token_type": "Bearer",
 				"expires_in": 3600
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files/test-folder-id") && !strings.Contains(r.URL.Path, "/values"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"id": "test-folder-id",
 				"name": "Security Documents Folder",
 				"mimeType": "application/vnd.google-apps.folder",
 				"owners": [{"displayName": "Security Team"}],
 				"createdTime": "2023-01-01T00:00:00.000Z",
 				"modifiedTime": "2023-06-01T12:00:00.000Z"
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files/") && !strings.Contains(r.URL.Path, "/values"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"id": "test-doc-id",
 				"name": "Sample Document",
 				"mimeType": "application/vnd.google-apps.document",
@@ -866,11 +882,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 				"createdTime": "2023-01-01T00:00:00.000Z",
 				"modifiedTime": "2023-06-01T12:00:00.000Z",
 				"size": "12345"
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files") && strings.Contains(r.URL.Query().Get("q"), "parents"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"files": [
 					{
 						"id": "doc1",
@@ -891,11 +909,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 						"size": "15432"
 					}
 				]
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/docs/v1/documents/"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"documentId": "test-doc-id",
 				"title": "Security Policy Document",
 				"revisionId": "ALm37BVTiPMa9C0q4SQA3pOlUiB9sg",
@@ -914,11 +934,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 						}
 					]
 				}
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/") && strings.Contains(r.URL.Path, "/values/"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"range": "User Access!A:Z",
 				"majorDimension": "ROWS",
 				"values": [
@@ -927,11 +949,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 					["Jane Smith", "Database", "Admin", "2023-06-01", "IT Director", "Approved"],
 					["Bob Johnson", "File Server", "Write", "2023-06-01", "Team Lead", "Pending"]
 				]
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"spreadsheetId": "test-sheet-id",
 				"properties": {
 					"title": "Access Review Q2 2023"
@@ -943,11 +967,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 						}
 					}
 				]
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/") && strings.Contains(r.URL.Path, "/responses"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"responses": [
 					{
 						"responseId": "resp1",
@@ -960,11 +986,13 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 						"lastSubmittedTime": "2023-06-02T14:30:00Z"
 					}
 				]
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"formId": "test-form-id",
 				"info": {
 					"title": "Security Training Completion",
@@ -996,11 +1024,15 @@ func setupMockGoogleServer(t *testing.T) *httptest.Server {
 						}
 					}
 				]
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error": "Not found"}`))
+			if _, responseErr := w.Write([]byte(`{"error": "Not found"}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 }

@@ -573,47 +573,65 @@ func setupBenchmarkGoogleServer(b *testing.B) *httptest.Server {
 		switch {
 		case strings.Contains(r.URL.Path, "/token"):
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"access_token": "bench-token", "token_type": "Bearer", "expires_in": 3600}`))
+			if _, responseErr := w.Write([]byte(`{"access_token": "bench-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/docs/v1/documents/"):
 			response := createBenchmarkDocsResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/") && strings.Contains(r.URL.Path, "/values/"):
 			response := createBenchmarkSheetsValuesResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/"):
 			response := createBenchmarkSheetsResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/") && strings.Contains(r.URL.Path, "/responses"):
 			response := createBenchmarkFormsResponsesResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/"):
 			response := createBenchmarkFormsResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files/bench-folder-id"):
 			response := createBenchmarkFolderResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files") && strings.Contains(r.URL.Query().Get("q"), "parents"):
 			response := createBenchmarkFolderContentsResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		case strings.Contains(r.URL.Path, "/drive/v3/files/"):
 			response := createBenchmarkFileResponse()
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				b.Errorf("write HTTP test response: %v", responseErr)
+			}
 
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -627,7 +645,9 @@ func setupMemoryTestServer(t *testing.T) *httptest.Server {
 
 		if strings.Contains(r.URL.Path, "/token") {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"access_token": "memory-test-token", "token_type": "Bearer", "expires_in": 3600}`))
+			if _, responseErr := w.Write([]byte(`{"access_token": "memory-test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 
@@ -658,12 +678,16 @@ func setupMemoryTestServer(t *testing.T) *httptest.Server {
 			}
 
 			w.WriteHeader(http.StatusOK)
-			json.NewEncoder(w).Encode(response)
+			if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"id": "test", "name": "Memory Test Document"}`))
+		if _, responseErr := w.Write([]byte(`{"id": "test", "name": "Memory Test Document"}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 }
 
@@ -681,7 +705,9 @@ func setupConcurrencyTestServer(t *testing.T) *httptest.Server {
 
 		if strings.Contains(r.URL.Path, "/token") {
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"access_token": "concurrency-token", "token_type": "Bearer", "expires_in": 3600}`))
+			if _, responseErr := w.Write([]byte(`{"access_token": "concurrency-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 			return
 		}
 
@@ -713,7 +739,9 @@ func setupConcurrencyTestServer(t *testing.T) *httptest.Server {
 		}
 
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(response)
+		if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 }
 

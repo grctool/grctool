@@ -285,7 +285,9 @@ func TestGoogleWorkspaceNetworkConditions(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -293,12 +295,16 @@ func TestGoogleWorkspaceNetworkConditions(t *testing.T) {
 			if requestCount > 3 {
 				w.WriteHeader(http.StatusTooManyRequests)
 				w.Header().Set("Retry-After", "60")
-				w.Write([]byte(`{"error": {"code": 429, "message": "Rate limit exceeded"}}`))
+				if _, responseErr := w.Write([]byte(`{"error": {"code": 429, "message": "Rate limit exceeded"}}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte(`{"error": "Not found"}`))
+			if _, responseErr := w.Write([]byte(`{"error": "Not found"}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}))
 		defer server.Close()
 
@@ -327,7 +333,9 @@ func TestGoogleWorkspaceNetworkConditions(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -359,14 +367,18 @@ func TestGoogleWorkspaceNetworkConditions(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
 			// Return malformed JSON
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"incomplete": "json structure"`)) // Missing required fields
+			if _, responseErr := w.Write([]byte(`{"incomplete": "json structure"`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			} // Missing required fields
 		}))
 		defer server.Close()
 
@@ -389,14 +401,18 @@ func TestGoogleWorkspaceNetworkConditions(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
 			// Return empty response
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{}`)) // Valid JSON but empty
+			if _, responseErr := w.Write([]byte(`{}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			} // Valid JSON but empty
 		}))
 		defer server.Close()
 
@@ -438,7 +454,9 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -465,18 +483,22 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				json.NewEncoder(w).Encode(response)
+				if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
 			if strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{
+				if _, responseErr := w.Write([]byte(`{
 					"spreadsheetId": "large-sheet-id",
 					"properties": {"title": "Large Employee Dataset"},
 					"sheets": [{"properties": {"title": "Employees"}}]
-				}`))
+				}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -511,7 +533,9 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -549,7 +573,9 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				json.NewEncoder(w).Encode(response)
+				if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -584,7 +610,9 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/token") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`))
+				if _, responseErr := w.Write([]byte(`{"access_token": "test-token", "token_type": "Bearer", "expires_in": 3600}`)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 
@@ -612,7 +640,9 @@ func TestGoogleWorkspaceDataValidation(t *testing.T) {
 
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				json.NewEncoder(w).Encode(response)
+				if responseErr := json.NewEncoder(w).Encode(response); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 				return
 			}
 

@@ -294,50 +294,70 @@ func TestGoogleWorkspaceToolWithMockServer(t *testing.T) {
 				folderResponse = strings.Replace(folderResponse, "Sample Access Review", "Security Documents", 1)
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(folderResponse))
+				if _, responseErr := w.Write([]byte(folderResponse)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			} else {
 				// Return file metadata
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
-				w.Write([]byte(mockDriveFileResponse))
+				if _, responseErr := w.Write([]byte(mockDriveFileResponse)); responseErr != nil {
+					t.Errorf("write HTTP test response: %v", responseErr)
+				}
 			}
 		case strings.Contains(r.URL.Path, "/drive/v3/files"):
 			// List files in folder
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockFolderContentsResponse))
+			if _, responseErr := w.Write([]byte(mockFolderContentsResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/docs/v1/documents/"):
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockDocsResponse))
+			if _, responseErr := w.Write([]byte(mockDocsResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/") && strings.Contains(r.URL.Path, "/values/"):
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockSheetsValuesResponse))
+			if _, responseErr := w.Write([]byte(mockSheetsValuesResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/sheets/v4/spreadsheets/"):
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockSheetsResponse))
+			if _, responseErr := w.Write([]byte(mockSheetsResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/") && strings.Contains(r.URL.Path, "/responses"):
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockFormsResponsesResponse))
+			if _, responseErr := w.Write([]byte(mockFormsResponsesResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/forms/v1/forms/"):
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(mockFormsResponse))
+			if _, responseErr := w.Write([]byte(mockFormsResponse)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		case strings.Contains(r.URL.Path, "/token"):
 			// OAuth token endpoint
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{
+			if _, responseErr := w.Write([]byte(`{
 				"access_token": "mock-access-token",
 				"token_type": "Bearer",
 				"expires_in": 3600
-			}`))
+			}`)); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			w.Write([]byte("Not found"))
+			if _, responseErr := w.Write([]byte("Not found")); responseErr != nil {
+				t.Errorf("write HTTP test response: %v", responseErr)
+			}
 		}
 	}))
 	defer server.Close()
