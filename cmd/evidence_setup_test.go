@@ -4,8 +4,55 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
+
+func TestUpdateConfigCollectorURL_ConcurrentEditsPreserveComments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".grctool.yaml")
+	const original = `# workspace settings
+storage:
+  data_dir: '${WORKSPACE_DIR}' # set by the user
+tugboat:
+  # Collector URLs from the dashboard.
+  collector_urls:
+    et-0001: "old" # primary collector
+`
+	require.NoError(t, os.WriteFile(path, []byte(original), 0600))
+	edit := map[string]string{"ET-0001": "new-first", "ET-0002": "new-second"}
+	start := make(chan struct{})
+	results := make(chan error, len(edit))
+	for ref, value := range edit {
+		go func() {
+			<-start
+			results <- updateConfigCollectorURL(path, ref, value)
+		}()
+	}
+	close(start)
+	for range edit {
+		require.NoError(t, <-results)
+	}
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, comment := range []string{"# workspace settings", "# set by the user", "# Collector URLs from the dashboard.", "# primary collector"} {
+		require.Contains(t, string(data), comment)
+	}
+	var stored struct {
+		Tugboat struct {
+			CollectorURLs map[string]string `yaml:"collector_urls"`
+		}
+		Storage struct {
+			DataDir string `yaml:"data_dir"`
+		}
+	}
+	require.NoError(t, yaml.Unmarshal(data, &stored))
+	require.Equal(t, edit, stored.Tugboat.CollectorURLs)
+	require.Equal(t, "${WORKSPACE_DIR}", stored.Storage.DataDir)
+}
 
 func TestValidateCollectorURL(t *testing.T) {
 	tests := []struct {

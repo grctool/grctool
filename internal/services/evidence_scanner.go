@@ -152,10 +152,10 @@ func (s *evidenceScannerImpl) scanTask(ctx context.Context, folders naming.Folde
 	var task *domain.EvidenceTask
 	if s.storage != nil && taskID != "" {
 		var err error
-		task, err = s.storage.GetEvidenceTask(ctx, taskID)
+		task, err = s.storage.GetEvidenceTask(ctx, taskRef)
 		if err != nil {
-			// Native tasks have no numeric storage id; look up the reference.
-			task, err = s.storage.GetEvidenceTask(ctx, taskRef)
+			// Older records may only be available by numeric ID.
+			task, err = s.storage.GetEvidenceTask(ctx, taskID)
 		}
 		if err != nil {
 			task = nil
@@ -538,8 +538,10 @@ func extractTaskIDFromRef(taskRef string) string {
 		return ""
 	}
 
-	var id int
-	fmt.Sscanf(matches[1], "%d", &id)
+	id, err := strconv.Atoi(matches[1])
+	if err != nil {
+		return "0"
+	}
 	return strconv.Itoa(id)
 }
 

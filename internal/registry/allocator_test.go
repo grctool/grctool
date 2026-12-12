@@ -30,6 +30,7 @@ func TestReferenceKey(t *testing.T) {
 	for _, group := range same {
 		for _, other := range group[1:] {
 			assert.Equal(t, registry.ReferenceKey(group[0]), registry.ReferenceKey(other), "%s vs %s", group[0], other)
+			assert.True(t, domain.StructuralReferencesEquivalent(group[0], other), "%s vs %s", group[0], other)
 		}
 	}
 	different := [][2]string{
@@ -38,7 +39,10 @@ func TestReferenceKey(t *testing.T) {
 	}
 	for _, pair := range different {
 		assert.NotEqual(t, registry.ReferenceKey(pair[0]), registry.ReferenceKey(pair[1]), "%s vs %s", pair[0], pair[1])
+		assert.False(t, domain.StructuralReferencesEquivalent(pair[0], pair[1]), "%s vs %s", pair[0], pair[1])
 	}
+	assert.Equal(t, "OTHER", registry.ReferenceKey(" other "))
+	assert.False(t, domain.StructuralReferencesEquivalent("Other", "Other"))
 }
 
 func TestCheckNativeControlReference(t *testing.T) {

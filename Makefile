@@ -73,9 +73,9 @@ install: test-unit build ## Run unit tests, build, and install to ~/.local/bin
 
 ##@ Testing
 
-# Fast unit tests (2-3 seconds) - no auth required
+# Command tests include subprocess builds and contention tests on local state files.
 test-unit: ## Run fast unit tests with no external dependencies
-	go test -timeout=2m -v ./internal/... ./cmd/... -count=1
+	go test -timeout=4m -v ./internal/... ./cmd/... -count=1
 
 # Integration tests - VCR recordings, no live APIs, tests auth logic
 test-integration: ## Run integration tests with VCR recordings

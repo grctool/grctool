@@ -16,10 +16,40 @@
 package services
 
 import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/naming"
+	"github.com/stretchr/testify/require"
 )
+
+type scannerTestStorage map[string]*domain.EvidenceTask
+
+func (s scannerTestStorage) GetEvidenceTask(_ context.Context, ref string) (*domain.EvidenceTask, error) {
+	if task := s[ref]; task != nil {
+		return task, nil
+	}
+	return nil, fmt.Errorf("evidence task not found: %q", ref)
+}
+
+func TestScanTaskPrefersNativeReferenceOverNumericSuffix(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "ET-0001"), 0700))
+	log, err := logger.NewTestLogger()
+	require.NoError(t, err)
+	store := scannerTestStorage{
+		"1":       {ID: "1", Name: "Unrelated task"},
+		"ET-0001": {ID: "100", ReferenceID: "ET-0001", Name: "Native reference"},
+	}
+	state, err := NewEvidenceScanner(dir, store, log).ScanTask(context.Background(), "ET-0001")
+	require.NoError(t, err)
+	require.Equal(t, "Native reference", state.TaskName)
+}
 
 // Test helper functions
 func TestExtractTaskIDFromRef(t *testing.T) {
@@ -31,6 +61,8 @@ func TestExtractTaskIDFromRef(t *testing.T) {
 		{"Basic task ref", "ET-0001", "1"},
 		{"Large task ID", "ET-0047", "47"},
 		{"Padded task ID", "ET-0104", "104"},
+		{"Zero task ID", "ET-0000", "0"},
+		{"Overflowing task ID", "ET-9999999999999999999999999", "0"},
 		{"Invalid format", "ET-XYZ", ""},
 		{"Missing prefix", "0001", ""},
 	}

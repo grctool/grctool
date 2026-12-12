@@ -148,6 +148,9 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 	if s.submitter == nil && s.tugboatClient == nil {
 		return s.saveDraft(req, task, resp)
 	}
+	if err := checkUploadBasenames(files); err != nil {
+		return resp, err
+	}
 
 	previous, err := s.previousUploads(req)
 	if err != nil {
@@ -170,11 +173,15 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		if err != nil {
 			return resp, err
 		}
+		if err := checkUploadBasenames(files); err != nil {
+			return resp, err
+		}
 	}
 	if len(files) == 0 && len(submission.EvidenceFiles) == 0 {
 		return resp, fmt.Errorf("no evidence files to submit")
 	}
 	originalPaths := make(map[string]string, len(files))
+	working := files
 	snapshotFiles := func(sources []models.EvidenceFileRef) ([]models.EvidenceFileRef, error) {
 		var snapshots []models.EvidenceFileRef
 		for _, file := range sources {
@@ -206,7 +213,11 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		resendAccepted = resendAccepted && findAccepted(previous.files, file) >= 0
 	}
 	if resendAccepted {
-		archived, err := snapshotFiles(archivedUploadsToResend(files, previous.files))
+		toResend := archivedUploadsToResend(files, previous.files)
+		if err := checkUploadBasenames(slices.Concat(working, toResend)); err != nil {
+			return resp, err
+		}
+		archived, err := snapshotFiles(toResend)
 		if err != nil {
 			return resp, err
 		}
@@ -341,6 +352,18 @@ func (s *SubmissionService) Submit(ctx context.Context, req *SubmitRequest) (res
 		}
 	}
 	return s.finishUpload(resp, status, errors.Join(failures...), errors.Join(archiveErrors...))
+}
+
+func checkUploadBasenames(files []models.EvidenceFileRef) error {
+	seen := make(map[string]string, len(files))
+	for _, file := range files {
+		name := filepath.Base(file.Filename)
+		if previous, ok := seen[name]; ok {
+			return fmt.Errorf("cannot submit %q and %q: both would be uploaded as %q", previous, file.RelativePath, name)
+		}
+		seen[name] = file.RelativePath
+	}
+	return nil
 }
 
 func (s *SubmissionService) saveDraft(req *SubmitRequest, task *domain.EvidenceTask, resp *SubmitResponse) (*SubmitResponse, error) {

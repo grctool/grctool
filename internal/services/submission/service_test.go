@@ -713,6 +713,25 @@ func TestSubmit_ProviderSuccessReportsStatusAndAppendsPerWindowHistory(t *testin
 	assert.Len(t, q3.Entries, 1)
 }
 
+func TestSubmit_RejectsDuplicateCollectorBasenamesBeforeUpload(t *testing.T) {
+	st, tmpDir := setupTestStorage(t)
+	dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")
+	for _, name := range []string{"inventory.csv", "east/access.csv", "west/access.csv"} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+		require.NoError(t, os.WriteFile(path, []byte(name), 0600))
+	}
+	provider := &stubSubmitterProvider{StubDataProvider: testhelpers.NewStubDataProvider("submitter")}
+	reg := providers.NewProviderRegistry()
+	require.NoError(t, reg.Register(provider))
+	svc, err := NewSubmissionServiceWithRegistry(st, reg, "submitter", nil)
+	require.NoError(t, err)
+	_, err = svc.Submit(context.Background(), &SubmitRequest{TaskRef: "ET-0047", Window: "2025-Q4", SkipValidation: true, ArchiveAccepted: true})
+	require.ErrorContains(t, err, filepath.FromSlash("east/access.csv"))
+	require.ErrorContains(t, err, filepath.FromSlash("west/access.csv"))
+	require.Empty(t, provider.submissions)
+}
+
 func TestSubmit_ProviderFailureIsActionableAndRecorded(t *testing.T) {
 	st, tmpDir := setupTestStorage(t)
 	dir := filepath.Join(tmpDir, "evidence", "ET-0047", "2025-Q4")

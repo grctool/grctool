@@ -15,25 +15,6 @@ type structuralReference struct {
 	enhancement *int
 }
 
-func (a structuralReference) equal(b structuralReference) bool {
-	if a.letters != b.letters || len(a.segments) != len(b.segments) {
-		return false
-	}
-	for i := range a.segments {
-		if a.segments[i] != b.segments[i] {
-			return false
-		}
-	}
-	switch {
-	case a.enhancement == nil && b.enhancement == nil:
-		return true
-	case a.enhancement == nil || b.enhancement == nil:
-		return false
-	default:
-		return *a.enhancement == *b.enhancement
-	}
-}
-
 func ParseStructuralReference(ref string) (structuralReference, bool) {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {
@@ -79,12 +60,26 @@ func ParseStructuralReference(ref string) (structuralReference, bool) {
 }
 
 func StructuralReferencesEquivalent(a, b string) bool {
-	parsedA, okA := ParseStructuralReference(a)
-	parsedB, okB := ParseStructuralReference(b)
-	if !okA || !okB {
-		return false
+	keyA, okA := StructuralReferenceKey(a)
+	keyB, okB := StructuralReferenceKey(b)
+	return okA && okB && keyA == keyB
+}
+
+// StructuralReferenceKey returns the canonical key of a valid structural reference.
+func StructuralReferenceKey(ref string) (string, bool) {
+	parsed, ok := ParseStructuralReference(ref)
+	if !ok {
+		return "", false
 	}
-	return parsedA.equal(parsedB)
+	segments := make([]string, 0, len(parsed.segments))
+	for _, segment := range parsed.segments {
+		segments = append(segments, strconv.Itoa(segment))
+	}
+	key := parsed.letters + "|" + strings.Join(segments, ".")
+	if parsed.enhancement != nil {
+		key += "(" + strconv.Itoa(*parsed.enhancement) + ")"
+	}
+	return key, true
 }
 
 func isLetterNumberSeparator(r rune) bool {

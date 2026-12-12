@@ -261,45 +261,60 @@ func updateConfigCollectorURL(configPath, taskRef, collectorURL string) error {
 		return fmt.Errorf("failed to read configuration: %w", err)
 	}
 	configPath = target
-	return filelock.With(configPath+".lock", filelock.DefaultTimeout, func() error {
-		data, err := os.ReadFile(configPath)
+	return filelock.With(configPath+".lock", filelock.DefaultTimeout, func() (err error) {
+		data, err := os.ReadFile(configPath) // #nosec G304 -- Viper selects this config file and the lock covers its resolved path.
 		if err != nil {
 			return fmt.Errorf("read configuration: %w", err)
 		}
 
-		var cfg map[string]any
+		var cfg yaml.Node
 		if err := yaml.Unmarshal(data, &cfg); err != nil {
 			return fmt.Errorf("parse configuration: %w", err)
 		}
-		if cfg == nil {
-			cfg = make(map[string]any)
+		if len(cfg.Content) == 0 {
+			cfg = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, HeadComment: strings.TrimSpace(string(data))}}}
 		}
-		tugboat, ok := cfg["tugboat"].(map[string]any)
-		if !ok {
-			tugboat = make(map[string]any)
-			cfg["tugboat"] = tugboat
+		root := cfg.Content[0]
+		if root.Tag == "!!null" {
+			root.Kind, root.Tag, root.Value = yaml.MappingNode, "!!map", ""
 		}
-		collectorURLs, ok := tugboat["collector_urls"].(map[string]any)
-		if !ok {
-			collectorURLs = make(map[string]any)
-			tugboat["collector_urls"] = collectorURLs
+		if root.Kind != yaml.MappingNode {
+			return fmt.Errorf("parse configuration: expected a YAML mapping")
 		}
-		for ref := range collectorURLs {
-			if strings.EqualFold(ref, taskRef) {
-				delete(collectorURLs, ref)
+		tugboat := configMappingField(root, "tugboat")
+		urls := configMappingField(tugboat, "collector_urls")
+		var updated bool
+		for i := 0; i < len(urls.Content); {
+			key, value := urls.Content[i], urls.Content[i+1]
+			if strings.EqualFold(key.Value, taskRef) {
+				if updated {
+					urls.Content = append(urls.Content[:i], urls.Content[i+2:]...)
+					continue
+				}
+				key.Value = taskRef
+				value.Kind, value.Tag, value.Value = yaml.ScalarNode, "!!str", collectorURL
+				value.Content, value.Alias = nil, nil
+				updated = true
 			}
+			i += 2
 		}
-		collectorURLs[taskRef] = collectorURL
+		if !updated {
+			urls.Content = append(urls.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: taskRef}, &yaml.Node{Kind: yaml.ScalarNode, Value: collectorURL})
+		}
 
 		file, err := os.CreateTemp(filepath.Dir(configPath), ".grctool-config-*")
 		if err != nil {
 			return fmt.Errorf("stage configuration: %w", err)
 		}
-		defer os.Remove(file.Name())
+		defer func() {
+			if removeErr := os.Remove(file.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("remove staged configuration: %w", removeErr))
+			}
+		}()
 		encoder := yaml.NewEncoder(file)
 		encoder.SetIndent(2)
-		writeErr := encoder.Encode(cfg)
-		if err := errors.Join(writeErr, encoder.Close(), file.Close()); err != nil {
+		writeErr := encoder.Encode(&cfg)
+		if err := errors.Join(writeErr, encoder.Close(), file.Sync(), file.Close()); err != nil {
 			return fmt.Errorf("write configuration: %w", err)
 		}
 		if err := os.Rename(file.Name(), configPath); err != nil {
@@ -307,4 +322,36 @@ func updateConfigCollectorURL(configPath, taskRef, collectorURL string) error {
 		}
 		return nil
 	})
+}
+
+func configMappingField(parent *yaml.Node, name string) *yaml.Node {
+	for i := 0; i < len(parent.Content); i += 2 {
+		if parent.Content[i].Value == name {
+			value := parent.Content[i+1]
+			if value.Kind == yaml.AliasNode && value.Alias != nil && value.Alias.Kind == yaml.MappingNode {
+				mapping := copyConfigNode(value.Alias)
+				mapping.HeadComment, mapping.LineComment, mapping.FootComment = value.HeadComment, value.LineComment, value.FootComment
+				parent.Content[i+1] = mapping
+				return mapping
+			}
+			if value.Kind != yaml.MappingNode {
+				value.Kind, value.Tag, value.Value = yaml.MappingNode, "!!map", ""
+				value.Content, value.Alias = nil, nil
+			}
+			return value
+		}
+	}
+	value := &yaml.Node{Kind: yaml.MappingNode}
+	parent.Content = append(parent.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: name}, value)
+	return value
+}
+
+func copyConfigNode(source *yaml.Node) *yaml.Node {
+	node := *source
+	node.Anchor = ""
+	node.Content = make([]*yaml.Node, len(source.Content))
+	for i, child := range source.Content {
+		node.Content[i] = copyConfigNode(child)
+	}
+	return &node
 }
