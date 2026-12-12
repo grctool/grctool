@@ -979,6 +979,19 @@ func TestSafariAuth_BuildWebLoginURL(t *testing.T) {
 	}
 }
 
+func TestSafariLoginCommand_ValidatesURLBeforeConstructingCommand(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{"--args", "https:///login", "http://example.com/login", "https://user:secret@example.com/login", "https://example.com/?token=secret"} {
+		cmd, err := safariLoginCommand(context.Background(), input)
+		require.Error(t, err)
+		require.Nil(t, cmd)
+		require.NotContains(t, err.Error(), "secret")
+	}
+	cmd, err := safariLoginCommand(context.Background(), "https://example.com/login")
+	require.NoError(t, err)
+	require.Equal(t, []string{"/usr/bin/open", "-a", "Safari", "https://example.com/login"}, cmd.Args)
+}
+
 // --- ValidateAuth tests (simple delegation to validateToken) ---
 
 func TestGitHubAuthProvider_ValidateAuth_NoToken(t *testing.T) {
@@ -1049,6 +1062,18 @@ func TestTugboatAuthProvider_SaveToCache_CreatesDir(t *testing.T) {
 	cacheInfo, err := os.Stat(provider.cacheFile)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0600), cacheInfo.Mode().Perm(), "token cache file must be private")
+}
+
+func TestTugboatAuthProvider_SaveToCache_ReplacesInsecureExistingFile(t *testing.T) {
+	t.Parallel()
+	provider := NewTugboatAuthProvider("fake-token", "https://example.com", t.TempDir(), &mockLogger{})
+	require.NoError(t, os.WriteFile(provider.cacheFile, []byte("old"), 0600))
+	require.NoError(t, os.Chmod(provider.cacheFile, 0644))
+	require.NoError(t, provider.saveToCache(&TugboatTokenCache{BearerToken: "fake-token", BaseURL: "https://example.com"}))
+	info, err := os.Stat(provider.cacheFile)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&0077)
+	require.NotNil(t, provider.loadFromCache())
 }
 
 // --- GitHub cache directory creation ---

@@ -16,6 +16,7 @@
 package storage
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,7 +165,6 @@ func (lds *LocalDataStore) ImportData(sourcePath string) error {
 
 	for _, category := range categories {
 		sourceDir := filepath.Join(sourcePath, category)
-		targetDir := filepath.Join(lds.baseDir, category)
 
 		if _, err := os.Stat(sourceDir); os.IsNotExist(err) {
 			continue // Skip if category doesn't exist in source
@@ -181,11 +181,7 @@ func (lds *LocalDataStore) ImportData(sourcePath string) error {
 				continue
 			}
 
-			sourceFile := filepath.Join(sourceDir, entry.Name())
-			targetFile := filepath.Join(targetDir, entry.Name())
-
-			// Copy file
-			if err := copyFile(sourceFile, targetFile); err != nil {
+			if err := copyFile(sourcePath, lds.baseDir, filepath.Join(category, entry.Name())); err != nil {
 				return fmt.Errorf("failed to copy file %s: %w", entry.Name(), err)
 			}
 		}
@@ -205,7 +201,6 @@ func (lds *LocalDataStore) ExportData(targetPath string) error {
 	categories := []string{lds.policiesPath, lds.controlsPath, lds.evidenceTasksPath, "evidence_records"}
 
 	for _, category := range categories {
-		sourceDir := filepath.Join(lds.baseDir, category)
 		targetDir := filepath.Join(targetPath, category)
 
 		if err := os.MkdirAll(targetDir, 0700); err != nil {
@@ -218,10 +213,7 @@ func (lds *LocalDataStore) ExportData(targetPath string) error {
 		}
 
 		for _, file := range files {
-			sourceFile := filepath.Join(sourceDir, file+".json")
-			targetFile := filepath.Join(targetDir, file+".json")
-
-			if err := copyFile(sourceFile, targetFile); err != nil {
+			if err := copyFile(lds.baseDir, targetPath, filepath.Join(category, file+".json")); err != nil {
 				return fmt.Errorf("failed to copy file %s: %w", file, err)
 			}
 		}
@@ -658,11 +650,21 @@ func (lds *LocalDataStore) Clear() error {
 	return nil
 }
 
-// copyFile is a helper function to copy files
-func copyFile(src, dst string) error {
-	data, err := os.ReadFile(src)
+// copyFile confines an import or export entry to the selected directories.
+func copyFile(sourceDir, targetDir, name string) (err error) {
+	source, err := os.OpenRoot(sourceDir)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, data, 0600)
+	defer func() { err = errors.Join(err, source.Close()) }()
+	data, err := source.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	target, err := os.OpenRoot(targetDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, target.Close()) }()
+	return target.WriteFile(name, data, 0600)
 }

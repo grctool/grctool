@@ -18,6 +18,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -236,18 +237,31 @@ func (p *TugboatAuthProvider) loadFromCache() *TugboatTokenCache {
 }
 
 // saveToCache saves authentication information to cache
-func (p *TugboatAuthProvider) saveToCache(cache *TugboatTokenCache) error {
+func (p *TugboatAuthProvider) saveToCache(cache *TugboatTokenCache) (err error) {
 	// Create cache directory if it doesn't exist
 	if err := os.MkdirAll(p.cacheDir, 0700); err != nil {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
-	data, err := json.MarshalIndent(cache, "", "  ")
+	data, err := json.MarshalIndent(cache, "", "  ") // #nosec G117 -- The token is serialized only to the private cache file staged below.
 	if err != nil {
 		return fmt.Errorf("failed to marshal cache data: %w", err)
 	}
 
-	if err := os.WriteFile(p.cacheFile, data, 0600); err != nil {
+	file, err := os.CreateTemp(p.cacheDir, ".tugboat-cache-*")
+	if err != nil {
+		return fmt.Errorf("failed to write cache file: %w", err)
+	}
+	defer func() {
+		if removeErr := os.Remove(file.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("failed to remove staged cache file: %w", removeErr))
+		}
+	}()
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return fmt.Errorf("failed to write cache file: %w", err)
+	}
+	if err := os.Rename(file.Name(), p.cacheFile); err != nil {
 		return fmt.Errorf("failed to write cache file: %w", err)
 	}
 

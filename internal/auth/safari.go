@@ -20,6 +20,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -76,6 +77,11 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 	if runtime.GOOS != "darwin" {
 		return nil, fmt.Errorf("safari automation is only supported on macOS")
 	}
+	loginURL := s.buildWebLoginURL()
+	cmd, err := safariLoginCommand(ctx, loginURL)
+	if err != nil {
+		return nil, err
+	}
 
 	appcontext.Printf(ctx, "🦎 Starting automatic cookie capture with Safari...\n")
 	appcontext.Printf(ctx, "🍎 Safari will open automatically with your existing cookies and extensions!\n")
@@ -86,14 +92,10 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 		appcontext.Printf(ctx, "⚠️  %v\n\n", err)
 	}
 
-	// Convert API URL to web login URL
-	loginURL := s.buildWebLoginURL()
-
 	appcontext.Printf(ctx, "🦎 Opening Safari to: %s\n", loginURL)
 	appcontext.Printf(ctx, "⏳ Waiting for login... (timeout: %v)\n\n", s.Timeout)
 
 	// Open Safari with the login URL
-	cmd := exec.Command("open", "-a", "Safari", loginURL)
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("failed to open Safari: %w", err)
 	}
@@ -120,6 +122,14 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 	}
 
 	return cookies, nil
+}
+
+func safariLoginCommand(ctx context.Context, loginURL string) (*exec.Cmd, error) {
+	parsed, err := url.Parse(loginURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return nil, fmt.Errorf("Safari login requires an HTTPS URL with a host and no credentials, query, or fragment")
+	}
+	return exec.CommandContext(ctx, "/usr/bin/open", "-a", "Safari", loginURL), nil // #nosec G204 -- An absolute executable receives a validated HTTPS URL as a single argument.
 }
 
 // checkSafariAutomation verifies if Safari JavaScript automation is enabled

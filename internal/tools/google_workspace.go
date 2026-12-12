@@ -174,7 +174,7 @@ func (gwt *GoogleWorkspaceTool) Execute(ctx context.Context, params map[string]i
 
 		for _, path := range commonPaths {
 			if path != "" {
-				if _, err := os.Stat(path); err == nil {
+				if _, err := os.Stat(path); err == nil { // #nosec G703 -- Candidates are fixed local filenames or paths explicitly selected through the local environment.
 					credentialsPath = path
 					break
 				}
@@ -244,7 +244,7 @@ func (gwt *GoogleWorkspaceTool) initializeGoogleClient(ctx context.Context, cred
 	gwt.logger.Debug("Initializing Google client", logger.String("credentials_path", credentialsPath))
 
 	// Read service account key file
-	credentialsData, err := os.ReadFile(credentialsPath)
+	credentialsData, err := os.ReadFile(credentialsPath) // #nosec G304 G703 -- The local caller selects the credentials file, or the tool uses a documented local default.
 	if err != nil {
 		return nil, fmt.Errorf("failed to read credentials file: %w", err)
 	}

@@ -526,6 +526,7 @@ func TestLocalDataStore_ImportExport_RoundTrip(t *testing.T) {
 func TestCopyFile_WritesCorrectContent(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	targetDir := t.TempDir()
 
 	srcPath := filepath.Join(dir, "source.json")
 	data := map[string]string{"hello": "world"}
@@ -533,11 +534,30 @@ func TestCopyFile_WritesCorrectContent(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(srcPath, jsonBytes, 0644))
 
-	dstPath := filepath.Join(dir, "dest.json")
-	err = copyFile(srcPath, dstPath)
+	dstPath := filepath.Join(targetDir, "source.json")
+	err = copyFile(dir, targetDir, "source.json")
 	require.NoError(t, err)
 
 	read, err := os.ReadFile(dstPath)
 	require.NoError(t, err)
 	assert.Equal(t, jsonBytes, read)
+}
+
+func TestCopyFile_RefusesSymlinksOutsideSelectedRoots(t *testing.T) {
+	t.Parallel()
+	sourceDir, targetDir, outsideDir := t.TempDir(), t.TempDir(), t.TempDir()
+	outside := filepath.Join(outsideDir, "record.json")
+	require.NoError(t, os.WriteFile(outside, []byte("outside"), 0600))
+	if err := os.Symlink(outside, filepath.Join(sourceDir, "record.json")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.Error(t, copyFile(sourceDir, targetDir, "record.json"))
+	require.NoFileExists(t, filepath.Join(targetDir, "record.json"))
+	require.NoError(t, os.Remove(filepath.Join(sourceDir, "record.json")))
+	require.NoError(t, os.WriteFile(filepath.Join(sourceDir, "record.json"), []byte("source"), 0600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(targetDir, "record.json")))
+	require.Error(t, copyFile(sourceDir, targetDir, "record.json"))
+	content, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	require.Equal(t, "outside", string(content))
 }
