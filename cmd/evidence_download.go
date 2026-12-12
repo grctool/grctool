@@ -1123,7 +1123,7 @@ func archiveChecksum(path string) (string, error) {
 		return "", err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("refused evidence link %s", path)
+		return "", naming.EvidenceLinkError(path)
 	}
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%s is not a regular evidence file", filepath.Base(path))
@@ -1211,10 +1211,10 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
-	root, err := filepath.EvalSymlinks(logicalRoot)
+	_, err = os.Stat(logicalRoot)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, linkErr := os.Lstat(logicalRoot); linkErr == nil {
-			return fmt.Errorf("skipped evidence link %s: %w", logicalRoot, err)
+			return fmt.Errorf("cannot read evidence folder %s: %w", logicalRoot, err)
 		}
 		if selector != "" && !knownTask {
 			return fmt.Errorf("unknown evidence task %q", selector)
@@ -1241,9 +1241,9 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 	for _, name := range names {
 		knownTask = true
 		taskPath := filepath.Join(logicalRoot, name)
-		taskDir, err := storage.ResolveEvidencePath(root, taskPath)
+		taskDir, err := storage.ResolveEvidencePath(logicalRoot, taskPath)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", taskPath, err))
+			problems = append(problems, err.Error())
 			continue
 		}
 		windows, err := os.ReadDir(taskDir)
@@ -1256,19 +1256,19 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 				continue
 			}
 			windowPath := filepath.Join(taskPath, window.Name())
-			if _, err := storage.ResolveEvidencePath(root, windowPath); err != nil {
-				problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", windowPath, err))
+			if _, err := storage.ResolveEvidencePath(logicalRoot, windowPath); err != nil {
+				problems = append(problems, err.Error())
 				continue
 			}
 			archivePath := filepath.Join(windowPath, naming.SubfolderArchive)
-			archive, err := storage.ResolveEvidencePath(root, archivePath)
+			archive, err := storage.ResolveEvidencePath(logicalRoot, archivePath)
 			if errors.Is(err, os.ErrNotExist) {
 				if _, linkErr := os.Lstat(archivePath); linkErr != nil {
 					continue
 				}
 			}
 			if err != nil {
-				problems = append(problems, fmt.Sprintf("skipped evidence link %s: %v", archivePath, err))
+				problems = append(problems, err.Error())
 				continue
 			}
 			if scanned[archive] {
@@ -1279,7 +1279,7 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				return err
 			}
-			count, issues := verifyArchive(archive, relative, cfg.Storage.DataDir, root)
+			count, issues := verifyArchive(archive, relative, cfg.Storage.DataDir, logicalRoot)
 			checked += count
 			problems = append(problems, issues...)
 		}
@@ -1335,14 +1335,8 @@ func verifyArchive(dir, relative, dataDir, root string) (int, []string) {
 		case errors.Is(err, os.ErrNotExist):
 		case err != nil:
 			problems = append(problems, fmt.Sprintf("skipped %s: %v", path, err))
-		case info.Mode()&os.ModeSymlink != 0 && path == metadataDir:
-			if _, resolveErr := storage.ResolveEvidencePath(root, path); resolveErr != nil {
-				problems = append(problems, "skipped evidence link: "+path)
-				break
-			}
-			continue
 		case info.Mode()&os.ModeSymlink != 0:
-			problems = append(problems, "skipped evidence link: "+path)
+			problems = append(problems, naming.EvidenceLinkError(path).Error())
 		case path == metadata:
 			submission, err = storage.LoadSubmissionMetadataFile(path)
 			if err != nil {
@@ -1398,7 +1392,7 @@ func verifyArchive(dir, relative, dataDir, root string) (int, []string) {
 		case name == ".submission", naming.IsFilesystemMetadata(name), storage.IsRetrievalStage(dir, entry):
 			continue
 		case entry.Type()&os.ModeSymlink != 0:
-			problems = append(problems, "skipped evidence link: "+filepath.Join(relative, name))
+			problems = append(problems, naming.EvidenceLinkError(filepath.Join(dir, name)).Error())
 		case entry.IsDir():
 			problems = append(problems, "skipped archive folder: "+filepath.Join(relative, name))
 		case recorded[archiveNameKey(name)], strings.HasSuffix(name, provenanceSidecarSuffix):

@@ -603,15 +603,14 @@ func (us *Storage) PrepareEvidenceArchive(taskRef, window string) (string, error
 	if err := os.Mkdir(root, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
-	resolvedRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
 	for _, path := range []string{taskDir, filepath.Dir(dir), dir, filepath.Join(dir, submissionMetadataDir)} {
+		if err := naming.CheckEvidenceLinks(root, path); err != nil {
+			return "", err
+		}
 		if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		target, err := ResolveEvidencePath(resolvedRoot, path)
+		target, err := ResolveEvidencePath(root, path)
 		if err != nil {
 			return "", err
 		}
@@ -626,16 +625,15 @@ func (us *Storage) PrepareEvidenceArchive(taskRef, window string) (string, error
 	return dir, nil
 }
 
-// ResolveEvidencePath follows links only when their target stays under the resolved evidence root.
-func ResolveEvidencePath(resolvedRoot, path string) (string, error) {
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve evidence path %s: %w", path, err)
+// ResolveEvidencePath checks an existing path below the selected evidence root.
+func ResolveEvidencePath(evidenceRoot, path string) (string, error) {
+	if err := naming.CheckEvidenceLinks(evidenceRoot, path); err != nil {
+		return "", err
 	}
-	if rel, err := filepath.Rel(resolvedRoot, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("refused evidence link %s outside %s", path, resolvedRoot)
+	if _, err := os.Stat(path); err != nil {
+		return "", fmt.Errorf("inspect %s: %w", path, err)
 	}
-	return target, nil
+	return path, nil
 }
 
 const retrievalStageMarker = ".grctool-retrieval"

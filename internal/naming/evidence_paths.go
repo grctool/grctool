@@ -144,6 +144,9 @@ func EvidenceWindowDir(evidenceRoot, taskRef, window string) (string, error) {
 	first := ""
 	for _, dir := range dirs {
 		candidate := filepath.Join(dir, window)
+		if err := CheckEvidenceLinks(evidenceRoot, candidate); err != nil {
+			return "", err
+		}
 		if info, err := os.Stat(candidate); err != nil || !info.IsDir() {
 			continue
 		}

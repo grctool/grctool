@@ -86,6 +86,9 @@ func (f Folders) WindowFiles(taskRef, window string) (_ []WindowFile, err error)
 	var files []WindowFile
 	for _, dir := range dirs {
 		folder := filepath.Base(dir)
+		if err := RejectEvidenceLinks(root, filepath.Join(folder, window)); err != nil {
+			return nil, err
+		}
 		if _, statErr := root.Stat(folder); statErr != nil {
 			return nil, fmt.Errorf("cannot read evidence folder %s: %w", dir, statErr)
 		}
@@ -116,6 +119,9 @@ func WindowFiles(windowDir string) (_ []WindowFile, err error) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("cannot read evidence folder %s: %w", windowDir, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, EvidenceLinkError(windowDir)
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("cannot read evidence folder %s: not a directory", windowDir)
@@ -152,6 +158,10 @@ func listWindow(root *os.Root, relativeDir, prefix, state string, files *[]Windo
 		if (strings.HasPrefix(name, ".") && !submitted) || (top && !entry.IsDir() && IsPlanFile(name)) {
 			continue
 		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			*files = append(*files, WindowFile{Name: prefix + name, Path: path, State: state, Err: EvidenceLinkError(path)})
+			continue
+		}
 		if !entry.IsDir() && (state == StateSubmitted && isIncompleteUpload(dir, name) ||
 			state == StateArchive && prefix == SubfolderArchive+"/" && isArchiveBookkeeping(root, relative, name)) {
 			continue
@@ -162,6 +172,7 @@ func listWindow(root *os.Root, relativeDir, prefix, state string, files *[]Windo
 				Err: fmt.Errorf("cannot read evidence file %s: %w", path, err),
 			})
 		}
+
 		info, err := root.Stat(relative)
 		if err != nil {
 			unreadable(state, err)
@@ -174,9 +185,6 @@ func listWindow(root *os.Root, relativeDir, prefix, state string, files *[]Windo
 				sub, subState = "", StateSubmitted
 			case top && name == SubfolderArchive:
 				subState = StateArchive
-			case entry.Type()&os.ModeSymlink != 0:
-				unreadable(state, errors.New("it is a link to a directory"))
-				continue
 			}
 			if listErr := listWindow(root, relative, sub, subState, files); listErr != nil {
 				unreadable(subState, listErr)

@@ -459,7 +459,7 @@ func TestEvidenceVerifyDownloads_ChecksEveryArchiveAndReportsUnverifiedFiles(t *
 	require.NoError(t, os.Symlink(t.TempDir(), link))
 	out, err := evidenceDownloadCommand(t, dir, "verify-downloads", "328001").CombinedOutput()
 	require.Error(t, err, "%s", out)
-	for _, want := range []string{"changed: changed.pdf", "missing: missing.pdf", "orphan.pdf", "no-metadata.pdf", "skipped evidence link", "2025-Q2"} {
+	for _, want := range []string{"changed: changed.pdf", "missing: missing.pdf", "orphan.pdf", "no-metadata.pdf", "grctool does not follow links inside the evidence folder", "2025-Q2"} {
 		assert.Contains(t, string(out), want)
 	}
 	assert.NotContains(t, string(out), "checksums verified")
@@ -540,7 +540,7 @@ func TestEvidenceDownload_AcceptsEvidenceRootLinkAndRefusesExternalWindow(t *tes
 	require.NoError(t, os.Symlink(external, link))
 	out, err := evidenceDownloadCommand(t, dir, "download", "ET-0001", "--window", "2025-Q2").CombinedOutput()
 	require.Error(t, err, "%s", out)
-	assert.Contains(t, string(out), "refused evidence link")
+	assert.Contains(t, string(out), "grctool does not follow links inside the evidence folder")
 	assert.Contains(t, string(out), link)
 	assert.NoDirExists(t, filepath.Join(external, "archive"))
 
@@ -548,9 +548,11 @@ func TestEvidenceDownload_AcceptsEvidenceRootLinkAndRefusesExternalWindow(t *tes
 	internal := filepath.Join(shared, "inside")
 	require.NoError(t, os.Mkdir(internal, 0700))
 	require.NoError(t, os.Symlink(internal, link))
-	assertDownloadCommand(t, dir, "download", "ET-0001", "--window", "2025-Q2")
-	assertArchiveContent(t, filepath.Join(internal, "archive"), "report.pdf", "report")
-	assertDownloadCommand(t, dir, "verify-downloads", "ET-0001")
+	out, err = evidenceDownloadCommand(t, dir, "download", "ET-0001", "--window", "2025-Q2").CombinedOutput()
+	require.Error(t, err, "%s", out)
+	assert.Contains(t, string(out), "grctool does not follow links inside the evidence folder")
+	assert.Contains(t, string(out), link)
+	assert.NoDirExists(t, filepath.Join(internal, "archive"))
 }
 
 func TestEvidenceDownload_AdoptsLegacyTextAndKeepsUploadTimestampEmpty(t *testing.T) {

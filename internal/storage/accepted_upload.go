@@ -52,7 +52,11 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 		if relErr != nil {
 			return file, relErr
 		}
-		source, err = root.Open(filepath.Join(relativeDir, withinWindow))
+		sourceName := filepath.Join(relativeDir, withinWindow)
+		if err := naming.RejectEvidenceLinks(root, sourceName); err != nil {
+			return file, err
+		}
+		source, err = root.Open(sourceName)
 		if err != nil {
 			return file, err
 		}
@@ -68,6 +72,9 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	}
 	cache, err := filepath.Rel(rootDir, us.uploadCache(taskRef, window))
 	if err != nil {
+		return file, err
+	}
+	if err := naming.RejectEvidenceLinks(root, cache); err != nil {
 		return file, err
 	}
 	if mkdirErr := root.MkdirAll(cache, 0700); mkdirErr != nil {
@@ -94,6 +101,9 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	}
 	file.SizeBytes, file.ChecksumSHA256 = size, hex.EncodeToString(hash.Sum(nil))
 	dest := filepath.Join(cache, file.ChecksumSHA256, name)
+	if err := naming.RejectEvidenceLinks(root, dest); err != nil {
+		return file, err
+	}
 	if mkdirErr := root.MkdirAll(filepath.Dir(dest), 0700); mkdirErr != nil {
 		return file, mkdirErr
 	}
@@ -132,6 +142,9 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 	snapshot := filepath.Join(dirs[0], submissionMetadataDir, "upload-cache", file.ChecksumSHA256, name)
 	for _, dir := range dirs {
 		candidate := filepath.Join(dir, submissionMetadataDir, "upload-cache", file.ChecksumSHA256, name)
+		if err := naming.RejectEvidenceLinks(root, candidate); err != nil {
+			return file, false, err
+		}
 		if _, statErr := root.Stat(candidate); statErr == nil {
 			snapshot = candidate
 			break
@@ -139,11 +152,17 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 	}
 	base := filepath.Base(name)
 	submittedDir := filepath.Join(dirs[0], naming.SubfolderSubmitted, filepath.Dir(name))
+	if err := naming.RejectEvidenceLinks(root, submittedDir); err != nil {
+		return file, false, err
+	}
 	if mkdirErr := root.MkdirAll(submittedDir, 0700); mkdirErr != nil {
 		return file, false, mkdirErr
 	}
 	dest := filepath.Join(submittedDir, base)
 	for i := 0; ; i++ {
+		if err := naming.RejectEvidenceLinks(root, dest); err != nil {
+			return file, false, err
+		}
 		copyErr := copyAcceptedSnapshot(root, snapshot, dest, file.ChecksumSHA256)
 		if copyErr == nil {
 			break
@@ -169,6 +188,9 @@ func (us *Storage) ArchiveAcceptedUpload(taskRef, window string, file models.Evi
 	var sent, different bool
 	for _, dir := range dirs {
 		working := filepath.Join(dir, name)
+		if err := naming.RejectEvidenceLinks(root, working); err != nil {
+			return file, false, err
+		}
 		digest, checksumErr := rootFileChecksum(root, working)
 		switch {
 		case errors.Is(checksumErr, os.ErrNotExist):

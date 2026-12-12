@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,6 +31,31 @@ func TestStorageFollowup_LinkedTopLevelFolders(t *testing.T) {
 			written, err := filepath.Glob(filepath.Join(dir, "data", "evidence", "ET-0001", window, "01_*.md"))
 			require.NoError(t, err)
 			require.Len(t, written, 1)
+		})
+	}
+}
+
+func TestStorageFollowup_EvidenceLinksHaveActionableErrors(t *testing.T) {
+	for _, kind := range []string{"task", "window", "file"} {
+		t.Run(kind, func(t *testing.T) {
+			dir, window := layoutWorkspace(t)
+			link := filepath.Join(dir, "data", "evidence", "ET-0001")
+			target := t.TempDir()
+			switch kind {
+			case "window":
+				link = filepath.Join(link, window)
+			case "file":
+				link = filepath.Join(link, window, "shared.csv")
+				target = filepath.Join(target, "shared.csv")
+				require.NoError(t, os.WriteFile(target, []byte("sample\n"), 0o600))
+			}
+			require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o700))
+			require.NoError(t, os.Symlink(target, link))
+			stdout, stderr, _ := runGrctool(t, dir, "evidence", "review", "ET-0001")
+			combined := stdout + stderr
+			assert.Contains(t, combined, link)
+			assert.Contains(t, combined, "grctool does not follow links inside the evidence folder")
+			assert.Contains(t, combined, "move the files in or link the whole evidence folder")
 		})
 	}
 }

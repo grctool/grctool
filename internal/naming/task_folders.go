@@ -259,7 +259,11 @@ func recordedTasks(folder string) map[string][]string {
 			filepath.Join(SubfolderSubmitted, ".generation", "metadata.yaml"),
 			"collection_plan_metadata.yaml",
 		} {
-			data, err := ReadRegularFile(filepath.Join(dir, rel))
+			path := filepath.Join(dir, rel)
+			if err := CheckEvidenceLinks(filepath.Dir(folder), path); err != nil {
+				continue
+			}
+			data, err := ReadRegularFile(path)
 			if err != nil {
 				continue
 			}
@@ -289,8 +293,11 @@ func ownerOf(evidenceRoot, name string, records func() TaskRecords) folderOwner 
 		return folderOwner{form: NotTaskFolder}
 	}
 	path := filepath.Join(evidenceRoot, name)
-	recorded := recordedTasks(path)
 	named, nameForm, candidates := readName(name, records)
+	var recorded map[string][]string
+	if info, err := os.Lstat(path); err == nil && info.IsDir() {
+		recorded = recordedTasks(path)
+	}
 
 	if len(recorded) == 0 {
 		if nameForm == UnclearFolder {
@@ -401,9 +408,6 @@ func taskFolderEntries(evidenceRoot string) ([]string, error) {
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			if entry.Type()&os.ModeSymlink == 0 {
-				continue
-			}
-			if info, err := os.Stat(filepath.Join(evidenceRoot, entry.Name())); err == nil && !info.IsDir() {
 				continue
 			}
 		}
