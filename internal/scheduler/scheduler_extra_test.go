@@ -304,8 +304,8 @@ func TestMarkFailed_UnknownSchedule(t *testing.T) {
 	if ss == nil {
 		t.Fatal("expected schedule state for 'nonexistent'")
 	}
-	if ss.NextDue.IsZero() == false {
-		// Unknown schedule can't compute next due.
+	if !ss.NextDue.IsZero() {
+		t.Errorf("unexpected next due time for unknown schedule: %s", ss.NextDue)
 	}
 }
 
