@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -199,15 +200,20 @@ func (a *Analyzer) scanBlocks(path, kind string, start *regexp.Regexp, types []s
 		return nil, err
 	}
 	defer file.Close()
+	// A secret may span lines, so the text is cleaned before it is read by line.
+	source, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
 
 	var results []models.TerraformScanResult
 	var current *models.TerraformScanResult
 	var content strings.Builder
 	depth := 0
-	scanner := bufio.NewScanner(file)
+	scanner := bufio.NewScanner(strings.NewReader(redactText(string(source))))
 	scanner.Buffer(nil, 8<<20)
 	for number := 1; scanner.Scan(); number++ {
-		line := redactLine(scanner.Text())
+		line := scanner.Text()
 		trimmed := strings.TrimSpace(line)
 		if current == nil {
 			match := start.FindStringSubmatch(trimmed)
@@ -239,7 +245,7 @@ func (a *Analyzer) scanBlocks(path, kind string, start *regexp.Regexp, types []s
 		}
 		if depth <= 0 {
 			current.LineEnd = number
-			current.Configuration["_content"] = redactText(content.String())
+			current.Configuration["_content"] = content.String()
 			results = append(results, *current)
 			current = nil
 		}

@@ -60,7 +60,9 @@ if you have a workspace from v0.0.5.
   again. Scan paths with `**`, which the default has, matched no file; they work
   now. A scan that can read no file fails instead of reporting no resources.
   Its reports also held passwords and keys that are written in the Terraform
-  code. These are now left out: check stored reports before you share them.
+  code. Those it can recognise, by the name of the setting or by a known form
+  such as an AWS key or a password in a URL, are now left out. It cannot
+  recognise every secret: check reports, also stored ones, before you share them.
 - `terraform-hcl-parser` reported "No security findings" whatever the code said.
   It now runs a fixed list of checks and names them.
 - `atmos-stack-analyzer` showed a compliance score that meant nothing, ignored

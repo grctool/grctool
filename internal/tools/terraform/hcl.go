@@ -290,6 +290,7 @@ func readBody(body *hclsyntax.Body, source []byte) map[string]interface{} {
 		list, _ := config[name].([]interface{})
 		config[name] = append(list, values)
 	}
+	redactPair(config)
 	return config
 }
 
