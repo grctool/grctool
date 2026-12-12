@@ -555,14 +555,14 @@ func (wts *WorkflowTestSuite) RegisterTools(t *testing.T) {
 	// Register only the tools needed for these integration tests
 
 	// Core tools
-	wts.ToolRegistry.Register(tools.NewDocsReaderTool(wts.Config, wts.Logger))
-	wts.ToolRegistry.Register(tools.NewStorageReadTool(wts.Config, wts.Logger))
-	wts.ToolRegistry.Register(tools.NewStorageWriteTool(wts.Config, wts.Logger))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewDocsReaderTool(wts.Config, wts.Logger)))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewStorageReadTool(wts.Config, wts.Logger)))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewStorageWriteTool(wts.Config, wts.Logger)))
 
 	// Terraform tools
-	wts.ToolRegistry.Register(tools.NewTerraformTool(wts.Config, wts.Logger))
-	wts.ToolRegistry.Register(tools.NewTerraformHCLParserAdapter(wts.Config, wts.Logger))
-	wts.ToolRegistry.Register(tools.NewTerraformSecurityAnalyzerAdapter(wts.Config, wts.Logger))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformTool(wts.Config, wts.Logger)))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformHCLParserAdapter(wts.Config, wts.Logger)))
+	require.NoError(t, wts.ToolRegistry.Register(tools.NewTerraformSecurityAnalyzerAdapter(wts.Config, wts.Logger)))
 }
 
 // TestFullWorkflow tests the complete evidence collection workflow including prompt-as-data patterns

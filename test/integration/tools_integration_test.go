@@ -540,7 +540,7 @@ func setupIntegrationTestEnvironment(t *testing.T) *IntegrationTestEnvironment {
 	createTerraformTestFiles(t, tempDir)
 
 	// Setup mock GitHub server
-	server := setupMockGitHubServer()
+	server := setupMockGitHubServer(t)
 
 	// Get GitHub token from environment (for recording mode)
 	githubToken := os.Getenv("GITHUB_TOKEN")
@@ -732,7 +732,7 @@ variable "region" {
 	}
 }
 
-func setupMockGitHubServer() *httptest.Server {
+func setupMockGitHubServer(t *testing.T) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query().Get("q")
 
@@ -741,7 +741,9 @@ func setupMockGitHubServer() *httptest.Server {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(response))
+		if _, err := w.Write([]byte(response)); err != nil {
+			t.Error(err)
+		}
 	}))
 }
 
