@@ -145,6 +145,8 @@ if you have a workspace from v0.0.5.
   every task before reaching it.
 - Updated Go and dependencies to clear the known vulnerabilities GRCTool could
   reach.
+- Updated `google.golang.org/grpc` to v1.83.2 and `github.com/yuin/goldmark` to
+  v1.7.17.
 
 ### Added
 
@@ -180,6 +182,10 @@ if you have a workspace from v0.0.5.
   needed for `sync` from Tugboat and for `auth`.
 - AccountableHQ and Google Drive sync compare content, not timestamps, and read
   a record again before writing it (Preview).
+- Storing many records is much faster: an import or a provider sync of 1,000 new
+  records takes seconds, not up to a minute. A full Tugboat `sync` of 1,000 tasks
+  spends about ten seconds on local files, not minutes. It still asks Tugboat
+  about each task, at most `tugboat.rate_limit` requests a second (10 unless set).
 - Lifecycle state is stored in `.state/lifecycle_state.yaml` in the data
   directory. An accepted evidence task can be scheduled again.
 
