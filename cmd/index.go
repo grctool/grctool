@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -309,7 +310,10 @@ func runIndexLookup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to initialize storage: %w", err)
 	}
 
-	result := resolveExternalID(store, provider, externalID, entityType)
+	result, err := resolveExternalID(store, provider, externalID, entityType)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether the record is stored: %w", err)
+	}
 
 	if !result.Found {
 		if jsonOutput {
@@ -341,9 +345,16 @@ func runIndexLookup(cmd *cobra.Command, args []string) error {
 
 // resolveExternalID tries the Get{Policy,Control,EvidenceTask}ByExternalID
 // getters for the requested entityType ("" means try all three, in
-// policy/control/evidence_task order, returning the first match).
-func resolveExternalID(store *storage.Storage, provider, externalID, entityType string) lookupResult {
+// policy/control/evidence_task order, returning the first match). An error
+// means that a file which could not be read may hold the record.
+func resolveExternalID(store *storage.Storage, provider, externalID, entityType string) (lookupResult, error) {
 	result := lookupResult{Provider: provider, ExternalID: externalID}
+	var failed []error
+	missed := func(err error) {
+		if !errors.Is(err, domain.ErrNotFound) {
+			failed = append(failed, err)
+		}
+	}
 
 	if entityType == "" || entityType == "policy" {
 		if p, err := store.GetPolicyByExternalID(provider, externalID); err == nil {
@@ -353,7 +364,9 @@ func resolveExternalID(store *storage.Storage, provider, externalID, entityType 
 			result.ReferenceID = p.ReferenceID
 			result.Name = p.Name
 			result.ExternalIDs = p.ExternalIDs
-			return result
+			return result, nil
+		} else {
+			missed(err)
 		}
 	}
 
@@ -365,7 +378,9 @@ func resolveExternalID(store *storage.Storage, provider, externalID, entityType 
 			result.ReferenceID = c.ReferenceID
 			result.Name = c.Name
 			result.ExternalIDs = c.ExternalIDs
-			return result
+			return result, nil
+		} else {
+			missed(err)
 		}
 	}
 
@@ -377,22 +392,24 @@ func resolveExternalID(store *storage.Storage, provider, externalID, entityType 
 			result.ReferenceID = t.ReferenceID
 			result.Name = t.Name
 			result.ExternalIDs = t.ExternalIDs
-			return result
+			return result, nil
+		} else {
+			missed(err)
 		}
 	}
 
-	return result
+	return result, errors.Join(failed...)
 }
 
 func hasProvider(externalIDs map[string]string, provider string) bool {
-	return strings.TrimSpace(externalIDs[provider]) != ""
+	return domain.ExternalID(externalIDs, provider) != ""
 }
 
 // hasExternalID reports whether the entity is linked to any provider.
 // A key with an empty value does not count.
 func hasExternalID(externalIDs map[string]string) bool {
-	for _, id := range externalIDs {
-		if strings.TrimSpace(id) != "" {
+	for provider := range externalIDs {
+		if hasProvider(externalIDs, provider) {
 			return true
 		}
 	}
@@ -423,7 +440,7 @@ func formatExternalIDs(ids map[string]string) string {
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
 		if hasProvider(ids, k) {
-			parts = append(parts, fmt.Sprintf("%s:%s", k, ids[k]))
+			parts = append(parts, fmt.Sprintf("%s:%s", k, domain.ExternalID(ids, k)))
 		}
 	}
 	return strings.Join(parts, ", ")

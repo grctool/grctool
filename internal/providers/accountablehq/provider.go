@@ -310,10 +310,7 @@ func (p *AccountableHQSyncProvider) GetEvidenceTask(ctx context.Context, id stri
 }
 
 func (p *AccountableHQSyncProvider) PushPolicy(ctx context.Context, policy *domain.Policy) error {
-	ahqID := ""
-	if policy.ExternalIDs != nil {
-		ahqID = policy.ExternalIDs["accountablehq"]
-	}
+	ahqID := domain.ExternalID(policy.ExternalIDs, "accountablehq")
 
 	ahqPolicy := convertFromDomain(policy)
 
@@ -340,10 +337,7 @@ func (p *AccountableHQSyncProvider) PushPolicy(ctx context.Context, policy *doma
 }
 
 func (p *AccountableHQSyncProvider) PushControl(ctx context.Context, control *domain.Control) error {
-	ahqID := ""
-	if control.ExternalIDs != nil {
-		ahqID = control.ExternalIDs["accountablehq"]
-	}
+	ahqID := domain.ExternalID(control.ExternalIDs, "accountablehq")
 
 	ahqControl := convertControlFromDomain(control)
 
@@ -370,10 +364,7 @@ func (p *AccountableHQSyncProvider) PushControl(ctx context.Context, control *do
 }
 
 func (p *AccountableHQSyncProvider) PushEvidenceTask(ctx context.Context, task *domain.EvidenceTask) error {
-	ahqID := ""
-	if task.ExternalIDs != nil {
-		ahqID = task.ExternalIDs["accountablehq"]
-	}
+	ahqID := domain.ExternalID(task.ExternalIDs, "accountablehq")
 
 	ahqTask := convertTaskFromDomain(task)
 

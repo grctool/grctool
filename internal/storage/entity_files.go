@@ -222,17 +222,10 @@ func (us *Storage) ClassifyEntityFiles() (LocalFileReport, error) {
 }
 
 type decodedEntity struct {
-	id     string
+	id string
+	// linked says that Tugboat knows the record. Only the sync from there
+	// writes a markdown document beside a record.
 	linked bool
-}
-
-func hasProviderID(ids map[string]string) bool {
-	for _, id := range ids {
-		if strings.TrimSpace(id) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func decodePolicyFile(data []byte) (decodedEntity, error) {
@@ -240,7 +233,7 @@ func decodePolicyFile(data []byte) (decodedEntity, error) {
 	if err := decodeEntityFile(data, &item); err != nil {
 		return decodedEntity{}, err
 	}
-	return decodedEntity{id: strings.TrimSpace(item.ID), linked: hasProviderID(item.ExternalIDs)}, nil
+	return decodedEntity{id: strings.TrimSpace(item.ID), linked: domain.ExternalID(item.ExternalIDs, tugboatProvider) != ""}, nil
 }
 
 func decodeControlFile(data []byte) (decodedEntity, error) {
@@ -248,7 +241,7 @@ func decodeControlFile(data []byte) (decodedEntity, error) {
 	if err := decodeEntityFile(data, &item); err != nil {
 		return decodedEntity{}, err
 	}
-	return decodedEntity{id: strings.TrimSpace(item.ID), linked: hasProviderID(item.ExternalIDs)}, nil
+	return decodedEntity{id: strings.TrimSpace(item.ID), linked: domain.ExternalID(item.ExternalIDs, tugboatProvider) != ""}, nil
 }
 
 func decodeEvidenceTaskFile(data []byte) (decodedEntity, error) {
@@ -256,7 +249,7 @@ func decodeEvidenceTaskFile(data []byte) (decodedEntity, error) {
 	if err := decodeEntityFile(data, &item); err != nil {
 		return decodedEntity{}, err
 	}
-	return decodedEntity{id: strings.TrimSpace(item.ID), linked: hasProviderID(item.ExternalIDs)}, nil
+	return decodedEntity{id: strings.TrimSpace(item.ID), linked: domain.ExternalID(item.ExternalIDs, tugboatProvider) != ""}, nil
 }
 
 type registryRow struct {

@@ -32,9 +32,10 @@ func TestProviderRecord(t *testing.T) {
 	}{
 		"nothing stored":                   {nil, "tugboat", "11", false},
 		"linked":                           {[]domain.Control{{ID: "x", ExternalIDs: ids("tugboat", "11")}}, "tugboat", "x", true},
+		"linked, with spaces":              {[]domain.Control{{ID: "x", ExternalIDs: ids("tugboat", " 11 ")}}, "tugboat", "x", true},
 		"early Tugboat record":             {[]domain.Control{{ID: "11"}}, "tugboat", "11", true},
-		"early one also published":         {[]domain.Control{{ID: "11", ExternalIDs: ids("accountablehq", "7")}}, "tugboat", "11", true},
-		"blank link":                       {[]domain.Control{{ID: "11", ExternalIDs: ids("tugboat", " ")}}, "tugboat", "11", true},
+		"number published elsewhere":       {[]domain.Control{{ID: "11", ExternalIDs: ids("accountablehq", "7")}}, "tugboat", "tugboat-11", false},
+		"blank link":                       {[]domain.Control{{ID: "11", ExternalIDs: ids("tugboat", " ")}}, "tugboat", "tugboat-11", false},
 		"not an early one of another":      {[]domain.Control{{ID: "11"}}, "accountablehq", "accountablehq-11", false},
 		"number taken from another":        {[]domain.Control{{ID: "11", ExternalIDs: ids("accountablehq", "11")}}, "tugboat", "tugboat-11", false},
 		"unlinked":                         {[]domain.Control{{ID: "11", SyncMetadata: unlinked}}, "tugboat", "tugboat-11", false},

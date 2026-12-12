@@ -30,11 +30,11 @@ func (e missingRow) HTTPStatus() int { return http.StatusNotFound }
 func (p *GDriveSyncProvider) SyncExternalID(entity any) string {
 	switch item := entity.(type) {
 	case *domain.Policy:
-		return item.ExternalIDs["gdrive"]
+		return domain.ExternalID(item.ExternalIDs, "gdrive")
 	case *domain.Control:
-		return rowID(item.ExternalIDs["gdrive"], item.ReferenceID)
+		return rowID(domain.ExternalID(item.ExternalIDs, "gdrive"), item.ReferenceID)
 	case *domain.EvidenceTask:
-		return rowID(item.ExternalIDs["gdrive"], item.ReferenceID)
+		return rowID(domain.ExternalID(item.ExternalIDs, "gdrive"), item.ReferenceID)
 	}
 	return ""
 }
@@ -47,7 +47,7 @@ func rowID(sheet, ref string) string {
 }
 
 func rowRef(ids map[string]string, ref string) string {
-	if _, externalRef, ok := strings.Cut(ids["gdrive"], "#"); ok {
+	if _, externalRef, ok := strings.Cut(domain.ExternalID(ids, "gdrive"), "#"); ok {
 		return externalRef
 	}
 	return ref

@@ -354,6 +354,7 @@ func runRequestTaskEdit(cmd *cobra.Command, args []string) error {
 		}
 		if framework, _ := cmd.Flags().GetString("framework"); framework != "" {
 			task.Framework = framework
+			task.SyncMetadata.SetByHand("framework")
 		}
 		if saveErr := store.SaveEvidenceTask(task); saveErr != nil {
 			return saveErr

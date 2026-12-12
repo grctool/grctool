@@ -237,44 +237,29 @@ func (us *Storage) GetEvidenceTaskByReferenceAndID(referenceID, numericID string
 
 // GetPolicyByExternalID retrieves a policy by provider name and external ID.
 func (us *Storage) GetPolicyByExternalID(provider, externalID string) (*domain.Policy, error) {
-	policies, err := us.GetAllPolicies()
+	policies, problems, err := loadCollection[domain.Policy](us.fileStorage, us.policiesPath())
 	if err != nil {
 		return nil, err
 	}
-	for i := range policies {
-		if namesExternal(policies[i].ExternalIDs, provider, externalID) {
-			return &policies[i], nil
-		}
-	}
-	return nil, fmt.Errorf("policy not found for provider %q with external ID %q", provider, externalID)
+	return byExternalID(policies, problems, "policy", provider, externalID)
 }
 
 // GetControlByExternalID retrieves a control by provider name and external ID.
 func (us *Storage) GetControlByExternalID(provider, externalID string) (*domain.Control, error) {
-	controls, err := us.GetAllControls()
+	controls, problems, err := loadCollection[domain.Control](us.fileStorage, us.controlsPath())
 	if err != nil {
 		return nil, err
 	}
-	for i := range controls {
-		if namesExternal(controls[i].ExternalIDs, provider, externalID) {
-			return &controls[i], nil
-		}
-	}
-	return nil, fmt.Errorf("control not found for provider %q with external ID %q", provider, externalID)
+	return byExternalID(controls, problems, "control", provider, externalID)
 }
 
 // GetEvidenceTaskByExternalID retrieves an evidence task by provider name and external ID.
 func (us *Storage) GetEvidenceTaskByExternalID(provider, externalID string) (*domain.EvidenceTask, error) {
-	tasks, err := us.GetAllEvidenceTasks()
+	tasks, problems, err := loadCollection[domain.EvidenceTask](us.fileStorage, us.evidenceTasksPath())
 	if err != nil {
 		return nil, err
 	}
-	for i := range tasks {
-		if namesExternal(tasks[i].ExternalIDs, provider, externalID) {
-			return &tasks[i], nil
-		}
-	}
-	return nil, fmt.Errorf("evidence task not found for provider %q with external ID %q", provider, externalID)
+	return byExternalID(tasks, problems, "evidence task", provider, externalID)
 }
 
 // GetPolicy retrieves a policy by ID (numeric, reference ID, or filename)

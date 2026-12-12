@@ -367,12 +367,12 @@ func pullHash(change interfaces.ChangeEntry, meta *domain.SyncMetadata, provider
 func mergeExternalIDs(local, remote map[string]string, provider, extID string) map[string]string {
 	out := make(map[string]string, len(local)+len(remote)+1)
 	for k, v := range local {
-		if v != "" {
+		if strings.TrimSpace(v) != "" {
 			out[k] = v
 		}
 	}
 	for k, v := range remote {
-		if v == "" {
+		if strings.TrimSpace(v) == "" {
 			continue
 		}
 		if _, exists := out[k]; !exists {
@@ -475,6 +475,7 @@ func mergeSyncMetadata(local, remote *domain.SyncMetadata) *domain.SyncMetadata 
 		out.RemotePresence = overlay(out.RemotePresence, src.RemotePresence)
 		out.RemoteVersion = overlay(out.RemoteVersion, src.RemoteVersion)
 		out.RemoteModified = overlay(out.RemoteModified, src.RemoteModified)
+		out.Derived = overlay(out.Derived, src.Derived)
 	}
 	return out
 }
@@ -531,14 +532,6 @@ func mergePulledTask(local, remote *domain.EvidenceTask, provider, extID, hash s
 	}
 	stampSyncMetadata(&merged.SyncMetadata, provider, hash, now)
 	return &merged
-}
-
-// externalIDFor reads a provider's external identifier, tolerating a nil map.
-func externalIDFor(externalIDs map[string]string, provider string) string {
-	if externalIDs == nil {
-		return ""
-	}
-	return externalIDs[provider]
 }
 
 // pushEntity loads an entity from local storage and pushes it to the remote provider.

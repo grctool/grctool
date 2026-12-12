@@ -391,10 +391,7 @@ func (p *GDriveSyncProvider) PushPolicy(ctx context.Context, policy *domain.Poli
 		return err
 	}
 
-	gdID := ""
-	if policy.ExternalIDs != nil {
-		gdID = policy.ExternalIDs["gdrive"]
-	}
+	gdID := domain.ExternalID(policy.ExternalIDs, "gdrive")
 
 	if gdID != "" {
 		if updateErr := p.driveClient.UpdateDoc(ctx, gdID, content); updateErr != nil {
@@ -864,10 +861,8 @@ func entityTypeFromFile(f DriveFile) string {
 }
 
 func (p *GDriveSyncProvider) resolveSheetID(ctx context.Context, externalIDs map[string]string, title string) (string, error) {
-	if externalIDs != nil {
-		if id := externalIDs["gdrive"]; id != "" {
-			return id, nil
-		}
+	if id := domain.ExternalID(externalIDs, "gdrive"); id != "" {
+		return id, nil
 	}
 	kind := "control"
 	if title == "Evidence Tasks" {

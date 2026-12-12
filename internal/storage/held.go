@@ -95,7 +95,7 @@ func recordNames(record any) []string {
 	}
 	names := append(referenceNames(reference), id, reference)
 	for _, value := range external {
-		names = append(names, value)
+		names = append(names, strings.TrimSpace(value))
 	}
 	return names
 }

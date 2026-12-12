@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,24 @@ func EditFor(m *map[string]*LinkEdit, id string) *LinkEdit {
 	return (*m)[id]
 }
 
+// LinkedIDs returns, by kind of record, the local IDs that hand-made link
+// changes name. A record that is not stored keeps its ID by them.
+func (us *Storage) LinkedIDs() (map[string][]string, error) {
+	edits, err := us.LoadLinkEdits()
+	if err != nil {
+		return nil, err
+	}
+	ids := map[string][]string{"evidence_task": slices.Collect(maps.Keys(edits.Tasks)), "policy": slices.Collect(maps.Keys(edits.Policies))}
+	for _, changes := range []map[string]*LinkEdit{edits.Tasks, edits.Policies} {
+		for _, edit := range changes {
+			if edit != nil {
+				ids["control"] = slices.Concat(ids["control"], edit.Added, edit.Removed)
+			}
+		}
+	}
+	return ids, nil
+}
+
 func (us *Storage) linkEditsPath() string { return filepath.Join(us.docsDir, "link_edits.json") }
 
 // LoadLinkEdits reads the hand-made link changes. A missing file is empty; an
@@ -130,7 +149,7 @@ func ControlMatches(control domain.Control, value string) bool {
 	if value == control.ID {
 		return true
 	}
-	if id := control.ExternalIDs[tugboatProvider]; id == value && !strings.HasPrefix(control.ID, tugboatProvider+"-"+id) {
+	if id := domain.ExternalID(control.ExternalIDs, tugboatProvider); domain.SameExternalID(id, value) && !strings.HasPrefix(control.ID, tugboatProvider+"-"+id) {
 		return true
 	}
 	return control.ReferenceID != "" && registry.ReferenceKey(value) == registry.ReferenceKey(control.ReferenceID)
@@ -145,8 +164,8 @@ func EmbeddedControlMatches(control, embedded domain.Control) bool {
 	return ControlMatches(control, embedded.ReferenceID)
 }
 
-// embeddedControl is the copy of a control that a record carries.
-func embeddedControl(control domain.Control) domain.Control {
+// EmbeddedControl is the copy of a control that a record carries.
+func EmbeddedControl(control domain.Control) domain.Control {
 	control.RelatedEvidenceTasks = nil
 	control.SyncMetadata = nil
 	return control
@@ -226,7 +245,7 @@ func (us *Storage) ApplyTaskLinkEdit(task *domain.EvidenceTask, edit *LinkEdit) 
 		for _, control := range all {
 			if ControlMatches(control, value) {
 				if !slices.ContainsFunc(task.RelatedControls, func(c domain.Control) bool { return EmbeddedControlMatches(control, c) }) {
-					task.RelatedControls = append(task.RelatedControls, embeddedControl(control))
+					task.RelatedControls = append(task.RelatedControls, EmbeddedControl(control))
 				}
 				break
 			}
@@ -262,7 +281,7 @@ func (us *Storage) ApplyPolicyLinkEdit(policy *domain.Policy, edit *LinkEdit) er
 	for _, id := range edit.Added {
 		control := removedControl(byID, id)
 		if !slices.ContainsFunc(policy.Controls, func(c domain.Control) bool { return EmbeddedControlMatches(control, c) }) {
-			policy.Controls = append(policy.Controls, embeddedControl(control))
+			policy.Controls = append(policy.Controls, EmbeddedControl(control))
 		}
 	}
 	return nil

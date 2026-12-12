@@ -303,7 +303,7 @@ func syncEntryMatchesProvider(provider string, externalIDs map[string]string, me
 	if provider == "" {
 		return true
 	}
-	if id, ok := externalIDs[provider]; ok && strings.TrimSpace(id) != "" {
+	if domain.ExternalID(externalIDs, provider) != "" {
 		return true
 	}
 	if meta == nil {

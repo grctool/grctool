@@ -130,6 +130,11 @@ type SyncMetadata struct {
 	// copy at the last import or export.
 	RemoteVersion  map[string]string    `json:"remote_version,omitempty"`
 	RemoteModified map[string]time.Time `json:"remote_modified,omitempty"`
+
+	// Derived marks, by JSON name, the fields whose value grctool worked out
+	// itself, with a hash of that value. A value without a mark that fits it was
+	// given. See Derive.
+	Derived map[string]string `json:"derived,omitempty"`
 }
 
 // UnmarshalJSON decodes SyncMetadata, migrating a bare legacy ConflictState

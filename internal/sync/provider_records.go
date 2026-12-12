@@ -39,9 +39,9 @@ type LegacyBaselineProvider interface {
 
 func (c *cycle) externalID(entity any) string {
 	if provider, ok := c.sp.(RecordKeyProvider); ok {
-		return provider.SyncExternalID(entity)
+		return strings.TrimSpace(provider.SyncExternalID(entity))
 	}
-	return externalIDFor(partsOf(entity).externalIDs, c.name)
+	return domain.ExternalID(partsOf(entity).externalIDs, c.name)
 }
 
 func (c *cycle) includes(entity any, kind string) bool {

@@ -127,14 +127,13 @@ func (c *cycle) prepareNew(batch []*newRecord, bind func(any) error, now time.Ti
 			}
 		}
 		key := stateKey(kind, n.change.EntityID)
-		files := c.unreadable(kind)
 		switch {
 		case read[kind] != nil:
 			n.err = read[kind]
 		case stored[key]:
 			n.err = errLocalChanged
-		case len(files) > 0:
-			n.err = unreadableError(kind, files)
+		default:
+			n.err = c.lookupError(kind)
 		}
 		if n.err != nil {
 			continue

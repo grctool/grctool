@@ -204,7 +204,7 @@ func (s *stubStorageService) GetPolicySummary() (*domain.PolicySummary, error) {
 func (s *stubStorageService) GetPolicyByExternalID(provider, externalID string) (*domain.Policy, error) {
 	p, ok := s.policies[provider+":"+externalID]
 	if !ok {
-		return nil, fmt.Errorf("not found")
+		return nil, domain.ErrNotFound
 	}
 	return p, nil
 }
@@ -230,7 +230,7 @@ func (s *stubStorageService) GetControlSummary() (*domain.ControlSummary, error)
 func (s *stubStorageService) GetControlByExternalID(provider, externalID string) (*domain.Control, error) {
 	c, ok := s.controls[provider+":"+externalID]
 	if !ok {
-		return nil, fmt.Errorf("not found")
+		return nil, domain.ErrNotFound
 	}
 	return c, nil
 }
@@ -260,7 +260,7 @@ func (s *stubStorageService) GetEvidenceTaskSummary() (*domain.EvidenceTaskSumma
 func (s *stubStorageService) GetEvidenceTaskByExternalID(provider, externalID string) (*domain.EvidenceTask, error) {
 	t, ok := s.tasks[provider+":"+externalID]
 	if !ok {
-		return nil, fmt.Errorf("not found")
+		return nil, domain.ErrNotFound
 	}
 	return t, nil
 }

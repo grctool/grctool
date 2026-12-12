@@ -41,11 +41,11 @@ func (c *cycle) locals() []any {
 // native IDs are in use. Two files with one native ID, and a remote record named
 // by two entities, are reported and left alone.
 func (c *cycle) indexLinks() {
+	c.useUnseen()
 	files := map[string][]any{}
 	for _, entity := range c.locals() {
 		parts := partsOf(entity)
 		c.used[parts.kind+"/"+parts.id], c.used[parts.kind+"/"+parts.ref] = true, true
-		c.useLinked(entity)
 		key := parts.kind + "/" + parts.id
 		files[key] = append(files[key], entity)
 	}
@@ -87,30 +87,89 @@ func (c *cycle) indexLinks() {
 	}
 }
 
-// useLinked keeps the IDs of the controls a record is linked to, which another
-// provider may not have sent yet, from being given to others.
-func (c *cycle) useLinked(entity any) {
-	var linked []string
-	switch e := entity.(type) {
-	case *domain.Policy:
-		for _, control := range e.Controls {
-			linked = append(linked, control.ID)
-		}
-	case *domain.EvidenceTask:
-		linked = append(linked, e.Controls...)
-		for _, control := range e.RelatedControls {
-			linked = append(linked, control.ID)
+// reportUnreadable makes a run that could not read a local file a failed one:
+// what the file holds took no part in it.
+func (c *cycle) reportUnreadable() {
+	caps := c.sp.Capabilities()
+	for _, kind := range []struct {
+		name      string
+		supported bool
+	}{{"policy", caps.SupportsPolicies}, {"control", caps.SupportsControls}, {"evidence_task", caps.SupportsEvidenceTasks}} {
+		if files := c.unreadable(kind.name); kind.supported && len(files) > 0 {
+			c.fail(kind.name, "", fmt.Errorf("a local %s file cannot be read, so what it holds was not synced; repair or move it: %s",
+				kind.name, strings.Join(files, ", ")))
 		}
 	}
-	for _, id := range linked {
-		c.used["control/"+id] = true
+}
+
+// useLinked keeps the IDs of the records that an entity names by a link, which
+// another provider may not have sent yet, from being given to others.
+func (c *cycle) useLinked(entity any) {
+	controls := func(linked []domain.Control) {
+		for _, control := range linked {
+			c.used["control/"+control.ID] = true
+		}
+	}
+	switch e := entity.(type) {
+	case *domain.Policy:
+		controls(e.Controls)
+	case *domain.Control:
+		for i := range e.RelatedEvidenceTasks {
+			c.used["evidence_task/"+e.RelatedEvidenceTasks[i].ID] = true
+			c.useLinked(&e.RelatedEvidenceTasks[i])
+		}
+	case *domain.EvidenceTask:
+		for _, id := range e.Controls {
+			c.used["control/"+id] = true
+		}
+		controls(e.RelatedControls)
+		for _, id := range e.Policies {
+			c.used["policy/"+id] = true
+		}
+		for i := range e.RelatedPolicies {
+			c.used["policy/"+e.RelatedPolicies[i].ID] = true
+			c.useLinked(&e.RelatedPolicies[i])
+		}
+	}
+}
+
+// useUnseen keeps the IDs that a link may name which is not in the records of
+// this provider's kinds: in those of another kind, in the hand-made link
+// changes, or in a file that cannot be read.
+func (c *cycle) useUnseen() {
+	for _, kind := range []string{"policy", "control", "evidence_task"} {
+		held, err := c.collection(kind)
+		if err != nil || len(held.unreadable) > 0 {
+			c.unseenLinks = true
+		}
+		if err == nil {
+			for _, entity := range held.records {
+				c.useLinked(entity)
+			}
+		}
+	}
+	store, ok := c.o.storage.(interface {
+		LinkedIDs() (map[string][]string, error)
+	})
+	if !ok {
+		return
+	}
+	linked, err := store.LinkedIDs()
+	if err != nil {
+		c.unseenLinks = true
+	}
+	for kind, ids := range linked {
+		for _, id := range ids {
+			c.used[kind+"/"+id] = true
+		}
 	}
 }
 
 // newNativeID is the native ID of a record imported for the first time: the
-// provider's ID unless a local record already has it.
+// provider's ID unless a local record already has it or a link names it. While
+// some links cannot be seen, a number, which may be Tugboat's, is not used.
 func (c *cycle) newNativeID(kind, id string) string {
-	if !c.used[kind+"/"+id] {
+	if !c.used[kind+"/"+id] && (!c.unseenLinks || strings.Trim(id, "0123456789") != "") {
 		return id
 	}
 	candidate := c.name + "-" + id
@@ -331,7 +390,7 @@ func (o *SyncOrchestrator) Relink(ctx context.Context, providerName string, link
 		var out []any
 		for _, entity := range locals {
 			parts := partsOf(entity)
-			if parts.kind == kind && c.externalID(entity) == externalID && unlinked[kind+"/"+parts.id] == nil {
+			if parts.kind == kind && domain.SameExternalID(c.externalID(entity), externalID) && unlinked[kind+"/"+parts.id] == nil {
 				out = append(out, entity)
 			}
 		}
@@ -350,7 +409,11 @@ func (o *SyncOrchestrator) Relink(ctx context.Context, providerName string, link
 		if err != nil {
 			return nil, err
 		}
-		parts, externalID := partsOf(entity), links.Link[name]
+		parts, externalID := partsOf(entity), strings.TrimSpace(links.Link[name])
+		// The record could be linked to one in a file that cannot be read.
+		if err := c.lookupError(parts.kind); err != nil {
+			return nil, fmt.Errorf("cannot tell whether %s record %s is already linked, so nothing was changed: %w", providerName, externalID, err)
+		}
 		if other := named[parts.kind+"/"+parts.id]; other != "" {
 			return nil, fmt.Errorf("--link names one local record twice, as %s and %s", other, name)
 		}
@@ -379,7 +442,7 @@ func (o *SyncOrchestrator) Relink(ctx context.Context, providerName string, link
 			notes = append(notes, fmt.Sprintf("%s %s was imported from record %s; it is kept, unlinked and not published",
 				held.kind, held.name(), externalID))
 		}
-		if c.externalID(entity) == externalID && unlinked[parts.kind+"/"+parts.id] == nil {
+		if domain.SameExternalID(c.externalID(entity), externalID) && unlinked[parts.kind+"/"+parts.id] == nil {
 			notes = append(notes, fmt.Sprintf("%s %s is already linked to record %s", parts.kind, parts.name(), externalID))
 			continue
 		}
@@ -463,7 +526,11 @@ func (c *cycle) relinkStored(entity any, externalID string) {
 	} else {
 		*ids = mergeExternalIDs(*ids, nil, c.name, externalID)
 	}
-	if meta := *partsOf(entity).meta; meta != nil {
+	meta := partsOf(entity).meta
+	if *meta == nil {
+		*meta = &domain.SyncMetadata{} // the sign that the record had a link
+	}
+	if meta := *meta; meta != nil {
 		delete(meta.ContentHash, c.name)
 		delete(meta.LastSyncTime, c.name)
 		delete(meta.RemoteVersion, c.name)

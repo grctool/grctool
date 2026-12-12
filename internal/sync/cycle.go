@@ -47,6 +47,10 @@ type cycle struct {
 	listed map[string]bool
 	// cache holds the local collections loaded this run.
 	cache map[string]*collection
+	// unmapped holds, by kind, why a record could not be looked up.
+	unmapped map[string]error
+	// unseenLinks says that links may name IDs that are not in used.
+	unseenLinks bool
 	// partial names the entity types whose listing may be incomplete, and
 	// waiting the entities not created because of it.
 	partial []string
@@ -106,6 +110,7 @@ func (o *SyncOrchestrator) newCycle(sp interfaces.SyncProvider, name string, run
 		doubled:  map[string]bool{},
 		listed:   map[string]bool{},
 		cache:    map[string]*collection{},
+		unmapped: map[string]error{},
 		waiting:  map[string][]string{},
 	}
 	c.fields, _ = sp.(FieldProvider)
@@ -166,6 +171,7 @@ func (o *SyncOrchestrator) syncProvider(ctx context.Context, providerName string
 	}
 	c.partial = changeSet.Partial
 	c.indexLinks()
+	c.reportUnreadable()
 	c.reportMissing(ctx, changeSet)
 	if provider, ok := sp.(interface{ SyncInventoryErrors() []error }); ok {
 		for _, err := range provider.SyncInventoryErrors() {
@@ -250,6 +256,16 @@ func (c *cycle) classify(ctx context.Context, changes []interfaces.ChangeEntry) 
 				c.classifyWithoutCopy(ctx, change, local, meta, pull, &pulls, &conflicts)
 			}
 			continue
+		}
+
+		// Nothing is decided about a record whose local copy may be in a file
+		// that cannot be read. One that was never synced is refused below.
+		if local == nil && state != nil && (state.Fields != nil || state.Pending != nil) {
+			if err := c.lookupError(change.EntityType); err != nil {
+				c.hold(change)
+				c.fail(change.EntityType, change.EntityID, err)
+				continue
+			}
 		}
 
 		// A record that was synced before and has no local copy was deleted
@@ -846,6 +862,9 @@ func (c *cycle) previewPull(item pullItem) {
 			localFields := c.fields.SyncFields(local)
 			fields = ChangedFields(localFields, item.record.fieldsAgainst(localFields))
 		}
+	} else if err := c.lookupError(entry.EntityType); err != nil {
+		c.fail(entry.EntityType, entry.EntityID, err)
+		return
 	}
 	c.plan(DirectionInbound, action, entry.EntityType, ref, entry.EntityID, fields)
 }
@@ -890,8 +909,10 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 		}
 		// A new record could be one of those that did not load, and saving it
 		// could replace that file.
-		if files := c.unreadable(change.EntityType); local == nil && len(files) > 0 {
-			return unreadableError(change.EntityType, files)
+		if local == nil {
+			if lookupErr := c.lookupError(change.EntityType); lookupErr != nil {
+				return lookupErr
+			}
 		}
 		before = local
 		after = c.pulledEntity(change, local, remote, record, now)
@@ -937,6 +958,7 @@ func (c *cycle) pulledEntity(change interfaces.ChangeEntry, local, remote any, r
 		if l == nil {
 			merged.ID = c.newNativeID("policy", merged.ID)
 		}
+		domain.ForgetDerived(merged, remote)
 		if l != nil && record != nil {
 			applyReportedClears(merged, r, record.Unreported)
 		}
@@ -956,6 +978,7 @@ func (c *cycle) pulledEntity(change interfaces.ChangeEntry, local, remote any, r
 		if l == nil {
 			merged.ID = c.newNativeID("evidence_task", merged.ID)
 		}
+		domain.ForgetDerived(merged, remote)
 		setRemoteState(&merged.SyncMetadata, c.name, record)
 		return merged
 	}

@@ -150,14 +150,15 @@ func (c *cycle) stored(kind, id string) (any, error) {
 	return record, err
 }
 
-// load returns the local entity mapped to a provider record, or nil.
+// load returns the local entity mapped to a provider record, or nil. Nil means
+// that there is none only if lookupError is nil too.
 func (c *cycle) load(kind, externalID string) any {
 	// One provider record can be keyed in more than one way; the link index
 	// says which local entity it is.
 	if _, customKey := c.sp.(RecordKeyProvider); customKey {
 		if id := c.localIDs[stateKey(kind, externalID)]; id != "" {
 			entity, err := c.loadByID(kind, id)
-			if err == nil && entity != nil && c.externalID(entity) == externalID {
+			if err == nil && entity != nil && domain.SameExternalID(c.externalID(entity), externalID) {
 				return entity
 			}
 			return nil
@@ -171,7 +172,7 @@ func (c *cycle) load(kind, externalID string) any {
 		return nil
 	}
 	for _, record := range held.records {
-		if externalIDFor(partsOf(record).externalIDs, c.name) == externalID {
+		if domain.SameExternalID(partsOf(record).externalIDs[c.name], externalID) {
 			return record
 		}
 	}
@@ -179,21 +180,46 @@ func (c *cycle) load(kind, externalID string) any {
 }
 
 func (c *cycle) mapped(kind, externalID string) any {
+	var record any
+	var err error
 	switch kind {
 	case "policy":
-		if p, err := c.o.storage.GetPolicyByExternalID(c.name, externalID); err == nil && p != nil {
-			return p
+		p, e := c.o.storage.GetPolicyByExternalID(c.name, externalID)
+		if err = e; p != nil {
+			record = p
 		}
 	case "control":
-		if ctl, err := c.o.storage.GetControlByExternalID(c.name, externalID); err == nil && ctl != nil {
-			return ctl
+		ctl, e := c.o.storage.GetControlByExternalID(c.name, externalID)
+		if err = e; ctl != nil {
+			record = ctl
 		}
 	case "evidence_task":
-		if t, err := c.o.storage.GetEvidenceTaskByExternalID(c.name, externalID); err == nil && t != nil {
-			return t
+		t, e := c.o.storage.GetEvidenceTaskByExternalID(c.name, externalID)
+		if err = e; t != nil {
+			record = t
 		}
 	}
+	if err == nil {
+		return record
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		c.unmapped[kind] = err
+	}
 	return nil
+}
+
+// lookupError says why a record of this kind that was not found may be stored
+// after all, or is nil. Such a record is neither imported again nor taken for
+// deleted.
+func (c *cycle) lookupError(kind string) error {
+	held, err := c.collection(kind)
+	switch {
+	case err != nil:
+		return fmt.Errorf("the local %s files cannot be read: %w", kind, err)
+	case len(held.unreadable) > 0:
+		return unreadableError(kind, held.unreadable)
+	}
+	return c.unmapped[kind]
 }
 
 // fresh reads a record from the store as it is now.

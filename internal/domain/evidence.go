@@ -18,6 +18,8 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +94,9 @@ type EvidenceTask struct {
 	// fetched record, never stored: a sync keeps the local value of every field
 	// that is not named. Nil means only non-empty fields were carried.
 	Answered map[string]bool `json:"-" yaml:"-"`
+	// Unread says why the links in the answer could not be read. They are then
+	// not answered. Like Answered it is never stored.
+	Unread error `json:"-" yaml:"-"`
 }
 
 // UnmarshalJSON implements custom unmarshaling for EvidenceTask to handle
@@ -547,10 +552,10 @@ func (et *EvidenceTask) AssignFramework() string {
 		}
 	}
 
-	// Use the most common framework
+	// Use the most common framework; of several, always the same one.
 	maxCount := 0
-	for fw, count := range frameworks {
-		if count > maxCount {
+	for _, fw := range slices.Sorted(maps.Keys(frameworks)) {
+		if count := frameworks[fw]; count > maxCount {
 			et.Framework = fw
 			maxCount = count
 		}

@@ -398,12 +398,12 @@ func (p *GDriveSyncProvider) ConfigureTaskMappings(tasks []domain.EvidenceTask) 
 func (p *GDriveSyncProvider) ConfigureStoredSheets(controls []domain.Control, tasks []domain.EvidenceTask) {
 	p.storedSheets = make(map[string]string)
 	for _, control := range controls {
-		if id, _, _ := strings.Cut(control.ExternalIDs["gdrive"], "#"); id != "" {
+		if id, _, _ := strings.Cut(domain.ExternalID(control.ExternalIDs, "gdrive"), "#"); id != "" {
 			p.storedSheets[id] = "control"
 		}
 	}
 	for _, task := range tasks {
-		if id, _, _ := strings.Cut(task.ExternalIDs["gdrive"], "#"); id != "" {
+		if id, _, _ := strings.Cut(domain.ExternalID(task.ExternalIDs, "gdrive"), "#"); id != "" {
 			p.storedSheets[id] = "evidence_task"
 		}
 	}

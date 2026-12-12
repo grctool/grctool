@@ -82,6 +82,9 @@ type Control struct {
 	// fetched record, never stored: a sync keeps the local value of every field
 	// that is not named. Nil means only non-empty fields were carried.
 	Answered map[string]bool `json:"-" yaml:"-"`
+	// Unread says why the links in the answer could not be read. They are then
+	// not answered. Like Answered it is never stored.
+	Unread error `json:"-" yaml:"-"`
 }
 
 // ControlMasterContent represents the master content for a control

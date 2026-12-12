@@ -19,8 +19,8 @@ const tugboatProvider = "tugboat"
 
 // Two providers may give unrelated records the same ID, so the ID alone never
 // says that a stored record is the provider's. The record is the one whose
-// external ID for this provider it is. Only an early Tugboat record, which has
-// no external ID, is recognized by its own number.
+// external ID for this provider it is. Only an early Tugboat record, which
+// names no provider at all, is recognized by its own number.
 
 // ProviderPolicy returns the stored policy that is this record of the provider,
 // or nil, and the local ID it has, or gets when it is stored for the first
@@ -41,6 +41,7 @@ func (us *Storage) ProviderEvidenceTask(provider, externalID string) (*domain.Ev
 }
 
 func providerRecord[T any](us *Storage, collection, provider, externalID string) (*T, string, error) {
+	externalID = strings.TrimSpace(externalID)
 	apart := provider + "-" + externalID
 	items, problems, err := recordsFor[T](us, collection, externalID)
 	if err != nil {
@@ -52,7 +53,7 @@ func providerRecord[T any](us *Storage, collection, provider, externalID string)
 		id, reference, external, meta := identityOf(&items[i])
 		taken = taken || id == externalID || reference == externalID
 		switch {
-		case strings.TrimSpace(external[provider]) == externalID:
+		case domain.SameExternalID(external[provider], externalID):
 			if linked == nil || id == externalID {
 				linked = &items[i]
 			}
@@ -60,12 +61,13 @@ func providerRecord[T any](us *Storage, collection, provider, externalID string)
 			early = &items[i]
 		}
 	}
-	if linked == nil {
-		linked = early
-	}
 	if linked != nil {
 		id, _, _, _ := identityOf(linked)
 		return linked, id, nil
+	}
+	unreadable := us.mayHold(problems, externalID, apart)
+	if early != nil && unreadable == nil {
+		return early, externalID, nil
 	}
 
 	id := externalID
@@ -84,55 +86,94 @@ func providerRecord[T any](us *Storage, collection, provider, externalID string)
 			taken = taken || otherID == id || reference == id
 		}
 	}
+	return nil, id, unreadable
+}
+
+// mayHold returns an UnreadableError if one of the files that cannot be read
+// may hold the record. The name a file is saved under says the ID of its
+// record, so one that names another ID does not.
+func (us *Storage) mayHold(problems []FileProblem, externalID, apart string) error {
 	var files []string
 	for _, problem := range problems {
-		if us.mayHold(problem.Path, externalID, apart) {
+		_, named, _, _, err := us.filenameGenerator.ParseFilename(filepath.Base(problem.Path))
+		if err != nil || named == "" || strings.Contains(externalID, "_") ||
+			named == externalID || strings.HasPrefix(named, apart) {
 			files = append(files, problem.Path)
 		}
 	}
-	if len(files) > 0 {
-		return nil, id, &UnreadableError{Files: files}
+	if len(files) == 0 {
+		return nil
 	}
-	return nil, id, nil
+	return &UnreadableError{Files: files}
 }
 
-// mayHold reports whether a file that cannot be read may hold the record. The
-// name a file is saved under says the ID of its record, so one that names
-// another ID does not.
-func (us *Storage) mayHold(path, externalID, apart string) bool {
-	_, named, _, _, err := us.filenameGenerator.ParseFilename(filepath.Base(path))
-	return err != nil || named == "" || strings.Contains(externalID, "_") ||
-		named == externalID || strings.HasPrefix(named, apart)
-}
-
-// UnreadableError says that a record was not stored because one of these files
-// may hold it.
+// UnreadableError says that it is not known whether a record is stored,
+// because these files may hold it.
 type UnreadableError struct{ Files []string }
 
 func (e *UnreadableError) Error() string {
-	return fmt.Sprintf("not stored while a local file that may hold it cannot be read; repair or move it: %s", strings.Join(e.Files, ", "))
+	return fmt.Sprintf("a local file that may hold it cannot be read; repair or move it: %s", strings.Join(e.Files, ", "))
 }
 
-// isEarlyTugboat reports whether a record without a Tugboat ID was stored by a
-// version that did not write one: its own ID is the Tugboat number. A record
-// that took its number from another provider is not one, and neither is one
-// that was unlinked, which keeps its sync metadata.
+// FindControl returns the control with this ID, or nil if none is stored. An
+// error means that a file which cannot be read may hold it.
+func (us *Storage) FindControl(id string) (*domain.Control, error) {
+	controls, problems, err := recordsFor[domain.Control](us, us.controlsPath(), id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range controls {
+		if controls[i].ID == id {
+			return &controls[i], nil
+		}
+	}
+	return nil, us.mayHold(problems, id, id)
+}
+
+// byExternalID returns the record that this ID of the provider names. Not
+// finding it is ErrNotFound only when every file could be read: the name of a
+// file does not say which providers know its record.
+func byExternalID[T any](items []T, problems []FileProblem, what, provider, externalID string) (*T, error) {
+	for i := range items {
+		if _, _, external, _ := identityOf(&items[i]); domain.SameExternalID(external[provider], externalID) {
+			return &items[i], nil
+		}
+	}
+	if len(problems) > 0 {
+		unreadable := &UnreadableError{}
+		for _, problem := range problems {
+			unreadable.Files = append(unreadable.Files, problem.Path)
+		}
+		return nil, fmt.Errorf("%s of provider %q with external ID %q: %w", what, provider, externalID, unreadable)
+	}
+	return nil, fmt.Errorf("%s %w for provider %q with external ID %q", what, domain.ErrNotFound, provider, externalID)
+}
+
+// isEarlyTugboat reports whether a record was stored by a version before
+// v0.0.5, which did not write external IDs: its own ID is the Tugboat number.
+// That is certain only of a record that says nothing about any provider. Links
+// and sync metadata, empty ones too, are signs that it is, or was, another
+// provider's: unlinking leaves them.
 func isEarlyTugboat(id string, external map[string]string, meta *domain.SyncMetadata) bool {
-	if id == "" || strings.Trim(id, "0123456789") != "" {
-		return false
+	return id != "" && strings.Trim(id, "0123456789") == "" && external == nil && meta == nil
+}
+
+// ProviderTaskID is the ID the provider has for the task, or empty when the
+// task is not known to be the provider's.
+func ProviderTaskID(task domain.EvidenceTask, provider string) string {
+	return ProviderID(&task, provider)
+}
+
+// ProviderID is ProviderTaskID for a pointer to a record of any kind.
+func ProviderID(record any, provider string) string {
+	id, _, external, meta := identityOf(record)
+	if given := domain.ExternalID(external, provider); given != "" {
+		return given
 	}
-	others := false
-	for provider, value := range external {
-		value = strings.TrimSpace(value)
-		if value == "" {
-			continue
-		}
-		if provider == tugboatProvider || value == id {
-			return false
-		}
-		others = true
+	if provider == tugboatProvider && isEarlyTugboat(id, external, meta) {
+		return id
 	}
-	return others || meta == nil
+	return ""
 }
 
 // LocalTask returns the task that is this record of the provider, as
@@ -141,20 +182,14 @@ func LocalTask(tasks []domain.EvidenceTask, provider, externalID string) *domain
 	var early *domain.EvidenceTask
 	for i := range tasks {
 		task := &tasks[i]
-		if strings.TrimSpace(task.ExternalIDs[provider]) == externalID {
+		if domain.SameExternalID(task.ExternalIDs[provider], externalID) {
 			return task
 		}
-		if provider == tugboatProvider && task.ID == externalID && isEarlyTugboat(task.ID, task.ExternalIDs, task.SyncMetadata) {
+		if domain.SameExternalID(ProviderTaskID(*task, provider), externalID) {
 			early = task
 		}
 	}
 	return early
-}
-
-// namesExternal reports whether the external IDs name this record. A blank ID
-// names none.
-func namesExternal(external map[string]string, provider, externalID string) bool {
-	return strings.TrimSpace(externalID) != "" && external[provider] == externalID
 }
 
 func identityOf(record any) (id, reference string, external map[string]string, meta *domain.SyncMetadata) {
