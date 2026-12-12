@@ -243,9 +243,6 @@ func (sai *SecurityAttributeIndexer) Execute(ctx context.Context, params map[str
 	}
 
 	securityIndex := sai.filterIndex(persistedIndex.Index, queryType, query)
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to filter security index: %w", err)
-	}
 
 	// Generate report based on format
 	report, err := sai.generateIndexReport(securityIndex, outputFormat)
@@ -954,10 +951,7 @@ func (sai *SecurityAttributeIndexer) updateIndexMappings(index *SecurityIndex, r
 
 	// Update security attributes
 	for _, attr := range resource.SecurityAttributes {
-		if details, exists := index.SecurityAttributes[attr]; exists {
-			details.ResourceCount++
-			details.LastSeen = time.Now()
-		} else {
+		if _, exists := index.SecurityAttributes[attr]; !exists {
 			index.SecurityAttributes[attr] = SecurityAttributeDetails{
 				AttributeName: attr,
 				ResourceCount: 1,
