@@ -530,7 +530,7 @@ func TestGenerateAgentDocs(t *testing.T) {
 	require.NoError(t, err)
 	tmpDir := t.TempDir()
 	require.NoError(t, os.Chdir(tmpDir))
-	t.Cleanup(func() { os.Chdir(origDir) })
+	t.Cleanup(func() { require.NoError(t, os.Chdir(origDir)) })
 
 	cfg := &config.Config{
 		Storage: config.StorageConfig{DataDir: "./data"},
@@ -1496,8 +1496,8 @@ func TestEvidenceScanner_ContextCancellation(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		taskDir := filepath.Join(evidenceDir, filepath.Join(evidenceDir, "Task_ET-"+string(rune('0'+i))+"_"+string(rune('0'+i))))
 		wDir := filepath.Join(taskDir, "2025-Q1")
-		os.MkdirAll(wDir, 0755)
-		os.WriteFile(filepath.Join(wDir, "data.csv"), []byte("test"), 0644)
+		require.NoError(t, os.MkdirAll(wDir, 0755))
+		require.NoError(t, os.WriteFile(filepath.Join(wDir, "data.csv"), []byte("test"), 0644))
 	}
 
 	log := newTestLogger(t)
@@ -2576,7 +2576,7 @@ func TestGenerateAgentDocs_EmptyDataDir(t *testing.T) {
 	require.NoError(t, err)
 	tmpDir := t.TempDir()
 	require.NoError(t, os.Chdir(tmpDir))
-	t.Cleanup(func() { os.Chdir(origDir) })
+	t.Cleanup(func() { require.NoError(t, os.Chdir(origDir)) })
 
 	cfg := &config.Config{
 		Storage: config.StorageConfig{DataDir: ""},
