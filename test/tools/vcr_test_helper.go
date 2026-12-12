@@ -543,27 +543,20 @@ func ValidateVCRCassette(t *testing.T, cassetteDir, cassetteName string) {
 }
 
 // RecordVCRCassette sets up VCR in record mode for capturing real API interactions
-func RecordVCRCassette(t *testing.T, cassetteName string) (*http.Client, *vcr.VCR) {
+func RecordVCRCassette(t *testing.T, _ string) (*http.Client, *vcr.VCR) {
 	if testing.Short() {
 		t.Skip("Skipping VCR recording in short mode")
-	}
-
-	testConfig := &VCRTestConfig{
-		Mode:         vcr.ModeRecord,
-		CassetteName: cassetteName,
-		SanitizeData: true,
-		RecordReal:   true,
 	}
 
 	cassetteDir := filepath.Join("..", "..", "test", "vcr_cassettes")
 
 	// Ensure cassette directory exists
-	err := os.MkdirAll(cassetteDir, 0755)
+	err := os.MkdirAll(cassetteDir, 0700)
 	require.NoError(t, err)
 
 	vcrConfig := &vcr.Config{
 		Enabled:         true,
-		Mode:            testConfig.Mode,
+		Mode:            vcr.ModeRecord,
 		CassetteDir:     cassetteDir,
 		SanitizeHeaders: true,
 		SanitizeParams:  true,

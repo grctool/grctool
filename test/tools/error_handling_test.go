@@ -271,7 +271,7 @@ resource "aws_s3_bucket" "bucket_%d" {
 			defer func() {
 				// Cleanup restricted directories
 				if strings.Contains(tt.name, "Permission Denied") {
-					os.Chmod(filepath.Join(tempDir, "restricted"), 0755)
+					require.NoError(t, os.Chmod(filepath.Join(tempDir, "restricted"), 0755))
 				}
 			}()
 
