@@ -17,6 +17,7 @@ package config
 
 import (
 	"bytes"
+	"path/filepath"
 	"sort"
 	"strings"
 	"text/template"
@@ -53,6 +54,7 @@ This project is organized as follows:
 {{end}}{{if .EvidencePath}}- **{{.EvidencePath}}/** - Generated evidence files organized by task
 {{end}}{{if .PromptsPath}}- **{{.PromptsPath}}/** - Custom evidence generation prompts
 {{end}}{{if .CachePath}}- **{{.CachePath}}/** - Performance cache (can be safely deleted)
+{{end}}{{if .CacheDir}}- **{{.CacheDir}}/terraform/** - Terraform indexes
 {{end}}
 ## 🔧 COMMON COMMANDS
 
@@ -151,7 +153,7 @@ This shows all pending evidence tasks with status and assignees.
 ### "What controls apply to [some system]?"
 ` + "```bash" + `
 # Search through synced controls
-grep -r "keyword" {{.DataDir}}/{{.DocsPath}}/controls/
+grep -r "keyword" "{{.DocsPath}}/controls/"
 
 # Or ask me - I can read the control files and explain them
 ` + "```" + `
@@ -186,7 +188,7 @@ grctool auth status
 grctool auth logout
 ` + "```" + `
 
-**Note**: Credentials are stored in {{.CacheDir}}/auth/ and are automatically refreshed.
+**Note**: Authentication caches are stored in {{.AuthCacheDir}}/ and are automatically refreshed.
 
 ## 🎯 HELPING USERS WITH EVIDENCE
 
@@ -205,7 +207,7 @@ When a user asks for help with evidence collection:
 grctool tool evidence-task-details --task-ref ET-0047
 
 # 2. Check what controls it maps to
-# I can read: {{.DataDir}}/{{.DocsPath}}/evidence_tasks/ET-0047-*.json
+# I can read: {{.EvidenceTaskPath}}/ET-0047-*.json
 
 # 3. Run the appropriate tool
 grctool tool github-permissions --repository org/repo --output-format matrix
@@ -252,17 +254,19 @@ When helping users:
 
 // ClaudeMdData holds the data for template rendering
 type ClaudeMdData struct {
-	DataDir         string
-	DocsPath        string
-	EvidencePath    string
-	PromptsPath     string
-	CachePath       string
-	CacheDir        string
-	OrgID           string
-	ToolCount       int
-	ToolsByCategory map[string][]ToolInfo
-	CategoryOrder   []string
-	ExampleTools    []ToolInfo
+	DataDir          string
+	DocsPath         string
+	EvidencePath     string
+	EvidenceTaskPath string
+	PromptsPath      string
+	CachePath        string
+	CacheDir         string
+	AuthCacheDir     string
+	OrgID            string
+	ToolCount        int
+	ToolsByCategory  map[string][]ToolInfo
+	CategoryOrder    []string
+	ExampleTools     []ToolInfo
 }
 
 // ToolInfo holds information about a single tool
@@ -383,18 +387,21 @@ func RenderClaudeMd(cfg *config.Config) (string, error) {
 	toolCount, toolsByCategory, categoryOrder, exampleTools := getToolListings()
 
 	// Prepare template data
+	paths := cfg.Storage.Paths.WithDefaults().ResolveRelativeTo(cfg.Storage.DataDir)
 	data := ClaudeMdData{
-		DataDir:         cfg.Storage.DataDir,
-		DocsPath:        cfg.Storage.Paths.Docs,
-		EvidencePath:    cfg.Storage.Paths.Evidence,
-		PromptsPath:     cfg.Storage.Paths.Prompts,
-		CachePath:       cfg.Storage.Paths.Cache,
-		CacheDir:        cfg.Storage.CacheDir,
-		OrgID:           cfg.Tugboat.OrgID,
-		ToolCount:       toolCount,
-		ToolsByCategory: toolsByCategory,
-		CategoryOrder:   categoryOrder,
-		ExampleTools:    exampleTools,
+		DataDir:          cfg.Storage.DataDir,
+		DocsPath:         paths.Docs,
+		EvidencePath:     filepath.Join(cfg.Storage.DataDir, "evidence"),
+		EvidenceTaskPath: paths.EvidenceTasksJSON,
+		PromptsPath:      filepath.Join(cfg.Storage.DataDir, "prompts"),
+		CachePath:        filepath.Join(cfg.Storage.DataDir, ".cache"),
+		CacheDir:         cfg.Storage.CacheDir,
+		AuthCacheDir:     cfg.Auth.CacheDir,
+		OrgID:            cfg.Tugboat.OrgID,
+		ToolCount:        toolCount,
+		ToolsByCategory:  toolsByCategory,
+		CategoryOrder:    categoryOrder,
+		ExampleTools:     exampleTools,
 	}
 
 	// Parse and execute template

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/config"
@@ -427,6 +428,9 @@ func (v *ConfigValidatorImpl) ValidateStorageConfiguration(ctx context.Context, 
 		check.Message = "Data directory is not configured"
 		result.Valid = false
 		result.Errors = append(result.Errors, "Data directory is required")
+	} else if warnings := config.StoragePathWarnings(v.cfg.Storage); len(warnings) > 0 {
+		check.Status = "warning"
+		check.Message = strings.Join(warnings, "\n  ")
 	}
 
 	check.Duration = time.Since(start)

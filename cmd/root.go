@@ -128,6 +128,11 @@ func initLogging() {
 
 	// Load configuration
 	cfg, err := config.Load()
+	if err == nil {
+		for _, warning := range config.StoragePathWarnings(cfg.Storage) {
+			fmt.Fprintln(os.Stderr, "Warning:", warning)
+		}
+	}
 	if err != nil {
 		// Even if config fails, we should still set up file logging if requested
 		var loggers []logger.Logger

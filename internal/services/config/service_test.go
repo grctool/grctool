@@ -557,10 +557,10 @@ func TestRenderClaudeMd(t *testing.T) {
 			DataDir:  "/data/isms",
 			CacheDir: "/data/isms/.cache",
 			Paths: config.StoragePaths{
-				Docs:     "docs",
-				Evidence: "evidence",
-				Prompts:  "prompts",
-				Cache:    ".cache",
+				Docs:     "records",
+				Evidence: "unused-evidence",
+				Prompts:  "unused-prompts",
+				Cache:    "unused-cache",
 			},
 		},
 		Tugboat: config.TugboatConfig{
@@ -579,6 +579,11 @@ func TestRenderClaudeMd(t *testing.T) {
 	assert.Contains(t, content, "GRCTool")
 	assert.Contains(t, content, "PROJECT OVERVIEW")
 	assert.Contains(t, content, "COMMON COMMANDS")
+	assert.Contains(t, content, "/data/isms/records/")
+	assert.Contains(t, content, "/data/isms/evidence/")
+	assert.Contains(t, content, "/data/isms/prompts/")
+	assert.Contains(t, content, "/data/isms/.cache/")
+	assert.NotContains(t, content, "unused-")
 }
 
 func TestRenderClaudeMd_EmptyConfig(t *testing.T) {
