@@ -16,6 +16,7 @@
 package storage
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -99,17 +100,31 @@ func saveSubmissionSnapshot(dir string, submission *models.EvidenceSubmission) e
 	return publishSubmissionMetadata(filepath.Join(metadataDir, submissionFilename), data)
 }
 
-func publishSubmissionMetadata(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".submission-*")
+func publishSubmissionMetadata(path string, data []byte) (err error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("stage submission metadata: %w", err)
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return publishSubmissionMetadataAt(root, filepath.Base(path), data)
+}
+
+func publishSubmissionMetadataAt(root *os.Root, path string, data []byte) (err error) {
+	name := filepath.Join(filepath.Dir(path), ".submission-"+rand.Text())
+	tmp, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return fmt.Errorf("stage submission metadata: %w", err)
+	}
+	defer func() {
+		if removeErr := root.Remove(name); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove staged submission metadata: %w", removeErr))
+		}
+	}()
 	_, writeErr := tmp.Write(data)
 	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("write submission metadata: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := root.Rename(name, path); err != nil {
 		return fmt.Errorf("publish submission metadata: %w", err)
 	}
 	return nil
@@ -146,7 +161,7 @@ func LoadSubmissionMetadataFile(path string) (*models.EvidenceSubmission, error)
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("refused non-regular submission metadata %s", path)
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- The archive walk selects this exact metadata file, and Lstat verifies it is a regular file.
 	if err != nil {
 		return nil, fmt.Errorf("read submission metadata %s: %w", path, err)
 	}
@@ -391,27 +406,33 @@ func (us *Storage) LoadSubmissionHistory(taskRef, window string) (*models.Submis
 }
 
 // SaveBatch saves a submission batch
-func (us *Storage) SaveBatch(batch *models.SubmissionBatch) error {
+func (us *Storage) SaveBatch(batch *models.SubmissionBatch) (err error) {
 	if batch == nil {
 		return fmt.Errorf("batch cannot be nil")
 	}
 
-	// Get batch directory
-	batchDir := filepath.Join(us.localDataStore.GetBaseDir(), batchStorageDir, batch.BatchID)
+	manifestPath, err := batchManifestPath(batch.BatchID)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(us.dataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 
 	// Create batch directory if it doesn't exist
-	if err := os.MkdirAll(batchDir, 0700); err != nil {
+	if err := root.MkdirAll(filepath.Dir(manifestPath), 0700); err != nil {
 		return fmt.Errorf("failed to create batch directory: %w", err)
 	}
 
 	// Save batch manifest
-	manifestPath := filepath.Join(batchDir, "manifest.yaml")
 	data, err := yaml.Marshal(batch)
 	if err != nil {
 		return fmt.Errorf("failed to marshal batch: %w", err)
 	}
 
-	if err := os.WriteFile(manifestPath, data, 0600); err != nil {
+	if err := publishSubmissionMetadataAt(root, manifestPath, data); err != nil {
 		return fmt.Errorf("failed to write batch manifest: %w", err)
 	}
 
@@ -419,15 +440,21 @@ func (us *Storage) SaveBatch(batch *models.SubmissionBatch) error {
 }
 
 // LoadBatch loads a submission batch by ID
-func (us *Storage) LoadBatch(batchID string) (*models.SubmissionBatch, error) {
-	batchDir := filepath.Join(us.localDataStore.GetBaseDir(), batchStorageDir, batchID)
-	manifestPath := filepath.Join(batchDir, "manifest.yaml")
+func (us *Storage) LoadBatch(batchID string) (_ *models.SubmissionBatch, err error) {
+	manifestPath, err := batchManifestPath(batchID)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(us.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 
-	if _, err := os.Stat(manifestPath); os.IsNotExist(err) {
+	data, err := root.ReadFile(manifestPath)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("batch not found: %s", batchID)
 	}
-
-	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read batch manifest: %w", err)
 	}
@@ -438,6 +465,13 @@ func (us *Storage) LoadBatch(batchID string) (*models.SubmissionBatch, error) {
 	}
 
 	return &batch, nil
+}
+
+func batchManifestPath(batchID string) (string, error) {
+	if !filepath.IsLocal(batchID) || filepath.Base(batchID) != batchID || batchID == "." || strings.ContainsRune(batchID, '\\') {
+		return "", fmt.Errorf("invalid batch ID %q", batchID)
+	}
+	return filepath.Join(batchStorageDir, batchID, "manifest.yaml"), nil
 }
 
 // ListBatches lists all submission batches

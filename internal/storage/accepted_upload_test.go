@@ -79,3 +79,25 @@ func TestCleanUploadCache_PreservesOnlyCopyUntilArchiveDigestMatches(t *testing.
 	require.NoError(t, store.CleanUploadCache(task, window))
 	assert.NoFileExists(t, cached)
 }
+
+func TestSnapshotUploadRejectsUnsafeSourceAndName(t *testing.T) {
+	dataDir := t.TempDir()
+	store, err := NewStorage(config.StorageConfig{DataDir: dataDir})
+	require.NoError(t, err)
+	window := filepath.Join("evidence", "ET-0001", "2026-Q1")
+	require.NoError(t, os.MkdirAll(filepath.Join(dataDir, window), 0700))
+	source := filepath.Join(window, "evidence.txt")
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, source), []byte("right evidence"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "config.txt"), []byte("private"), 0600))
+	_, err = store.SnapshotUpload("ET-0001", "2026-Q1", models.EvidenceFileRef{Filename: "evidence.txt", RelativePath: "config.txt"})
+	require.ErrorContains(t, err, "outside its task window")
+	_, err = store.SnapshotUpload("ET-0001", "2026-Q1", models.EvidenceFileRef{Filename: "../../escaped.txt", RelativePath: source})
+	require.ErrorContains(t, err, "invalid evidence filename")
+	outside := filepath.Join(t.TempDir(), "elsewhere.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("outside evidence"), 0600))
+	if err := os.Symlink(outside, filepath.Join(dataDir, window, "link.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, err = store.SnapshotUpload("ET-0001", "2026-Q1", models.EvidenceFileRef{Filename: "link.txt", RelativePath: filepath.Join(window, "link.txt")})
+	require.Error(t, err)
+}

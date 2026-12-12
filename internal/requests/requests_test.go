@@ -290,6 +290,11 @@ func TestBuildPackage_AnnotatedListAndZip(t *testing.T) {
 	assert.Contains(t, rows[0].Summary, "no summary stored")
 	assert.NotContains(t, stringsOf(rows[0].RawFiles), ".submitted")
 	assert.NotContains(t, stringsOf(rows[0].RawFiles), "archive/")
+	for _, path := range []string{filepath.Dir(zipPath), zipPath, filepath.Join(filepath.Dir(zipPath), "pkg.csv")} {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Zero(t, info.Mode().Perm()&0077)
+	}
 
 	r, err := zip.OpenReader(zipPath)
 	require.NoError(t, err)

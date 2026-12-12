@@ -12,6 +12,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestWindowFilesRefuseSourcesOutsideTheEvidenceRoot(t *testing.T) {
+	root := t.TempDir()
+	window := filepath.Join(root, "ET-0001", "2026-Q1")
+	require.NoError(t, os.MkdirAll(window, 0700))
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("private"), 0600))
+	if err := os.Symlink(outside, filepath.Join(window, "link.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	files, err := TaskWindowFiles(root, "ET-0001", "2026-Q1")
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Equal(t, "link.txt", files[0].Name)
+	require.Error(t, files[0].Err)
+}
+
 func TestWindowFilesLeaveOutSubmissionBookkeeping(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {

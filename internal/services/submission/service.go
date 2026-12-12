@@ -711,11 +711,20 @@ func (s *SubmissionService) uploadFile(ctx context.Context, submission *models.E
 	contentType := s.getContentType(file.Filename)
 	collected := time.Now()
 	if s.submitter != nil {
-		reader, err := os.Open(path)
+		root, err := os.OpenRoot(s.storage.GetBaseDir())
 		if err != nil {
 			return err
 		}
-		defer reader.Close()
+		defer func() {
+			_ = root.Close() // #nosec G104 -- Closing the read root cannot change the collector outcome.
+		}()
+		reader, err := root.Open(file.RelativePath)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			_ = reader.Close() // #nosec G104 -- Closing the read-only file must not turn accepted evidence into a retry.
+		}()
 		return s.submitter.SubmitEvidence(ctx, taskID, reader, interfaces.SubmissionMetadata{
 			CollectedDate: collected.Format(time.DateOnly), Filename: filepath.Base(file.Filename), ContentType: contentType,
 			Window: submission.Window, CollectorURL: collectorURL, Notes: submission.Notes,

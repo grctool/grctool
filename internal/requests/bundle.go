@@ -6,6 +6,7 @@ package requests
 import (
 	"archive/zip"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -73,7 +74,7 @@ func BuildPackage(in PackageInput) ([]PackageRow, error) {
 		return nil, err
 	}
 	build := packageBuild{PackageInput: in, folders: folders,
-		read: &snapshot{dir: staging, files: map[string]snapshotFile{}}}
+		read: &snapshot{dir: staging, evidenceRoot: filepath.Join(in.DataDir, "evidence"), files: map[string]snapshotFile{}}}
 	rows, header, err := packageRows(build, cols)
 	if err != nil {
 		return nil, err
@@ -493,71 +494,81 @@ func matchRequest(cat Catalog, period string, header, rec []string, matchIdx int
 }
 
 func writeAnnotatedCSV(path string, header []string, rows []PackageRow) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	w := csv.NewWriter(f)
-	if err := w.Write(header); err != nil {
-		return err
-	}
-	for _, row := range rows {
-		record := append([]string{}, row.OriginalVals...)
-		record = append(record, row.Summary)
-		if err := w.Write(record); err != nil {
+	return writePrivatePackageOutput(path, func(dst io.Writer) error {
+		w := csv.NewWriter(dst)
+		if err := w.Write(header); err != nil {
 			return err
 		}
-	}
-	w.Flush()
-	return w.Error()
-}
-
-func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
-	if err := os.MkdirAll(filepath.Dir(in.OutputZip), 0o755); err != nil && filepath.Dir(in.OutputZip) != "." {
-		return err
-	}
-	f, err := os.Create(in.OutputZip)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	zw := zip.NewWriter(f)
-	// One request can appear on two rows of --from; its entries are written once.
-	written := map[string]bool{}
-	if err := addFile(zw, "request.csv", csvPath); err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if written[row.Folder] {
-			continue
-		}
-		written[row.Folder] = true
-		desc, err := zw.Create(row.Folder + "/description.md")
-		if err != nil {
-			return err
-		}
-		if _, err := io.WriteString(desc, row.Description); err != nil {
-			return err
-		}
-		for _, rel := range row.RawFiles {
-			if written[row.Folder+"/raw/"+rel] {
-				continue
-			}
-			written[row.Folder+"/raw/"+rel] = true
-			if err := addFile(zw, row.Folder+"/raw/"+rel, row.sources[rel]); err != nil {
+		for _, row := range rows {
+			record := append([]string{}, row.OriginalVals...)
+			record = append(record, row.Summary)
+			if err := w.Write(record); err != nil {
 				return err
 			}
 		}
+		w.Flush()
+		return w.Error()
+	})
+}
+
+func writeZip(in PackageInput, csvPath string, rows []PackageRow) error {
+	return writePrivatePackageOutput(in.OutputZip, func(dst io.Writer) (err error) {
+		zw := zip.NewWriter(dst)
+		defer func() { err = errors.Join(err, zw.Close()) }()
+		// One request can appear on two rows of --from; its entries are written once.
+		written := map[string]bool{}
+		if err := addFile(zw, "request.csv", csvPath); err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if written[row.Folder] {
+				continue
+			}
+			written[row.Folder] = true
+			desc, err := zw.Create(row.Folder + "/description.md")
+			if err != nil {
+				return err
+			}
+			if _, err := io.WriteString(desc, row.Description); err != nil {
+				return err
+			}
+			for _, rel := range row.RawFiles {
+				if written[row.Folder+"/raw/"+rel] {
+					continue
+				}
+				written[row.Folder+"/raw/"+rel] = true
+				if err := addFile(zw, row.Folder+"/raw/"+rel, row.sources[rel]); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func writePrivatePackageOutput(path string, write func(io.Writer) error) (err error) {
+	dir := filepath.Dir(path)
+	if mkdirErr := os.MkdirAll(dir, 0700); mkdirErr != nil {
+		return mkdirErr
 	}
-	return zw.Close()
+	file, err := os.CreateTemp(dir, ".grctool-package-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if removeErr := os.Remove(file.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove staged package output: %w", removeErr))
+		}
+	}()
+	writeErr := write(file)
+	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
 }
 
 func addFile(zw *zip.Writer, name, src string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- Sources are the staged evidence copies or the CSV just written to the selected output path.
 	if err != nil {
 		return err
 	}

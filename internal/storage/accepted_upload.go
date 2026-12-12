@@ -5,6 +5,7 @@ package storage
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -29,40 +30,76 @@ func (us *Storage) uploadSnapshot(taskRef, window, filename, digest string) stri
 }
 
 // SnapshotUpload takes a private copy whose name, size and digest describe the bytes to send.
-func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFileRef) (models.EvidenceFileRef, error) {
-	source, err := os.Open(filepath.Join(us.dataDir, file.RelativePath))
+func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFileRef) (_ models.EvidenceFileRef, err error) {
+	name := filepath.FromSlash(file.Filename)
+	if !filepath.IsLocal(name) || name == "." {
+		return file, fmt.Errorf("invalid evidence filename %q", file.Filename)
+	}
+	if !filepath.IsLocal(file.RelativePath) {
+		return file, fmt.Errorf("invalid evidence source %q", file.RelativePath)
+	}
+	root, err := os.OpenRoot(us.dataDir)
 	if err != nil {
 		return file, err
 	}
-	defer source.Close()
+	defer func() { err = errors.Join(err, root.Close()) }()
+	evidencePath := filepath.Join(us.dataDir, file.RelativePath)
+	var source *os.File
+	for _, dir := range us.windowDirs(taskRef, window) {
+		withinWindow, relErr := filepath.Rel(dir, evidencePath)
+		if relErr != nil || !filepath.IsLocal(withinWindow) {
+			continue
+		}
+		relativeDir, relErr := filepath.Rel(us.dataDir, dir)
+		if relErr != nil {
+			return file, relErr
+		}
+		source, err = root.Open(filepath.Join(relativeDir, withinWindow))
+		if err != nil {
+			return file, err
+		}
+		break
+	}
+	if source == nil {
+		return file, fmt.Errorf("evidence source %q is outside its task window", file.RelativePath)
+	}
+	defer func() { err = errors.Join(err, source.Close()) }()
 	info, err := source.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return file, fmt.Errorf("%s is not a readable regular file", file.Filename)
 	}
-	cache := us.uploadCache(taskRef, window)
-	if mkdirErr := os.MkdirAll(cache, 0700); mkdirErr != nil {
-		return file, mkdirErr
-	}
-	tmp, err := os.CreateTemp(cache, ".snapshot-*")
+	cache, err := filepath.Rel(us.dataDir, us.uploadCache(taskRef, window))
 	if err != nil {
 		return file, err
 	}
-	defer os.Remove(tmp.Name())
+	if mkdirErr := root.MkdirAll(cache, 0700); mkdirErr != nil {
+		return file, mkdirErr
+	}
+	tmpName := filepath.Join(cache, ".snapshot-"+rand.Text())
+	tmp, err := root.OpenFile(tmpName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return file, err
+	}
+	defer func() {
+		if removeErr := root.Remove(tmpName); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("remove staged upload: %w", removeErr))
+		}
+	}()
 	hash := sha256.New()
 	size, copyErr := io.Copy(io.MultiWriter(tmp, hash), source)
 	if joinErr := errors.Join(copyErr, tmp.Sync(), tmp.Close()); joinErr != nil {
 		return file, joinErr
 	}
 	file.SizeBytes, file.ChecksumSHA256 = size, hex.EncodeToString(hash.Sum(nil))
-	dest := us.uploadSnapshot(taskRef, window, file.Filename, file.ChecksumSHA256)
-	if mkdirErr := os.MkdirAll(filepath.Dir(dest), 0700); mkdirErr != nil {
+	dest := filepath.Join(cache, file.ChecksumSHA256, name)
+	if mkdirErr := root.MkdirAll(filepath.Dir(dest), 0700); mkdirErr != nil {
 		return file, mkdirErr
 	}
-	if renameErr := os.Rename(tmp.Name(), dest); renameErr != nil {
+	if renameErr := root.Rename(tmpName, dest); renameErr != nil {
 		return file, renameErr
 	}
-	file.RelativePath, err = filepath.Rel(us.dataDir, dest)
-	return file, err
+	file.RelativePath = dest
+	return file, nil
 }
 
 // ArchiveAcceptedUpload saves the accepted snapshot even if the working copy changed.

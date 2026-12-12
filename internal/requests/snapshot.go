@@ -6,9 +6,11 @@ package requests
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/grctool/grctool/internal/naming"
 )
@@ -17,8 +19,9 @@ import (
 // is compared with is that of the bytes read then, and those bytes are what goes
 // into the ZIP.
 type snapshot struct {
-	dir   string // holds the copies; "" keeps none
-	files map[string]snapshotFile
+	dir          string // holds the copies; "" keeps none
+	evidenceRoot string
+	files        map[string]snapshotFile
 }
 
 type snapshotFile struct {
@@ -27,30 +30,43 @@ type snapshotFile struct {
 }
 
 // read hashes a file, keeping a copy of the bytes when the package needs them.
-func (s *snapshot) read(path string, keep bool) (snapshotFile, error) {
+func (s *snapshot) read(path string, keep bool) (_ snapshotFile, err error) {
 	keep = keep && s.dir != ""
 	if file, ok := s.files[path]; ok && (file.copy != "" || !keep) {
 		return file, nil
 	}
-	in, err := os.Open(path)
+	relative, err := filepath.Rel(s.evidenceRoot, path)
+	if err != nil || !filepath.IsLocal(relative) {
+		return snapshotFile{}, fmt.Errorf("evidence file %s is outside the evidence directory", path)
+	}
+	root, err := os.OpenRoot(s.evidenceRoot)
 	if err != nil {
 		return snapshotFile{}, fmt.Errorf("cannot read evidence file %s: %w", path, err)
 	}
-	defer in.Close()
+	defer func() { err = errors.Join(err, root.Close()) }()
+	in, err := root.Open(relative)
+	if err != nil {
+		return snapshotFile{}, fmt.Errorf("cannot read evidence file %s: %w", path, err)
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
 	hash := sha256.New()
 	var out io.Writer = hash
 	var file snapshotFile
+	var copyFile *os.File
 	if keep {
-		f, err := os.CreateTemp(s.dir, "file-*")
+		copyFile, err = os.CreateTemp(s.dir, "file-*")
 		if err != nil {
 			return snapshotFile{}, fmt.Errorf("copy evidence file %s: %w", path, err)
 		}
-		defer f.Close()
-		file.copy = f.Name()
-		out = io.MultiWriter(f, hash)
+		file.copy = copyFile.Name()
+		out = io.MultiWriter(copyFile, hash)
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		return snapshotFile{}, fmt.Errorf("cannot read evidence file %s: %w", path, err)
+	_, copyErr := io.Copy(out, in)
+	if copyFile != nil {
+		copyErr = errors.Join(copyErr, copyFile.Close())
+	}
+	if copyErr != nil {
+		return snapshotFile{}, fmt.Errorf("cannot read evidence file %s: %w", path, copyErr)
 	}
 	file.sum = hex.EncodeToString(hash.Sum(nil))
 	s.files[path] = file

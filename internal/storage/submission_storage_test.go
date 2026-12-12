@@ -250,6 +250,30 @@ func TestSubmissionStorage_BatchOperations(t *testing.T) {
 	assert.Equal(t, "batch-001", batches[0].BatchID)
 }
 
+func TestSubmissionBatchIDsCannotEscapeStorageRoot(t *testing.T) {
+	dataDir := t.TempDir()
+	store, err := NewStorage(config.StorageConfig{DataDir: dataDir})
+	require.NoError(t, err)
+	_, err = store.LoadBatch("../elsewhere")
+	require.ErrorContains(t, err, "invalid batch ID")
+	require.ErrorContains(t, store.SaveBatch(&models.SubmissionBatch{BatchID: "../elsewhere"}), "invalid batch ID")
+	require.NoDirExists(t, filepath.Join(dataDir, "elsewhere"))
+
+	outside := t.TempDir()
+	manifest := filepath.Join(outside, "manifest.yaml")
+	require.NoError(t, os.WriteFile(manifest, []byte("batch_id: untouched\n"), 0600))
+	require.NoError(t, os.Mkdir(filepath.Join(dataDir, batchStorageDir), 0700))
+	if err := os.Symlink(outside, filepath.Join(dataDir, batchStorageDir, "linked")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	_, err = store.LoadBatch("linked")
+	require.Error(t, err)
+	require.Error(t, store.SaveBatch(&models.SubmissionBatch{BatchID: "linked"}))
+	data, err := os.ReadFile(manifest)
+	require.NoError(t, err)
+	require.Equal(t, "batch_id: untouched\n", string(data))
+}
+
 func TestSubmissionStorage_CalculateFileChecksum(t *testing.T) {
 	tmpDir := t.TempDir()
 

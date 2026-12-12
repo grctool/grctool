@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -69,38 +70,63 @@ func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error)
 }
 
 // WindowFiles is TaskWindowFiles for folders already read.
-func (f Folders) WindowFiles(taskRef, window string) ([]WindowFile, error) {
+func (f Folders) WindowFiles(taskRef, window string) (_ []WindowFile, err error) {
 	if err := checkComponents(taskRef, window); err != nil {
 		return nil, err
 	}
+	dirs := f.TaskDirs(taskRef)
+	if len(dirs) == 0 {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(f.root)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read evidence folder %s: %w", f.root, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	var files []WindowFile
-	for _, dir := range f.TaskDirs(taskRef) {
-		if _, err := os.Stat(dir); err != nil {
-			return nil, fmt.Errorf("cannot read evidence folder %s: %w", dir, err)
+	for _, dir := range dirs {
+		folder := filepath.Base(dir)
+		if _, statErr := root.Stat(folder); statErr != nil {
+			return nil, fmt.Errorf("cannot read evidence folder %s: %w", dir, statErr)
 		}
-		found, err := WindowFiles(filepath.Join(dir, window))
-		if err != nil {
-			return nil, err
+		relativeWindow := filepath.Join(folder, window)
+		if _, statErr := root.Stat(relativeWindow); statErr != nil {
+			if _, linkErr := root.Lstat(relativeWindow); os.IsNotExist(statErr) && os.IsNotExist(linkErr) {
+				continue
+			}
+			return nil, fmt.Errorf("cannot read evidence folder %s: %w", filepath.Join(dir, window), statErr)
 		}
-		for i := range found {
-			found[i].Folder = filepath.Base(dir)
+		start := len(files)
+		if listErr := listWindow(root, relativeWindow, "", StateCurrent, &files); listErr != nil {
+			return nil, listErr
 		}
-		files = append(files, found...)
+		for i := start; i < len(files); i++ {
+			files[i].Folder = folder
+		}
 	}
 	return files, nil
 }
 
 // WindowFiles lists one window directory by the rules of TaskWindowFiles. A
 // missing directory has no files.
-func WindowFiles(windowDir string) ([]WindowFile, error) {
-	if _, err := os.Stat(windowDir); err != nil {
-		if _, linkErr := os.Lstat(windowDir); os.IsNotExist(err) && os.IsNotExist(linkErr) {
+func WindowFiles(windowDir string) (_ []WindowFile, err error) {
+	info, err := os.Lstat(windowDir)
+	if err != nil {
+		if os.IsNotExist(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("cannot read evidence folder %s: %w", windowDir, err)
 	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("cannot read evidence folder %s: not a directory", windowDir)
+	}
+	root, err := os.OpenRoot(windowDir)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read evidence folder %s: %w", windowDir, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	var files []WindowFile
-	err := listWindow(windowDir, "", StateCurrent, &files)
+	err = listWindow(root, ".", "", StateCurrent, &files)
 	return files, err
 }
 
@@ -111,20 +137,23 @@ func IsPlanFile(name string) bool {
 	return name == "collection_plan.md" || name == "collection_plan_metadata.yaml"
 }
 
-func listWindow(dir, prefix, state string, files *[]WindowFile) error {
-	entries, err := os.ReadDir(dir)
+func listWindow(root *os.Root, relativeDir, prefix, state string, files *[]WindowFile) error {
+	dir := filepath.Join(root.Name(), relativeDir)
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(relativeDir))
 	if err != nil {
 		return fmt.Errorf("cannot read evidence folder %s: %w", dir, err)
 	}
 	for _, entry := range entries {
-		name, path := entry.Name(), filepath.Join(dir, entry.Name())
+		name := entry.Name()
+		relative := filepath.Join(relativeDir, name)
+		path := filepath.Join(dir, name)
 		top := prefix == "" && state == StateCurrent
 		submitted := top && name == SubfolderSubmitted
 		if (strings.HasPrefix(name, ".") && !submitted) || (top && !entry.IsDir() && IsPlanFile(name)) {
 			continue
 		}
 		if !entry.IsDir() && (state == StateSubmitted && isIncompleteUpload(dir, name) ||
-			state == StateArchive && prefix == SubfolderArchive+"/" && isArchiveBookkeeping(path, name)) {
+			state == StateArchive && prefix == SubfolderArchive+"/" && isArchiveBookkeeping(root, relative, name)) {
 			continue
 		}
 		unreadable := func(state string, err error) {
@@ -133,7 +162,7 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 				Err: fmt.Errorf("cannot read evidence file %s: %w", path, err),
 			})
 		}
-		info, err := os.Stat(path)
+		info, err := root.Stat(relative)
 		if err != nil {
 			unreadable(state, err)
 			continue
@@ -149,7 +178,7 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 				unreadable(state, errors.New("it is a link to a directory"))
 				continue
 			}
-			if listErr := listWindow(path, sub, subState, files); listErr != nil {
+			if listErr := listWindow(root, relative, sub, subState, files); listErr != nil {
 				unreadable(subState, listErr)
 			}
 			continue
@@ -162,7 +191,7 @@ func listWindow(dir, prefix, state string, files *[]WindowFile) error {
 			unreadable(state, errors.New("it is not a regular file"))
 			continue
 		}
-		f, err := os.Open(path)
+		f, err := root.Open(relative)
 		if err != nil {
 			unreadable(state, err)
 			continue
@@ -200,18 +229,18 @@ const ProvenanceSuffix = ".provenance.json"
 
 // isArchiveBookkeeping reports a file directly in archive/ that retrieval wrote
 // about evidence, not as evidence.
-func isArchiveBookkeeping(path, name string) bool {
+func isArchiveBookkeeping(root *os.Root, relative, name string) bool {
 	if strings.HasSuffix(name, ProvenanceSuffix) {
 		return true
 	}
 	if !strings.HasPrefix(name, "url_reference_") || !strings.HasSuffix(name, ".txt") {
 		return false
 	}
-	info, err := os.Stat(path)
+	info, err := root.Stat(relative)
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	f, err := os.Open(path)
+	f, err := root.Open(relative)
 	if err != nil {
 		return false
 	}
