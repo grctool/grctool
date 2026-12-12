@@ -84,16 +84,18 @@ func (toc *TOCGenerator) Render(pdf *gopdf.GoPdf, fm *FontManager, opts *Convers
 	if err := fm.SetStyle(FontStyleBold); err != nil {
 		return currentY, err
 	}
-	pdf.SetFontSize(18)
+	_ = pdf.SetFontSize(18) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 	pdf.SetXY(opts.Margins.Left, currentY)
-	pdf.Cell(nil, "Table of Contents")
+	if err := pdf.Cell(nil, "Table of Contents"); err != nil {
+		return currentY, fmt.Errorf("render PDF text: %w", err)
+	}
 	currentY += 30
 
 	// Reset to regular font
 	if err := fm.SetStyle(FontStyleRegular); err != nil {
 		return currentY, err
 	}
-	pdf.SetFontSize(fm.GetFontSize())
+	_ = pdf.SetFontSize(fm.GetFontSize()) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 	// Render each entry
 	for _, entry := range toc.entries {
@@ -116,7 +118,9 @@ func (toc *TOCGenerator) Render(pdf *gopdf.GoPdf, fm *FontManager, opts *Convers
 
 		// TODO: Add clickable link here when gopdf supports it better
 		// For now, just render the text
-		pdf.Cell(nil, entryText)
+		if err := pdf.Cell(nil, entryText); err != nil {
+			return currentY, fmt.Errorf("render PDF text: %w", err)
+		}
 
 		currentY += 16
 	}
@@ -126,7 +130,7 @@ func (toc *TOCGenerator) Render(pdf *gopdf.GoPdf, fm *FontManager, opts *Convers
 
 // CollectFromAST walks the AST and collects all headings
 func (toc *TOCGenerator) CollectFromAST(doc ast.Node) {
-	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // #nosec G104 -- The visitor always returns a nil error.
 		if !entering {
 			return ast.WalkContinue, nil
 		}

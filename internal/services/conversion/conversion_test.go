@@ -867,9 +867,27 @@ func setupPDFWithFonts(t *testing.T) (*gopdf.GoPdf, *FontManager) {
 	// then switching to regular so SetStyle actually calls pdf.SetFont
 	fm.currentStyle = FontStyleBold // Trick so SetStyle will actually call SetFont
 	require.NoError(t, fm.SetStyle(FontStyleRegular))
-	pdf.SetFontSize(11)
+	require.NoError(t, pdf.SetFontSize(11))
 
 	return pdf, fm
+}
+
+func TestPageLayout_ReportsFontRestoreError(t *testing.T) {
+	t.Parallel()
+	fontPath := findTestFont()
+	if fontPath == "" {
+		t.Skip("test font unavailable")
+	}
+	pdf := &gopdf.GoPdf{}
+	pdf.Start(gopdf.Config{PageSize: *gopdf.PageSizeA4})
+	pdf.AddPage()
+	fm := NewFontManager(pdf, 11, 9)
+	require.NoError(t, fm.loadFont("regular", fontPath, FontStyleRegular))
+	// The active style cannot be restored because the font is absent from the PDF.
+	fm.currentStyle = FontStyleBold
+	fm.boldLoaded = true
+	page := NewPageLayout(DefaultOptions(), fm)
+	require.ErrorContains(t, page.AddHeader(pdf, 2), "restore PDF font")
 }
 
 func TestTOCGenerator_Render(t *testing.T) {
@@ -1110,7 +1128,7 @@ func TestConvertMarkdownToPDF_FullPipeline(t *testing.T) {
 	// Set initial font
 	fm.currentStyle = FontStyleBold // Force SetStyle to actually set font
 	require.NoError(t, fm.SetStyle(FontStyleRegular))
-	pdf.SetFontSize(opts.FontSize)
+	require.NoError(t, pdf.SetFontSize(opts.FontSize))
 
 	// Walk AST and render
 	err = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -1148,13 +1166,13 @@ func TestExtractHeadingText(t *testing.T) {
 
 	// Walk to find heading
 	var heading *ast.Heading
-	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	require.NoError(t, ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if h, ok := n.(*ast.Heading); ok && entering {
 			heading = h
 			return ast.WalkStop, nil
 		}
 		return ast.WalkContinue, nil
-	})
+	}))
 
 	require.NotNil(t, heading)
 	title := extractHeadingText(heading, source)

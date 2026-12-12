@@ -206,7 +206,7 @@ func (fm *FontManager) SetStyle(style FontStyle) error {
 
 // SetFontSize changes the font size for current style
 func (fm *FontManager) SetFontSize(size float64) {
-	fm.pdf.SetFontSize(size)
+	_ = fm.pdf.SetFontSize(size) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 }
 
 // GetFontSize returns the current base font size

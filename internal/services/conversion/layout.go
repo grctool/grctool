@@ -50,46 +50,56 @@ func (pl *PageLayout) RenderTitlePage(pdf *gopdf.GoPdf) (float64, error) {
 	if err := pl.fm.SetStyle(FontStyleBold); err != nil {
 		return currentY, err
 	}
-	pdf.SetFontSize(24)
+	_ = pdf.SetFontSize(24) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 	pdf.SetXY(pl.opts.Margins.Left, currentY)
 
 	title := pl.opts.Title
 	if title == "" {
 		title = "Evidence Document"
 	}
-	pdf.Cell(nil, title)
+	if err := pdf.Cell(nil, title); err != nil {
+		return currentY, fmt.Errorf("render PDF text: %w", err)
+	}
 	currentY += 40
 
 	// Render metadata
 	if err := pl.fm.SetStyle(FontStyleRegular); err != nil {
 		return currentY, err
 	}
-	pdf.SetFontSize(11)
+	_ = pdf.SetFontSize(11) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 	// Task reference
 	if pl.opts.TaskRef != "" {
 		pdf.SetXY(pl.opts.Margins.Left, currentY)
-		pdf.Cell(nil, fmt.Sprintf("Task: %s", pl.opts.TaskRef))
+		if err := pdf.Cell(nil, fmt.Sprintf("Task: %s", pl.opts.TaskRef)); err != nil {
+			return currentY, fmt.Errorf("render PDF text: %w", err)
+		}
 		currentY += 16
 	}
 
 	// Collection window
 	if pl.opts.Window != "" {
 		pdf.SetXY(pl.opts.Margins.Left, currentY)
-		pdf.Cell(nil, fmt.Sprintf("Collection Window: %s", pl.opts.Window))
+		if err := pdf.Cell(nil, fmt.Sprintf("Collection Window: %s", pl.opts.Window)); err != nil {
+			return currentY, fmt.Errorf("render PDF text: %w", err)
+		}
 		currentY += 16
 	}
 
 	// Generated date
 	pdf.SetXY(pl.opts.Margins.Left, currentY)
-	pdf.Cell(nil, fmt.Sprintf("Generated: %s", time.Now().Format("January 2, 2006")))
+	if err := pdf.Cell(nil, fmt.Sprintf("Generated: %s", time.Now().Format("January 2, 2006"))); err != nil {
+		return currentY, fmt.Errorf("render PDF text: %w", err)
+	}
 	currentY += 16
 
 	// Subject
 	if pl.opts.Subject != "" {
 		currentY += 10
 		pdf.SetXY(pl.opts.Margins.Left, currentY)
-		pdf.Cell(nil, fmt.Sprintf("Subject: %s", pl.opts.Subject))
+		if err := pdf.Cell(nil, fmt.Sprintf("Subject: %s", pl.opts.Subject)); err != nil {
+			return currentY, fmt.Errorf("render PDF text: %w", err)
+		}
 		currentY += 16
 	}
 
@@ -148,7 +158,7 @@ func (pl *PageLayout) AddHeader(pdf *gopdf.GoPdf, pageNum int) error {
 	if err := pl.fm.SetStyle(FontStyleRegular); err != nil {
 		return err
 	}
-	pdf.SetFontSize(9)
+	_ = pdf.SetFontSize(9)          // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 	pdf.SetTextColor(128, 128, 128) // Gray text
 
 	headerY := pl.opts.Margins.Top / 2
@@ -157,7 +167,9 @@ func (pl *PageLayout) AddHeader(pdf *gopdf.GoPdf, pageNum int) error {
 	// Left: Task reference
 	if pl.opts.TaskRef != "" {
 		pdf.SetXY(pl.opts.Margins.Left, headerY)
-		pdf.Cell(nil, pl.opts.TaskRef)
+		if err := pdf.Cell(nil, pl.opts.TaskRef); err != nil {
+			return fmt.Errorf("render PDF text: %w", err)
+		}
 	}
 
 	// Center: Document title (truncated if needed)
@@ -167,13 +179,17 @@ func (pl *PageLayout) AddHeader(pdf *gopdf.GoPdf, pageNum int) error {
 	}
 	centerX := pageWidth / 2
 	pdf.SetXY(centerX-50, headerY) // Approximate centering
-	pdf.Cell(nil, title)
+	if err := pdf.Cell(nil, title); err != nil {
+		return fmt.Errorf("render PDF text: %w", err)
+	}
 
 	// Right: Window
 	if pl.opts.Window != "" {
 		rightX := pageWidth - pl.opts.Margins.Right - 60
 		pdf.SetXY(rightX, headerY)
-		pdf.Cell(nil, pl.opts.Window)
+		if err := pdf.Cell(nil, pl.opts.Window); err != nil {
+			return fmt.Errorf("render PDF text: %w", err)
+		}
 	}
 
 	// Draw line under header
@@ -184,8 +200,10 @@ func (pl *PageLayout) AddHeader(pdf *gopdf.GoPdf, pageNum int) error {
 
 	// Restore font and color
 	pdf.SetTextColor(0, 0, 0)
-	pl.fm.SetStyle(currentFont)
-	pdf.SetFontSize(pl.fm.GetFontSize())
+	if err := pl.fm.SetStyle(currentFont); err != nil {
+		return fmt.Errorf("restore PDF font: %w", err)
+	}
+	_ = pdf.SetFontSize(pl.fm.GetFontSize()) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 	return nil
 }
@@ -199,7 +217,7 @@ func (pl *PageLayout) AddFooter(pdf *gopdf.GoPdf, pageNum int) error {
 	if err := pl.fm.SetStyle(FontStyleRegular); err != nil {
 		return err
 	}
-	pdf.SetFontSize(9)
+	_ = pdf.SetFontSize(9)          // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 	pdf.SetTextColor(128, 128, 128) // Gray text
 
 	pageHeight := getPageHeight(pl.opts)
@@ -214,7 +232,9 @@ func (pl *PageLayout) AddFooter(pdf *gopdf.GoPdf, pageNum int) error {
 
 	// Left: Generated date
 	pdf.SetXY(pl.opts.Margins.Left, footerY)
-	pdf.Cell(nil, time.Now().Format("2006-01-02"))
+	if err := pdf.Cell(nil, time.Now().Format("2006-01-02")); err != nil {
+		return fmt.Errorf("render PDF text: %w", err)
+	}
 
 	// Center: Page numbers (if enabled)
 	if pl.opts.ShowPageNumbers {
@@ -224,20 +244,26 @@ func (pl *PageLayout) AddFooter(pdf *gopdf.GoPdf, pageNum int) error {
 			pageText = fmt.Sprintf("Page %d of %d", pageNum, pl.totalPages)
 		}
 		pdf.SetXY(centerX-30, footerY) // Approximate centering
-		pdf.Cell(nil, pageText)
+		if err := pdf.Cell(nil, pageText); err != nil {
+			return fmt.Errorf("render PDF text: %w", err)
+		}
 	}
 
 	// Right: Confidential marker (if enabled)
 	if pl.opts.Confidential {
 		rightX := pageWidth - pl.opts.Margins.Right - 60
 		pdf.SetXY(rightX, footerY)
-		pdf.Cell(nil, "Confidential")
+		if err := pdf.Cell(nil, "Confidential"); err != nil {
+			return fmt.Errorf("render PDF text: %w", err)
+		}
 	}
 
 	// Restore font and color
 	pdf.SetTextColor(0, 0, 0)
-	pl.fm.SetStyle(currentFont)
-	pdf.SetFontSize(pl.fm.GetFontSize())
+	if err := pl.fm.SetStyle(currentFont); err != nil {
+		return fmt.Errorf("restore PDF font: %w", err)
+	}
+	_ = pdf.SetFontSize(pl.fm.GetFontSize()) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 	return nil
 }

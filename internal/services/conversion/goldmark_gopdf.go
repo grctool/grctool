@@ -158,7 +158,7 @@ func (c *GoldmarkGoPDFConverter) ConvertMarkdownToPDF(inputPath, outputPath stri
 	if err := fontManager.SetStyle(FontStyleRegular); err != nil {
 		return fmt.Errorf("setting initial font: %w", err)
 	}
-	pdf.SetFontSize(opts.FontSize)
+	_ = pdf.SetFontSize(opts.FontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 	// Walk AST and render to PDF
 	err = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
@@ -239,7 +239,7 @@ func (c *GoldmarkGoPDFConverter) renderHeading(ctx *renderContext, n *ast.Headin
 		if fontSize < 11 {
 			fontSize = 11
 		}
-		ctx.pdf.SetFontSize(fontSize)
+		_ = ctx.pdf.SetFontSize(fontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 		ctx.pdf.SetX(ctx.opts.Margins.Left)
 		ctx.pdf.SetY(ctx.currentY)
@@ -259,7 +259,7 @@ func (c *GoldmarkGoPDFConverter) renderHeading(ctx *renderContext, n *ast.Headin
 		if err := ctx.fontManager.SetStyle(FontStyleRegular); err != nil {
 			return ast.WalkStop, err
 		}
-		ctx.pdf.SetFontSize(ctx.opts.FontSize)
+		_ = ctx.pdf.SetFontSize(ctx.opts.FontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 		// Add spacing after heading
 		ctx.currentY += 8
@@ -286,7 +286,7 @@ func (c *GoldmarkGoPDFConverter) renderParagraph(ctx *renderContext, n *ast.Para
 
 		ctx.pdf.SetX(ctx.opts.Margins.Left)
 		ctx.pdf.SetY(ctx.currentY)
-		ctx.pdf.SetFontSize(ctx.opts.FontSize)
+		_ = ctx.pdf.SetFontSize(ctx.opts.FontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 	} else {
 		// Add spacing after paragraph
 		ctx.currentY += 6
@@ -299,7 +299,9 @@ func (c *GoldmarkGoPDFConverter) renderParagraph(ctx *renderContext, n *ast.Para
 func (c *GoldmarkGoPDFConverter) renderText(ctx *renderContext, n *ast.Text, entering bool) (ast.WalkStatus, error) {
 	if entering {
 		text := string(n.Segment.Value(ctx.source))
-		ctx.pdf.Cell(nil, text)
+		if err := ctx.pdf.Cell(nil, text); err != nil {
+			return ast.WalkStop, fmt.Errorf("render PDF text: %w", err)
+		}
 		ctx.currentY = ctx.pdf.GetY()
 	}
 
@@ -310,7 +312,9 @@ func (c *GoldmarkGoPDFConverter) renderText(ctx *renderContext, n *ast.Text, ent
 func (c *GoldmarkGoPDFConverter) renderString(ctx *renderContext, n *ast.String, entering bool) (ast.WalkStatus, error) {
 	if entering {
 		text := string(n.Value)
-		ctx.pdf.Cell(nil, text)
+		if err := ctx.pdf.Cell(nil, text); err != nil {
+			return ast.WalkStop, fmt.Errorf("render PDF text: %w", err)
+		}
 		ctx.currentY = ctx.pdf.GetY()
 	}
 
@@ -331,7 +335,7 @@ func (c *GoldmarkGoPDFConverter) renderCodeBlock(ctx *renderContext, n ast.Node,
 		if err := ctx.fontManager.SetStyle(FontStyleMono); err != nil {
 			return ast.WalkStop, err
 		}
-		ctx.pdf.SetFontSize(ctx.opts.CodeFontSize)
+		_ = ctx.pdf.SetFontSize(ctx.opts.CodeFontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 
 		// Get code content
 		var code strings.Builder
@@ -385,7 +389,9 @@ func (c *GoldmarkGoPDFConverter) renderCodeBlock(ctx *renderContext, n ast.Node,
 					ctx.pdf.SetTextColor(token.Color.R, token.Color.G, token.Color.B)
 
 					// Render text
-					ctx.pdf.Cell(nil, line)
+					if err := ctx.pdf.Cell(nil, line); err != nil {
+						return ast.WalkStop, fmt.Errorf("render PDF text: %w", err)
+					}
 				}
 			}
 		}
@@ -395,7 +401,7 @@ func (c *GoldmarkGoPDFConverter) renderCodeBlock(ctx *renderContext, n ast.Node,
 		if err := ctx.fontManager.SetStyle(FontStyleRegular); err != nil {
 			return ast.WalkStop, err
 		}
-		ctx.pdf.SetFontSize(ctx.opts.FontSize)
+		_ = ctx.pdf.SetFontSize(ctx.opts.FontSize) // #nosec G104 -- GoPDF v0.33.0 assigns the size and always returns nil.
 		ctx.currentY += 8
 	}
 
@@ -428,7 +434,9 @@ func (c *GoldmarkGoPDFConverter) renderListItem(ctx *renderContext, n *ast.ListI
 		ctx.pdf.SetY(ctx.currentY)
 
 		// Add bullet point
-		ctx.pdf.Cell(nil, "• ")
+		if err := ctx.pdf.Cell(nil, "• "); err != nil {
+			return ast.WalkStop, fmt.Errorf("render PDF text: %w", err)
+		}
 		ctx.currentY += 14
 	}
 
