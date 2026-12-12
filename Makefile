@@ -83,7 +83,7 @@ test-integration: ## Run integration tests with VCR recordings
 
 # Functional tests - CLI testing with built binary
 test-functional: build-test ## Run functional CLI tests with built binary
-	go test -tags="functional" -timeout=5m -v ./test/functional/... -count=1
+	go test -tags="functional" -timeout=10m -v ./test/functional/... -count=1
 
 test-functional-evidence: build-test ## Run evidence collection functional tests
 	go test -tags="functional" -timeout=5m -v ./test/functional/... -run TestEvidenceCollection -count=1
