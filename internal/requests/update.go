@@ -260,7 +260,6 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			// The summary is the digest of what was collected now.
 			SummaryVersion: digestSummaryVersion,
 		})
-		hasEvidence = true
 		row.Action = ActionCaptured
 	}
 	if req.Evaluate == nil {
