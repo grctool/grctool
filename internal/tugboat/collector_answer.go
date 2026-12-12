@@ -237,7 +237,7 @@ var (
 	// stands for its own word only: "errors: 0, rejected: 2" has a doubt, and so
 	// has "rejected: 0 rows accepted" or "errors: no matching task".
 	doubtWord  = `(?:` + strings.Join(collectorDoubts, "|") + `)`
-	noneAfter  = regexp.MustCompile(`\b` + doubtWord + `\s*[:=]\s*(?:0|zero|none|no)\s*($|[,;|)\]\n]|\.(?:\s|$))`)
+	noneAfter  = regexp.MustCompile(`\b` + doubtWord + `\s*[:=]\s*(?:0|zero|none|no)(?:\s*(?:of|/|out of)\s*\d+)?(?:\s*\(0%\))?\s*($|\s\p{L}+\s*[:=]|[,;|)\]\n]|\.(?:\s|$))`)
 	noneBefore = regexp.MustCompile(`\b(?:0|zero|no|without)[ \t]+` + doubtWord + `\b`)
 )
 
@@ -252,7 +252,9 @@ func (a *collectorAnswer) sentence(text string) {
 	}
 	// A word such as validationFailed is two.
 	lower = strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2"))
-	lower = noneAfter.ReplaceAllString(lower, "$1")
+	for range 2 { // A match takes the next label, "errors: 0 failures: 0".
+		lower = noneAfter.ReplaceAllString(lower, "$1")
+	}
 	lower = noneBefore.ReplaceAllString(lower, "")
 	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		a.doubts = a.doubts || slices.Contains(collectorDoubts, word)
