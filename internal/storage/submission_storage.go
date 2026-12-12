@@ -111,13 +111,13 @@ func publishSubmissionMetadata(path string, data []byte) (err error) {
 
 func publishSubmissionMetadataAt(root *os.Root, path string, data []byte) (err error) {
 	mode := os.FileMode(0o600)
-	if info, err := root.Lstat(path); err == nil {
+	if info, statErr := root.Lstat(path); statErr == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", filepath.Join(root.Name(), path))
 		}
 		mode = info.Mode().Perm()
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("inspect %s: %w", filepath.Join(root.Name(), path), err)
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("inspect %s: %w", filepath.Join(root.Name(), path), statErr)
 	}
 
 	name := filepath.Join(filepath.Dir(path), ".submission-"+rand.Text())

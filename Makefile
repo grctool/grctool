@@ -14,6 +14,7 @@ GOLANGCI_LINT_VERSION ?= v2.16.0
 GOSEC_VERSION ?= v2.30.0
 GOVULNCHECK_VERSION ?= v1.11.0
 GO_TOOLCHAIN ?= go1.27.5
+GOSEC = env GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION)
 COVERAGE_FLOOR ?= 49.0
 
 # Directories
@@ -295,7 +296,11 @@ docs: ## Generate documentation
 ##@ Security
 
 security-scan: ## Run security scan with gosec (pinned)
-	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION) ./...
+	$(GOSEC) ./...
+
+.PHONY: security-scan-staged
+security-scan-staged:
+	xargs -0 $(GOSEC) -no-fail -fmt=json -out "$$GOSEC_REPORT" < "$$GOSEC_PACKAGE_LIST"
 
 vulnerability-check: ## Check for known vulnerabilities (govulncheck, pinned)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

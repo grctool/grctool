@@ -53,8 +53,8 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 			return file, relErr
 		}
 		sourceName := filepath.Join(relativeDir, withinWindow)
-		if err := naming.RejectEvidenceLinks(root, sourceName); err != nil {
-			return file, err
+		if linkErr := naming.RejectEvidenceLinks(root, sourceName); linkErr != nil {
+			return file, linkErr
 		}
 		source, err = root.Open(sourceName)
 		if err != nil {
@@ -74,8 +74,8 @@ func (us *Storage) SnapshotUpload(taskRef, window string, file models.EvidenceFi
 	if err != nil {
 		return file, err
 	}
-	if err := naming.RejectEvidenceLinks(root, cache); err != nil {
-		return file, err
+	if linkErr := naming.RejectEvidenceLinks(root, cache); linkErr != nil {
+		return file, linkErr
 	}
 	if mkdirErr := root.MkdirAll(cache, 0700); mkdirErr != nil {
 		return file, mkdirErr

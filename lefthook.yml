@@ -99,18 +99,7 @@ pre-commit:
     # 8. Security scanning with gosec
     security:
       glob: "*.go"
-      run: |
-        if command -v gosec >/dev/null 2>&1; then
-          # Get packages for staged files
-          packages=$(echo "{staged_files}" | xargs -n1 dirname | sort -u | sed 's|^|./|' | tr '\n' ' ')
-          if ! gosec -quiet $packages 2>/dev/null; then
-            echo "❌ Security issues found by gosec"
-            echo "💡 Run 'gosec ./...' for details"
-            exit 1
-          fi
-        else
-          echo "💡 Install gosec for security scanning: go install github.com/securego/gosec/v2/cmd/gosec@latest"
-        fi
+      run: python3 scripts/check-staged-security.py {staged_files}
       stage_fixed: false
 
     # 9. Secret detection

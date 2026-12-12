@@ -30,8 +30,8 @@ func OpenDataPath(dataDir, name string) (*os.Root, string, string, error) {
 	info, err := root.Lstat(first)
 	if errors.Is(err, os.ErrNotExist) || err == nil && info.Mode()&os.ModeSymlink == 0 {
 		if first == "evidence" {
-			if err := RejectEvidenceLinks(root, name); err != nil {
-				return nil, "", "", errors.Join(err, root.Close())
+			if linkErr := RejectEvidenceLinks(root, name); linkErr != nil {
+				return nil, "", "", errors.Join(linkErr, root.Close())
 			}
 		}
 		return root, name, "", nil

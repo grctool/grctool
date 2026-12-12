@@ -44,8 +44,8 @@ func (s *snapshot) read(path string, keep bool) (_ snapshotFile, err error) {
 		return snapshotFile{}, fmt.Errorf("cannot read evidence file %s: %w", path, err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	if err := naming.RejectEvidenceLinks(root, relative); err != nil {
-		return snapshotFile{}, err
+	if linkErr := naming.RejectEvidenceLinks(root, relative); linkErr != nil {
+		return snapshotFile{}, linkErr
 	}
 	in, err := root.Open(relative)
 	if err != nil {

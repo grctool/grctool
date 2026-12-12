@@ -417,13 +417,13 @@ func readLocalEvidenceFile(path, dataDir string) ([]byte, error) {
 
 func writeStorageFile(root *os.Root, relative, content string) (err error) {
 	mode := os.FileMode(0o600)
-	if info, err := root.Lstat(relative); err == nil {
+	if info, statErr := root.Lstat(relative); statErr == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", filepath.Join(root.Name(), relative))
 		}
 		mode = info.Mode().Perm()
-	} else if !os.IsNotExist(err) {
-		return err
+	} else if !os.IsNotExist(statErr) {
+		return statErr
 	}
 
 	staged := filepath.Join(filepath.Dir(relative), ".storage-"+rand.Text())
