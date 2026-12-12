@@ -375,9 +375,7 @@ func TestProcessBulkEvidenceGeneration(t *testing.T) {
 			}
 
 			// Set working directory to tempDir so config.Load() can find .grctool.yaml
-			oldWd, _ := os.Getwd()
-			os.Chdir(tempDir)
-			defer os.Chdir(oldWd)
+			t.Chdir(tempDir)
 
 			// Execute bulk generation
 			err := processBulkEvidenceGeneration(cmd, mockService, options, context.Background())
@@ -431,9 +429,7 @@ func TestProcessBulkEvidenceGeneration_WithContextDirectory(t *testing.T) {
 	options := evidence.BulkGenerationOptions{All: true}
 
 	// Set working directory to tempDir so config.Load() can find .grctool.yaml
-	oldWd, _ := os.Getwd()
-	os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	t.Chdir(tempDir)
 
 	// Execute
 	err := processBulkEvidenceGeneration(cmd, mockService, options, context.Background())

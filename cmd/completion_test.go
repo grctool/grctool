@@ -29,11 +29,10 @@ func TestCompleteTaskRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Chdir(origDir)
 
 	// Change to project root if we're in cmd directory
 	if filepath.Base(origDir) == "cmd" {
-		os.Chdir("..")
+		t.Chdir("..")
 	}
 
 	// Set config to use test data

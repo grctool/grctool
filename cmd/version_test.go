@@ -73,7 +73,9 @@ func TestVersionCommand(t *testing.T) {
 			testCmd.SetErr(buf)
 			testCmd.SetArgs([]string{})
 			if tt.short {
-				testCmd.Flags().Set("short", "true")
+				if err := testCmd.Flags().Set("short", "true"); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			// Execute command
