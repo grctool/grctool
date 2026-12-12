@@ -336,8 +336,8 @@ func runRequestTaskEdit(cmd *cobra.Command, args []string) error {
 		if interval, _ := cmd.Flags().GetString("interval"); interval != "" {
 			task.CollectionInterval = interval
 		}
-		if err := store.SaveEvidenceTask(task); err != nil {
-			return err
+		if saveErr := store.SaveEvidenceTask(task); saveErr != nil {
+			return saveErr
 		}
 		out = map[string]string{"task_ref": task.ReferenceID, "name": task.Name, "interval": task.CollectionInterval}
 		return nil

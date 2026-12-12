@@ -753,8 +753,8 @@ func retrieveEvidenceAttachment(ctx context.Context, stor *storage.Storage, subm
 			return record, 0, false, differingEvidenceFile(existing.Filename)
 		case existing.URL == att.URL:
 			if kind == "url" {
-				if err := removeURLReference(dir, att.ID, owners); err != nil {
-					return record, 0, false, err
+				if removeErr := removeURLReference(dir, att.ID, owners); removeErr != nil {
+					return record, 0, false, removeErr
 				}
 			}
 			return existing, 0, true, nil
@@ -1204,7 +1204,7 @@ func runEvidenceVerifyDownloads(cmd *cobra.Command, args []string) error {
 		if newErr != nil {
 			return newErr
 		}
-		if task, err := store.GetEvidenceTask(selector); err == nil {
+		if task, lookupErr := store.GetEvidenceTask(selector); lookupErr == nil {
 			knownTask = true
 			if task.ReferenceID != "" {
 				selector = task.ReferenceID
