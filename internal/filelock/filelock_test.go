@@ -1,0 +1,117 @@
+// Copyright 2024 GRCTool Authors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package filelock
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAcquireExcludesAndReleases(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sub", "x.lock")
+	l, err := Acquire(p, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = Acquire(p, 50*time.Millisecond)
+	if !errors.Is(err, ErrTimeout) || !strings.Contains(err.Error(), p) {
+		t.Fatalf("want timeout naming %s, got %v", p, err)
+	}
+	if err := l.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Release(); err != nil {
+		t.Fatal("second Release must be a no-op:", err)
+	}
+	l2, err := Acquire(p, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l2.Release()
+}
+
+func TestWithSerializesCriticalSections(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "x.lock")
+	var wg sync.WaitGroup
+	inside, max, total := 0, 0, 0
+	var mu sync.Mutex
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := With(p, 10*time.Second, func() error {
+				mu.Lock()
+				inside++
+				if inside > max {
+					max = inside
+				}
+				mu.Unlock()
+				time.Sleep(2 * time.Millisecond)
+				mu.Lock()
+				inside--
+				total++
+				mu.Unlock()
+				return nil
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if max != 1 || total != 10 {
+		t.Fatalf("max concurrent %d, total %d", max, total)
+	}
+}
+
+// A holder that dies without releasing must not block anyone.
+func TestCrashedHolderReleasesLock(t *testing.T) {
+	if os.Getenv("FILELOCK_HOLD") != "" {
+		if _, err := Acquire(os.Getenv("FILELOCK_HOLD"), time.Second); err != nil {
+			os.Exit(3)
+		}
+		os.Stdout.WriteString("held\n")
+		time.Sleep(time.Minute)
+		return
+	}
+	p := filepath.Join(t.TempDir(), "x.lock")
+	cmd := exec.Command(os.Args[0], "-test.run=TestCrashedHolderReleasesLock")
+	cmd.Env = append(os.Environ(), "FILELOCK_HOLD="+p)
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 5)
+	if _, err := out.Read(buf); err != nil || string(buf) != "held\n" {
+		t.Fatalf("child did not take the lock: %q %v", buf, err)
+	}
+	if _, err := Acquire(p, 50*time.Millisecond); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("lock must be held by child, got %v", err)
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	l, err := Acquire(p, 2*time.Second)
+	if err != nil {
+		t.Fatalf("lock not released by killed holder: %v", err)
+	}
+	l.Release()
+}
