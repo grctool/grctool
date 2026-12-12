@@ -1007,7 +1007,7 @@ func ApplyTemplateVariables(template string, task *domain.EvidenceTask, window s
 	replacements := map[string]string{
 		"{{TASK_REF}}":   task.ReferenceID,
 		"{{TASK_NAME}}":  task.Name,
-		"{{TUGBOAT_ID}}": fmt.Sprintf("%s", task.ID),
+		"{{TUGBOAT_ID}}": task.ID,
 		"{{WINDOW}}":     window,
 		"{{DATE}}":       time.Now().Format("2006-01-02"),
 		"{{PERIOD}}":     CalculatePeriod(window),

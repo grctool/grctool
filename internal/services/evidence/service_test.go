@@ -46,7 +46,7 @@ func (s *stubDataService) FilterEvidenceTasks(_ context.Context, _ domain.Eviden
 
 func (s *stubDataService) GetControl(_ context.Context, controlID string) (*domain.Control, error) {
 	for _, c := range s.controls {
-		if fmt.Sprintf("%s", c.ID) == controlID {
+		if c.ID == controlID {
 			return &c, nil
 		}
 	}

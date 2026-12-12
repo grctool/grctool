@@ -165,7 +165,7 @@ func (s *ServiceImpl) GenerateTemplateBasedPrompt(context *models.EvidenceContex
 				}
 			case "policy-summary-generator":
 				if len(context.Policies) > 0 {
-					prompt.WriteString(fmt.Sprintf("```bash\n# Generate AI summary for policy\n"))
+					prompt.WriteString("```bash\n# Generate AI summary for policy\n")
 					prompt.WriteString(fmt.Sprintf("grctool tool policy-summary-generator --task-ref %s --policy-id %s\n```\n\n", context.Task.ReferenceID, context.Policies[0].ID))
 				}
 			case "terraform-security-analyzer":
