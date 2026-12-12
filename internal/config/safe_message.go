@@ -121,17 +121,17 @@ func findKeyLine(node *yaml.Node, keys []string) int {
 // WriteNewFile replaces path by renaming a temporary file in the same
 // directory. It refuses a symbolic link, so the write cannot follow one.
 func WriteNewFile(path string, data []byte, mode os.FileMode) (err error) {
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+	if info, inspectErr := os.Lstat(path); inspectErr == nil && info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symbolic link; grctool will not write through it", path)
-	} else if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("stat %s: %w", path, err)
+	} else if inspectErr != nil && !os.IsNotExist(inspectErr) {
+		return fmt.Errorf("stat %s: %w", path, inspectErr)
 	}
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
 	sharedRead := mode & 0o044
 	dirMode := 0o700 | sharedRead | (sharedRead >> 2)
-	if err := os.MkdirAll(dir, dirMode); err != nil {
-		return fmt.Errorf("create directory for %s: %w", path, err)
+	if mkdirErr := os.MkdirAll(dir, dirMode); mkdirErr != nil {
+		return fmt.Errorf("create directory for %s: %w", path, mkdirErr)
 	}
 	tmp, err := os.CreateTemp(dir, base+".*.tmp")
 	if err != nil {
