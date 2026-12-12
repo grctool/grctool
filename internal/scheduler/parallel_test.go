@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -223,4 +224,51 @@ func TestOrchestrator_TaskRefsAreNormalized(t *testing.T) {
 	m, ok := o.GetMappingForTask("ET-1")
 	require.True(t, ok)
 	assert.Equal(t, "ET-0001", m.TaskRef)
+}
+
+// Review finding 4: task-scoped tools need task_ref, and each run owns its map.
+func TestExecute_PassesTaskRefToEveryTool(t *testing.T) {
+	o := NewOrchestrator([]TaskToolMapping{
+		{TaskRef: "ET-0001", Tools: []string{"a", "b"}},
+		{TaskRef: "ET-0002", Tools: []string{"a"}},
+	}, testhelpers.NewStubLogger())
+	var mu sync.Mutex
+	got := map[string]string{}
+	var maps []map[string]interface{}
+	exec := func(_ context.Context, tool string, p map[string]interface{}) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		ref, _ := p["task_ref"].(string)
+		got[ref+"/"+tool] = ref
+		maps = append(maps, p)
+		return "", nil
+	}
+	o.ExecuteParallel(context.Background(), o.BuildPlan(nil), exec, 2)
+	assert.Equal(t, map[string]string{"ET-0001/a": "ET-0001", "ET-0001/b": "ET-0001", "ET-0002/a": "ET-0002"}, got)
+	require.Len(t, maps, 3)
+	seen := map[uintptr]bool{}
+	for _, m := range maps {
+		ptr := reflect.ValueOf(m).Pointer()
+		assert.False(t, seen[ptr], "two runs share one params map")
+		seen[ptr] = true
+	}
+}
+
+// A task named by two mappings (different spellings, different schedules) runs
+// only the tools of the schedule being run.
+func TestBuildPlanForSchedule_UsesOnlyThatSchedulesMappings(t *testing.T) {
+	o := NewOrchestrator([]TaskToolMapping{
+		{TaskRef: "ET-1", Tools: []string{"list"}, Schedule: "a"},
+		{TaskRef: "ET-0001", Tools: []string{"details"}, Schedule: "b"},
+		{TaskRef: "et1", Tools: []string{"dup"}, Schedule: "b"},
+	}, testhelpers.NewStubLogger())
+
+	a := o.BuildPlanForSchedule("a")
+	require.Len(t, a.Tasks, 1)
+	assert.Equal(t, "list", a.Tasks[0].Tools[0].ToolName)
+
+	b := o.BuildPlanForSchedule("b")
+	require.Len(t, b.Tasks, 1, "same task twice in one schedule is planned once")
+	assert.Equal(t, "details", b.Tasks[0].Tools[0].ToolName)
+	assert.Empty(t, o.BuildPlanForSchedule("none").Tasks)
 }

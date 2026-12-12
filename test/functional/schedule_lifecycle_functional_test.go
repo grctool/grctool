@@ -42,14 +42,16 @@ schedules:
   schedules:
     - {name: healthy, cron: "0 0 1 1 *", enabled: true}
     - {name: mixed, cron: "0 0 1 1 *", enabled: true}
+    - {name: details, cron: "0 0 1 1 *", enabled: true}
   task_mappings:
     - {task_ref: ET-1, tools: ["evidence-task-list"], schedule: healthy}
     - {task_ref: ET-2, tools: ["evidence-task-list"], schedule: mixed}
     - {task_ref: ET-3, tools: ["no-such-tool"], schedule: mixed}
     - {task_ref: ET-4, tools: ["evidence-task-list"], schedule: mixed}
+    - {task_ref: ET-0001, tools: ["evidence-task-details"], schedule: details}
 lifecycle:
   audit_periods:
-    - {name: soc2-2026, framework: SOC2, start: "2026-01-01", end: "2026-12-31", state: planning}
+    - {name: soc2-2026, framework: SOC2, start: "2026-01-01", end: "2026-12-31", state: evidence_collection, tasks: ["ET-1"]}
 `
 
 // runGrctool runs the built binary in dir with a config file and returns
@@ -78,6 +80,34 @@ func feat003Workspace(t *testing.T) string {
 	dir := t.TempDir()
 	body := strings.ReplaceAll(feat003Config, "__DATA__", filepath.Join(dir, "data"))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".grctool.yaml"), []byte(body), 0o600))
+	return dir
+}
+
+// feat003Seeded is a workspace with synced-shape data: POL-3 is retired and
+// AC-01 deprecated; CC6.1 lists its task by numeric ID only, and ET-0001 lists
+// its policy through related_policies.
+//
+// In scope for completion (7): POL-1 published, POL-2 draft, CC6.1 effective,
+// CC7.2 tested, ET-0001 accepted, ET-0002 submitted, ET-0003 rejected.
+func feat003Seeded(t *testing.T) string {
+	t.Helper()
+	dir := feat003Workspace(t)
+	files := map[string]string{
+		"policies/json/POL-1_p1.json":             `{"id":"p1","reference_id":"POL-1","name":"Access","framework":"SOC2","lifecycle_state":"published","controls":[{"id":"328100","reference_id":"CC6.1"}]}`,
+		"policies/json/POL-2_p2.json":             `{"id":"p2","reference_id":"POL-2","name":"Retention","framework":"ISO27001","lifecycle_state":"draft"}`,
+		"policies/json/POL-3_p3.json":             `{"id":"p3","reference_id":"POL-3","name":"Old","framework":"SOC2","lifecycle_state":"retired"}`,
+		"controls/json/CC6.1_328100.json":         `{"id":"328100","reference_id":"CC6.1","name":"Logical access","framework":"SOC2","lifecycle_state":"effective","related_evidence_tasks":[{"id":"328001","name":"Access review"}]}`,
+		"controls/json/CC7.2_328101.json":         `{"id":"328101","reference_id":"CC7.2","name":"Monitoring","framework":"SOC2","lifecycle_state":"tested"}`,
+		"controls/json/AC-01_328102.json":         `{"id":"328102","reference_id":"AC-01","name":"Accounts","framework":"ISO27001","lifecycle_state":"deprecated"}`,
+		"evidence_tasks/json/ET-0001_328001.json": `{"id":"328001","reference_id":"ET-0001","name":"Access review","framework":"SOC2","lifecycle_state":"accepted","related_policies":[{"id":"p1","reference_id":"POL-1"}]}`,
+		"evidence_tasks/json/ET-0002_328002.json": `{"id":"328002","reference_id":"ET-0002","name":"Alerting","framework":"SOC2","lifecycle_state":"submitted","controls":["328101"]}`,
+		"evidence_tasks/json/ET-0003_328003.json": `{"id":"328003","reference_id":"ET-0003","name":"Accounts list","framework":"ISO27001","lifecycle_state":"rejected"}`,
+	}
+	for rel, body := range files {
+		path := filepath.Join(dir, "data", "docs", rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	}
 	return dir
 }
 
@@ -136,30 +166,77 @@ func TestFEAT003_ScheduleRunExitCodes(t *testing.T) {
 	})
 }
 
-// US-004: lifecycle status filters, JSON, and exit codes through the binary.
+// US-004: lifecycle status filters, JSON, and exit codes through the binary,
+// on real entities.
 func TestFEAT003_LifecycleStatusFilters(t *testing.T) {
-	dir := feat003Workspace(t)
+	dir := feat003Seeded(t)
 
-	stdout, stderr, code := runGrctool(t, dir, "lifecycle", "status", "--output", "json", "--period", "soc2-2026")
-	require.Equal(t, 0, code, stderr)
-	var report struct {
-		Entities     []any `json:"entities"`
-		AuditPeriods []struct {
-			Name string `json:"name"`
-		} `json:"audit_periods"`
+	type report struct {
+		Entities []struct {
+			Ref      string   `json:"ref"`
+			State    string   `json:"state"`
+			Families []string `json:"families"`
+		} `json:"entities"`
 		Summary struct {
 			Overall struct {
+				Complete, Total, Excluded int
+				Percent                   float64
+			} `json:"overall"`
+			Families []struct {
+				Family  string  `json:"family"`
 				Total   int     `json:"total"`
 				Percent float64 `json:"percent"`
-			} `json:"overall"`
+			} `json:"families"`
 		} `json:"summary"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &report), stdout)
-	assert.Empty(t, report.Entities)
-	assert.Len(t, report.AuditPeriods, 1)
-	assert.Zero(t, report.Summary.Overall.Total)
+	run := func(args ...string) report {
+		t.Helper()
+		stdout, stderr, code := runGrctool(t, dir, append([]string{"lifecycle", "status", "--output", "json"}, args...)...)
+		require.Equal(t, 0, code, stderr)
+		var r report
+		require.NoError(t, json.Unmarshal([]byte(stdout), &r), stdout)
+		return r
+	}
+	refs := func(r report) []string {
+		out := []string{}
+		for _, e := range r.Entities {
+			out = append(out, e.Ref)
+		}
+		return out
+	}
 
-	stdout, _, code = runGrctool(t, dir, "lifecycle", "status", "--framework", "SOC2", "--state", "effective")
+	all := run()
+	assert.Len(t, all.Entities, 9)
+	assert.Equal(t, 3, all.Summary.Overall.Complete)
+	assert.Equal(t, 7, all.Summary.Overall.Total)
+	assert.Equal(t, 2, all.Summary.Overall.Excluded, "retired policy and deprecated control")
+	assert.InDelta(t, 42.9, all.Summary.Overall.Percent, 0.05)
+
+	soc2 := run("--framework", "soc2")
+	assert.ElementsMatch(t, []string{"POL-1", "POL-3", "CC6.1", "CC7.2", "ET-0001", "ET-0002"}, refs(soc2))
+	assert.InDelta(t, 60.0, soc2.Summary.Overall.Percent, 0.05, "3 of 5; POL-3 is excluded")
+
+	// The period lists "ET-1"; storage holds ET-0001. CC6.1 links to the task by
+	// ID from the control side only, and POL-1 through related_policies.
+	period := run("--period", "soc2-2026")
+	assert.ElementsMatch(t, []string{"POL-1", "CC6.1", "ET-0001"}, refs(period))
+	assert.InDelta(t, 100.0, period.Summary.Overall.Percent, 0.05)
+	for _, e := range period.Entities {
+		if e.Ref == "ET-0001" {
+			assert.Equal(t, []string{"CC"}, e.Families)
+		}
+	}
+
+	assert.Equal(t, []string{"CC7.2"}, refs(run("--state", "tested")))
+	assert.Equal(t, []string{"ET-0001"}, refs(run("--period", "soc2-2026", "--state", "accepted")))
+
+	byFamily := map[string]float64{}
+	for _, f := range all.Summary.Families {
+		byFamily[f.Family] = f.Percent
+	}
+	assert.InDelta(t, 50.0, byFamily["CC"], 0.05, "CC6.1 and ET-0001 complete; CC7.2 and ET-0002 not")
+
+	stdout, _, code := runGrctool(t, dir, "lifecycle", "status", "--framework", "SOC2", "--state", "draft")
 	assert.Equal(t, 0, code, "a valid filter with no matches is not an error")
 	assert.Contains(t, stdout, "No entities match the filters.")
 
@@ -175,6 +252,14 @@ func TestFEAT003_LifecycleStatusFilters(t *testing.T) {
 			assert.Regexp(t, "unknown|unsupported", stderr)
 		})
 	}
+}
+
+// Review finding 4: schedule run hands each tool its task reference.
+func TestFEAT003_ScheduleRunPassesTaskRef(t *testing.T) {
+	dir := feat003Seeded(t)
+	stdout, stderr, code := runGrctool(t, dir, "schedule", "run", "details", "--force")
+	assert.Equal(t, 0, code, "stdout: %s\nstderr: %s", stdout, stderr)
+	assert.Contains(t, stdout, "Task status ET-0001: ok")
 }
 
 // Review finding 2: every invocation error in these commands is a config error (2).

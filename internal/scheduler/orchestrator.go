@@ -121,12 +121,33 @@ func (o *Orchestrator) BuildPlan(taskRefs []string) *CollectionPlan {
 		requested[lifecycle.CanonicalTaskKey(ref)] = struct{}{}
 	}
 
+	// A task mapped under several schedules is planned once, with the first
+	// mapping in configuration order.
 	for _, m := range o.mappings {
-		if _, ok := requested[lifecycle.CanonicalTaskKey(m.TaskRef)]; ok {
+		key := lifecycle.CanonicalTaskKey(m.TaskRef)
+		if _, ok := requested[key]; ok {
 			plan.Tasks = append(plan.Tasks, buildPlannedTask(m))
+			delete(requested, key)
 		}
 	}
 
+	return plan
+}
+
+// BuildPlanForSchedule plans exactly the mappings assigned to a schedule, in
+// configuration order. A task mapped to several schedules is planned with the
+// tools of the mapping for this schedule, and only once.
+func (o *Orchestrator) BuildPlanForSchedule(scheduleName string) *CollectionPlan {
+	plan := &CollectionPlan{}
+	seen := map[string]bool{}
+	for _, m := range o.GetMappingsForSchedule(scheduleName) {
+		key := lifecycle.CanonicalTaskKey(m.TaskRef)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		plan.Tasks = append(plan.Tasks, buildPlannedTask(m))
+	}
 	return plan
 }
 
@@ -136,8 +157,11 @@ func buildPlannedTask(m TaskToolMapping) PlannedTask {
 		TaskRef: m.TaskRef,
 	}
 	for i, toolName := range m.Tools {
+		// Each run gets its own map, so concurrent tools never share one. Task
+		// tools take the reference as task_ref.
 		pt.Tools = append(pt.Tools, PlannedToolRun{
 			ToolName: toolName,
+			Params:   map[string]interface{}{"task_ref": m.TaskRef},
 			Order:    i,
 		})
 	}

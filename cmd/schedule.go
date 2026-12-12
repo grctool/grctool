@@ -1101,13 +1101,7 @@ func executeSchedule(ctx context.Context, orch *scheduler.Orchestrator, sched sc
 
 // executeScheduleParallel runs a schedule's mapped tasks, up to parallel at once.
 func executeScheduleParallel(ctx context.Context, orch *scheduler.Orchestrator, sched scheduler.Schedule, parallel int) *scheduler.CollectionSummary {
-	mappings := orch.GetMappingsForSchedule(sched.Name)
-	var taskRefs []string
-	for _, m := range mappings {
-		taskRefs = append(taskRefs, m.TaskRef)
-	}
-	plan := orch.BuildPlan(taskRefs)
-	return orch.ExecuteParallel(ctx, plan, collectToolExecutor, parallel)
+	return orch.ExecuteParallel(ctx, orch.BuildPlanForSchedule(sched.Name), collectToolExecutor, parallel)
 }
 
 // printCollectionSummary outputs the per-task results and overall summary of a collection run.
