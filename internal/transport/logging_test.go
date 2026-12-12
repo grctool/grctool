@@ -40,7 +40,9 @@ func TestLoggingTransport_RoundTrip_GET(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ok"}`))
+		if _, responseErr := w.Write([]byte(`{"status":"ok"}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer srv.Close()
 
@@ -69,7 +71,9 @@ func TestLoggingTransport_RoundTrip_POST(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		assert.Contains(t, string(body), "hello")
 		w.WriteHeader(http.StatusCreated)
-		w.Write([]byte(`{"id":1}`))
+		if _, responseErr := w.Write([]byte(`{"id":1}`)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer srv.Close()
 
@@ -108,7 +112,9 @@ func TestLoggingTransport_BodyPreserved(t *testing.T) {
 	expected := "response body content here"
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(expected))
+		if _, responseErr := w.Write([]byte(expected)); responseErr != nil {
+			t.Errorf("write HTTP test response: %v", responseErr)
+		}
 	}))
 	defer srv.Close()
 
