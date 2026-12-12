@@ -464,6 +464,14 @@ func (c *cycle) classifyWithoutCopy(ctx context.Context, change interfaces.Chang
 		c.withdraw(key, local)
 		_ = c.updateState(key, func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
 			s.Fields, s.Remote = record.agreedCopy(record.fieldsAgainst(localFields), nil), nil
+			// Whether the local value of a field the answer left out was edited
+			// cannot be told, so it does not count as synced. An owner was not
+			// synced by those releases.
+			for _, name := range record.Unreported {
+				if name != "owner" {
+					delete(s.Fields, name)
+				}
+			}
 			s.Pending, s.RemoteHash = nil, record.Hash
 		})
 		return

@@ -77,33 +77,30 @@ func (p *AccountableHQSyncProvider) RemoteRecord(ctx context.Context, entityType
 			return nil, fmt.Errorf("get AccountableHQ policy %s: %w", externalID, err)
 		}
 		pol := convertToDomain(*ap)
-		setContentHash(&pol, p.logger)
+		setContentHash(&pol, ap.absent, p.logger)
 		return &grcsync.RemoteRecord{Fields: p.SyncFields(&pol), Hash: pol.SyncMetadata.ContentHash["accountablehq"],
 			Version: pol.Version, Modified: ap.UpdatedAt, Entity: &pol, Absent: ap.absent,
-			// Only these two are routinely left out; an empty value of another
-			// field is read as empty.
-			Unreported: slices.DeleteFunc(slices.Clone(ap.absent), func(name string) bool {
-				return name != "owner" && name != "approval_status"
-			}),
-			Created: ap.CreatedAt, PulledHash: p.PulledHash(&pol, externalID, time.Time{})}, nil
+			// The approval date belongs to the approval, and is not reported alone.
+			Unreported: slices.DeleteFunc(slices.Clone(ap.absent), func(name string) bool { return name == "approved_at" }),
+			Created:    ap.CreatedAt, PulledHash: p.PulledHash(&pol, externalID, time.Time{})}, nil
 	case "control":
 		ac, err := p.client.GetControl(ctx, externalID)
 		if err != nil {
 			return nil, fmt.Errorf("get AccountableHQ control %s: %w", externalID, err)
 		}
 		ctrl := convertControlToDomain(*ac)
-		setControlContentHash(&ctrl, p.logger)
+		setControlContentHash(&ctrl, ac.absent, p.logger)
 		return &grcsync.RemoteRecord{Fields: p.SyncFields(&ctrl), Hash: ctrl.SyncMetadata.ContentHash["accountablehq"],
-			Modified: ac.UpdatedAt, Entity: &ctrl, Absent: ac.absent, PulledHash: p.PulledHash(&ctrl, externalID, time.Time{})}, nil
+			Modified: ac.UpdatedAt, Entity: &ctrl, Absent: ac.absent, Unreported: ac.absent, PulledHash: p.PulledHash(&ctrl, externalID, time.Time{})}, nil
 	case "evidence_task":
 		at, err := p.client.GetEvidenceTask(ctx, externalID)
 		if err != nil {
 			return nil, fmt.Errorf("get AccountableHQ evidence task %s: %w", externalID, err)
 		}
 		task := convertTaskToDomain(*at)
-		setTaskContentHash(&task, p.logger)
+		setTaskContentHash(&task, at.absent, p.logger)
 		return &grcsync.RemoteRecord{Fields: p.SyncFields(&task), Hash: task.SyncMetadata.ContentHash["accountablehq"],
-			Modified: at.UpdatedAt, Entity: &task, Absent: at.absent, Created: at.CreatedAt, PulledHash: p.PulledHash(&task, externalID, time.Time{})}, nil
+			Modified: at.UpdatedAt, Entity: &task, Absent: at.absent, Unreported: at.absent, Created: at.CreatedAt, PulledHash: p.PulledHash(&task, externalID, time.Time{})}, nil
 	}
 	return nil, fmt.Errorf("accountablehq: unknown entity type %q", entityType)
 }

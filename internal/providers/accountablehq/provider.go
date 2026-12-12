@@ -7,11 +7,14 @@ package accountablehq
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/domain"
@@ -97,7 +100,7 @@ func (p *AHQPolicy) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
 		return err
 	}
-	return absentKeys(data, &p.absent, "title", "content", "status", "category", "owner", "approval_status", "approved_at")
+	return absentKeys(data, &p.absent, append(slices.Clone(policyFields), "approval_status", "approved_at")...)
 }
 
 // absentKeys sets absent to the names the object in data does not have.
@@ -134,7 +137,7 @@ func (c *AHQControl) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*plain)(c)); err != nil {
 		return err
 	}
-	return absentKeys(data, &c.absent, "name", "description", "status", "category", "framework")
+	return absentKeys(data, &c.absent, controlFields...)
 }
 
 // AHQEvidenceTask represents an evidence task in AccountableHQ's data model.
@@ -155,7 +158,7 @@ func (t *AHQEvidenceTask) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*plain)(t)); err != nil {
 		return err
 	}
-	return absentKeys(data, &t.absent, "title", "description", "status", "category")
+	return absentKeys(data, &t.absent, taskFields...)
 }
 
 // SyncAuditEntry records a single sync operation for audit trail purposes.
@@ -228,7 +231,7 @@ func (p *AccountableHQSyncProvider) ListPolicies(ctx context.Context, opts inter
 	policies := make([]domain.Policy, 0, len(ahqPolicies))
 	for _, ap := range ahqPolicies {
 		pol := convertToDomain(ap)
-		setContentHash(&pol, p.logger)
+		setContentHash(&pol, ap.absent, p.logger)
 		policies = append(policies, pol)
 	}
 	return policies, total, nil
@@ -240,7 +243,7 @@ func (p *AccountableHQSyncProvider) GetPolicy(ctx context.Context, id string) (*
 		return nil, fmt.Errorf("get AccountableHQ policy %s: %w", id, err)
 	}
 	pol := convertToDomain(*ap)
-	setContentHash(&pol, p.logger)
+	setContentHash(&pol, ap.absent, p.logger)
 	return &pol, nil
 }
 
@@ -259,7 +262,7 @@ func (p *AccountableHQSyncProvider) ListControls(ctx context.Context, opts inter
 	controls := make([]domain.Control, 0, len(ahqControls))
 	for _, ac := range ahqControls {
 		ctrl := convertControlToDomain(ac)
-		setControlContentHash(&ctrl, p.logger)
+		setControlContentHash(&ctrl, ac.absent, p.logger)
 		controls = append(controls, ctrl)
 	}
 	return controls, total, nil
@@ -271,7 +274,7 @@ func (p *AccountableHQSyncProvider) GetControl(ctx context.Context, id string) (
 		return nil, fmt.Errorf("get AccountableHQ control %s: %w", id, err)
 	}
 	ctrl := convertControlToDomain(*ac)
-	setControlContentHash(&ctrl, p.logger)
+	setControlContentHash(&ctrl, ac.absent, p.logger)
 	return &ctrl, nil
 }
 
@@ -290,7 +293,7 @@ func (p *AccountableHQSyncProvider) ListEvidenceTasks(ctx context.Context, opts 
 	tasks := make([]domain.EvidenceTask, 0, len(ahqTasks))
 	for _, at := range ahqTasks {
 		task := convertTaskToDomain(at)
-		setTaskContentHash(&task, p.logger)
+		setTaskContentHash(&task, at.absent, p.logger)
 		tasks = append(tasks, task)
 	}
 	return tasks, total, nil
@@ -302,7 +305,7 @@ func (p *AccountableHQSyncProvider) GetEvidenceTask(ctx context.Context, id stri
 		return nil, fmt.Errorf("get AccountableHQ evidence task %s: %w", id, err)
 	}
 	task := convertTaskToDomain(*at)
-	setTaskContentHash(&task, p.logger)
+	setTaskContentHash(&task, at.absent, p.logger)
 	return &task, nil
 }
 
@@ -483,7 +486,7 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 	for _, ap := range policies {
 		if wanted(ap.UpdatedAt) {
 			pol := convertToDomain(ap)
-			setContentHash(&pol, p.logger)
+			setContentHash(&pol, ap.absent, p.logger)
 			add("policy", ap.ID, pol.SyncMetadata, ap.UpdatedAt)
 		}
 	}
@@ -499,7 +502,7 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 	for _, ac := range controls {
 		if wanted(ac.UpdatedAt) {
 			ctrl := convertControlToDomain(ac)
-			setControlContentHash(&ctrl, p.logger)
+			setControlContentHash(&ctrl, ac.absent, p.logger)
 			add("control", ac.ID, ctrl.SyncMetadata, ac.UpdatedAt)
 		}
 	}
@@ -515,7 +518,7 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 	for _, at := range tasks {
 		if wanted(at.UpdatedAt) {
 			task := convertTaskToDomain(at)
-			setTaskContentHash(&task, p.logger)
+			setTaskContentHash(&task, at.absent, p.logger)
 			add("evidence_task", at.ID, task.SyncMetadata, at.UpdatedAt)
 		}
 	}
@@ -620,7 +623,7 @@ func directionForAction(action string) string {
 }
 
 // setContentHash computes and stores the SHA-256 content hash on a domain policy.
-func setContentHash(policy *domain.Policy, log logger.Logger) {
+func setContentHash(policy *domain.Policy, absent []string, log logger.Logger) {
 	if policy.SyncMetadata == nil {
 		policy.SyncMetadata = &domain.SyncMetadata{}
 	}
@@ -631,7 +634,7 @@ func setContentHash(policy *domain.Policy, log logger.Logger) {
 		policy.SyncMetadata.LastSyncTime = make(map[string]time.Time)
 	}
 
-	hash, err := domain.ComputeContentHash(policy)
+	hash, err := recordHash(policy, absent)
 	if err != nil {
 		log.Warn("failed to compute content hash for AccountableHQ policy",
 			logger.String("id", policy.ID), logger.String("error", err.Error()))
@@ -640,6 +643,34 @@ func setContentHash(policy *domain.Policy, log logger.Logger) {
 	policy.SyncMetadata.ContentHash["accountablehq"] = hash
 	policy.SyncMetadata.LastSyncTime["accountablehq"] = time.Now()
 }
+
+// recordHash hashes a record with the names of the fields the answer left out,
+// so that a field that is sent empty after it was left out counts as a change.
+func recordHash(entity any, absent []string) (string, error) {
+	hash, err := domain.ComputeContentHash(entity)
+	if err != nil || len(absent) == 0 {
+		return hash, err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(hash+" without "+strings.Join(absent, ",")))), nil
+}
+
+// answered names the fields an answer carried.
+func answered(absent []string, names ...string) map[string]bool {
+	out := map[string]bool{}
+	for _, name := range names {
+		if !slices.Contains(absent, name) {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// The fields of each record that are synced.
+var (
+	policyFields  = []string{"title", "content", "status", "category", "owner"}
+	controlFields = []string{"name", "description", "status", "category", "framework"}
+	taskFields    = []string{"title", "description", "status", "category"}
+)
 
 // convertToDomain converts an AccountableHQ policy to a domain policy.
 func convertToDomain(ap AHQPolicy) domain.Policy {
@@ -663,6 +694,7 @@ func convertToDomain(ap AHQPolicy) domain.Policy {
 		LastApprovedAt: ap.ApprovedAt,
 
 		ExternalIDs: map[string]string{"accountablehq": ap.ID},
+		Answered:    answered(ap.absent, policyFields...),
 		SyncMetadata: &domain.SyncMetadata{
 			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
 		},
@@ -681,7 +713,7 @@ func convertFromDomain(p *domain.Policy) *AHQPolicy {
 }
 
 // setTaskContentHash computes and stores the SHA-256 content hash on a domain evidence task.
-func setTaskContentHash(task *domain.EvidenceTask, log logger.Logger) {
+func setTaskContentHash(task *domain.EvidenceTask, absent []string, log logger.Logger) {
 	if task.SyncMetadata == nil {
 		task.SyncMetadata = &domain.SyncMetadata{}
 	}
@@ -692,7 +724,7 @@ func setTaskContentHash(task *domain.EvidenceTask, log logger.Logger) {
 		task.SyncMetadata.LastSyncTime = make(map[string]time.Time)
 	}
 
-	hash, err := domain.ComputeContentHash(task)
+	hash, err := recordHash(task, absent)
 	if err != nil {
 		log.Warn("failed to compute content hash for AccountableHQ evidence task",
 			logger.String("id", task.ID), logger.String("error", err.Error()))
@@ -716,6 +748,7 @@ func convertTaskToDomain(at AHQEvidenceTask) domain.EvidenceTask {
 		CreatedAt:   at.CreatedAt,
 		UpdatedAt:   at.UpdatedAt,
 		ExternalIDs: map[string]string{"accountablehq": at.ID},
+		Answered:    answered(at.absent, taskFields...),
 		SyncMetadata: &domain.SyncMetadata{
 			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
 		},
@@ -733,7 +766,7 @@ func convertTaskFromDomain(t *domain.EvidenceTask) *AHQEvidenceTask {
 }
 
 // setControlContentHash computes and stores the SHA-256 content hash on a domain control.
-func setControlContentHash(control *domain.Control, log logger.Logger) {
+func setControlContentHash(control *domain.Control, absent []string, log logger.Logger) {
 	if control.SyncMetadata == nil {
 		control.SyncMetadata = &domain.SyncMetadata{}
 	}
@@ -744,7 +777,7 @@ func setControlContentHash(control *domain.Control, log logger.Logger) {
 		control.SyncMetadata.LastSyncTime = make(map[string]time.Time)
 	}
 
-	hash, err := domain.ComputeContentHash(control)
+	hash, err := recordHash(control, absent)
 	if err != nil {
 		log.Warn("failed to compute content hash for AccountableHQ control",
 			logger.String("id", control.ID), logger.String("error", err.Error()))
@@ -767,6 +800,7 @@ func convertControlToDomain(ac AHQControl) domain.Control {
 		Category:    ac.Category,
 		Framework:   ac.Framework,
 		ExternalIDs: map[string]string{"accountablehq": ac.ID},
+		Answered:    answered(ac.absent, controlFields...),
 		SyncMetadata: &domain.SyncMetadata{
 			LastSyncTime: map[string]time.Time{"accountablehq": time.Now()},
 		},
