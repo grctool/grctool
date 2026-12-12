@@ -64,6 +64,27 @@ func (b *LedgerBinder) with(fn func(a *Allocator) error) error {
 	return err
 }
 
+// BindBatch runs work under one lock. work reserves references with bind, calls
+// save, and writes the records only after that: a reference is on disk in the
+// ledger before any file carries it. The entity files are read once for all.
+func (b *LedgerBinder) BindBatch(work func(bind func(entity any) error, save func() error) error) error {
+	return b.with(func(a *Allocator) error {
+		return work(func(entity any) (err error) {
+			switch e := entity.(type) {
+			case *domain.Policy:
+				e.ReferenceID, err = a.Policies.RegisterPolicyChecked(e)
+			case *domain.Control:
+				e.ReferenceID, err = a.Controls.RegisterControlChecked(e)
+			case *domain.EvidenceTask:
+				e.ReferenceID, err = a.Tasks.RegisterTaskChecked(e)
+			default:
+				err = fmt.Errorf("unknown entity %T", entity)
+			}
+			return err
+		}, a.Save)
+	})
+}
+
 // BindPolicy assigns the authoritative native reference and persists the ledger.
 func (b *LedgerBinder) BindPolicy(policy *domain.Policy) error {
 	if b == nil {

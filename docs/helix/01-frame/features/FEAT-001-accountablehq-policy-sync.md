@@ -221,6 +221,12 @@ gap is short, not zero.
 its file before applying a remote change to it or sending it, so an edit made
 during the run is not written over.
 
+**New records** are imported in batches, and other commands can use the
+workspace between two batches. References are saved before the records that
+carry them. A run that is ended in the middle may leave records without a last
+synced copy; the next run treats them by R3, so equal ones are taken over, an
+edit made on one side is kept, and edits on both sides are a conflict.
+
 **Deletion** is not propagated. A record deleted locally is imported again only
 when it changes remotely.
 

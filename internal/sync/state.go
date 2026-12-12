@@ -145,6 +145,11 @@ func (s *StateStore) Load(provider string) (map[string]*EntityState, error) {
 
 // Update changes one entity's state under the file lock.
 func (s *StateStore) Update(provider, key string, fn func(*EntityState)) error {
+	return s.UpdateAll(provider, map[string]func(*EntityState){key: fn})
+}
+
+// UpdateAll changes the state of several entities in one write.
+func (s *StateStore) UpdateAll(provider string, changes map[string]func(*EntityState)) error {
 	path := s.path(provider)
 	if err := naming.CheckDataPath(s.dataDir, path+".lock"); err != nil {
 		return err
@@ -154,16 +159,18 @@ func (s *StateStore) Update(provider, key string, fn func(*EntityState)) error {
 		if err != nil {
 			return err
 		}
-		entity := entities[key]
-		if entity == nil {
-			entity = &EntityState{}
-		}
-		fn(entity)
-		if entity.Fields == nil && entity.Pending == nil && entity.RemoteHash == "" && entity.Creating == nil &&
-			entity.Imported == "" {
-			delete(entities, key)
-		} else {
-			entities[key] = entity
+		for key, fn := range changes {
+			entity := entities[key]
+			if entity == nil {
+				entity = &EntityState{}
+			}
+			fn(entity)
+			if entity.Fields == nil && entity.Pending == nil && entity.RemoteHash == "" && entity.Creating == nil &&
+				entity.Imported == "" {
+				delete(entities, key)
+			} else {
+				entities[key] = entity
+			}
 		}
 		return writeJSONAtomic(path, providerState{Entities: entities})
 	})

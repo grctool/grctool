@@ -722,7 +722,8 @@ func (c *cycle) manual(ctx context.Context, p pendingConflict, localFields map[s
 // applyPulls writes remote changes to local storage. An outbound-only run
 // records what it saw and applies none of it.
 func (c *cycle) applyPulls(ctx context.Context, pulls []pullItem) {
-	for _, item := range pulls {
+	created := map[int]*newRecord{}
+	for i, item := range pulls {
 		entry := item.entry
 		if !c.o.direction.AllowsPull() {
 			c.result.SkippedCount++
@@ -738,7 +739,19 @@ func (c *cycle) applyPulls(ctx context.Context, pulls []pullItem) {
 			c.previewPull(item)
 			continue
 		}
-		before, after, err := c.pull(ctx, item)
+		if created[i] == nil && item.compared == "" && c.batchesNew() {
+			c.pullNew(ctx, pulls, i, created)
+		}
+		var before, after any
+		var err error
+		if record := created[i]; record != nil {
+			after, err = record.entity, record.err
+			if record.stateErr != nil {
+				c.fail("", stateKey(entry.EntityType, entry.EntityID), record.stateErr)
+			}
+		} else {
+			before, after, err = c.pull(ctx, item)
+		}
 		if errors.Is(err, errLocalChanged) {
 			c.hold(entry)
 			c.setPending(entry)
@@ -827,54 +840,14 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 		// A new record could be one of those that did not load, and saving it
 		// could replace that file.
 		if files := c.unreadable(change.EntityType); local == nil && len(files) > 0 {
-			return fmt.Errorf("not imported while a local %s file cannot be read; repair or move it: %s",
-				change.EntityType, strings.Join(files, ", "))
+			return unreadableError(change.EntityType, files)
 		}
 		before = local
-		mergedRemote, _, _ := c.mergePull(change, local, remote)
-		switch r := mergedRemote.(type) {
-		case *domain.Policy:
-			l, _ := local.(*domain.Policy)
-			merged := mergePulledPolicy(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
-			if l == nil {
-				merged.ID = c.newNativeID("policy", merged.ID)
+		after = c.pulledEntity(change, local, remote, record, now)
+		if local == nil && c.o.identity != nil {
+			if bindErr := c.bind(after); bindErr != nil {
+				return allocateError(change.EntityType, bindErr)
 			}
-			if l != nil && record != nil {
-				applyReportedClears(merged, r, record.Unreported)
-			}
-			setRemoteState(&merged.SyncMetadata, c.name, record)
-			if l == nil && c.o.identity != nil {
-				if bindErr := c.o.identity.BindPolicy(merged); bindErr != nil {
-					return fmt.Errorf("allocate native policy reference: %w", bindErr)
-				}
-			}
-			after = merged
-		case *domain.Control:
-			l, _ := local.(*domain.Control)
-			merged := mergePulledControl(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
-			if l == nil {
-				merged.ID = c.newNativeID("control", merged.ID)
-			}
-			setRemoteState(&merged.SyncMetadata, c.name, record)
-			if l == nil && c.o.identity != nil {
-				if bindErr := c.o.identity.BindControl(merged); bindErr != nil {
-					return fmt.Errorf("allocate native control reference: %w", bindErr)
-				}
-			}
-			after = merged
-		case *domain.EvidenceTask:
-			l, _ := local.(*domain.EvidenceTask)
-			merged := mergePulledTask(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
-			if l == nil {
-				merged.ID = c.newNativeID("evidence_task", merged.ID)
-			}
-			setRemoteState(&merged.SyncMetadata, c.name, record)
-			if l == nil && c.o.identity != nil {
-				if bindErr := c.o.identity.BindEvidenceTask(merged); bindErr != nil {
-					return fmt.Errorf("allocate native evidence-task reference: %w", bindErr)
-				}
-			}
-			after = merged
 		}
 		return c.save(after)
 	}
@@ -896,30 +869,87 @@ func (c *cycle) pull(ctx context.Context, item pullItem) (before, after any, err
 	}
 	if c.tracking() {
 		_ = c.updateState(key, func(s *EntityState) { // #nosec G104 -- updateState records a failed save in the run and its audit log.
-			common := c.fields.SyncFields(after)
-			remote := maps.Clone(common)
-			for _, names := range [][]string{record.Converted, record.LocallyDerived} {
-				for _, name := range names {
-					remote[name] = record.Fields[name]
-				}
-			}
-			// A value the record was not read with was not seen on both sides.
-			earlier := s.remoteFields()
-			for _, name := range record.Unreported {
-				delete(common, name)
-				delete(remote, name)
-				if value, ok := s.Fields[name]; ok {
-					common[name], remote[name] = value, earlier[name]
-				}
-			}
-			s.setCopy(common, remote)
-			s.Pending, s.RemoteHash = nil, record.Hash
-			if before == nil {
-				s.Imported, s.ImportedAt = parts.id, now
-			}
+			c.notePull(s, after, record, before == nil, now)
 		})
 	}
 	return before, after, nil
+}
+
+// pulledEntity is the remote record as it is stored here: merged onto its local
+// record, or with a native ID when there is none.
+func (c *cycle) pulledEntity(change interfaces.ChangeEntry, local, remote any, record *RemoteRecord, now time.Time) any {
+	mergedRemote, _, _ := c.mergePull(change, local, remote)
+	switch r := mergedRemote.(type) {
+	case *domain.Policy:
+		l, _ := local.(*domain.Policy)
+		merged := mergePulledPolicy(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
+		if l == nil {
+			merged.ID = c.newNativeID("policy", merged.ID)
+		}
+		if l != nil && record != nil {
+			applyReportedClears(merged, r, record.Unreported)
+		}
+		setRemoteState(&merged.SyncMetadata, c.name, record)
+		return merged
+	case *domain.Control:
+		l, _ := local.(*domain.Control)
+		merged := mergePulledControl(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
+		if l == nil {
+			merged.ID = c.newNativeID("control", merged.ID)
+		}
+		setRemoteState(&merged.SyncMetadata, c.name, record)
+		return merged
+	case *domain.EvidenceTask:
+		l, _ := local.(*domain.EvidenceTask)
+		merged := mergePulledTask(l, r, c.name, change.EntityID, pullHash(change, r.SyncMetadata, c.name), now)
+		if l == nil {
+			merged.ID = c.newNativeID("evidence_task", merged.ID)
+		}
+		setRemoteState(&merged.SyncMetadata, c.name, record)
+		return merged
+	}
+	return nil
+}
+
+func (c *cycle) bind(entity any) error {
+	switch e := entity.(type) {
+	case *domain.Policy:
+		return c.o.identity.BindPolicy(e)
+	case *domain.Control:
+		return c.o.identity.BindControl(e)
+	case *domain.EvidenceTask:
+		return c.o.identity.BindEvidenceTask(e)
+	}
+	return fmt.Errorf("unknown entity %T", entity)
+}
+
+func allocateError(entityType string, err error) error {
+	return fmt.Errorf("allocate native %s reference: %w", strings.ReplaceAll(entityType, "_", "-"), err)
+}
+
+// notePull makes a pulled record the last synced copy.
+func (c *cycle) notePull(s *EntityState, entity any, record *RemoteRecord, imported bool, now time.Time) {
+	common := c.fields.SyncFields(entity)
+	remote := maps.Clone(common)
+	for _, names := range [][]string{record.Converted, record.LocallyDerived} {
+		for _, name := range names {
+			remote[name] = record.Fields[name]
+		}
+	}
+	// A value the record was not read with was not seen on both sides.
+	earlier := s.remoteFields()
+	for _, name := range record.Unreported {
+		delete(common, name)
+		delete(remote, name)
+		if value, ok := s.Fields[name]; ok {
+			common[name], remote[name] = value, earlier[name]
+		}
+	}
+	s.setCopy(common, remote)
+	s.Pending, s.RemoteHash = nil, record.Hash
+	if imported {
+		s.Imported, s.ImportedAt = partsOf(entity).id, now
+	}
 }
 
 // publish exports local entities. Entity types the provider does not support
@@ -1062,19 +1092,29 @@ func (c *cycle) clearPending(key string) {
 // updateState changes one entity's state. A failure to save it fails the run;
 // the error is returned for callers that must not go on without it.
 func (c *cycle) updateState(key string, fn func(*EntityState)) error {
-	current := c.states[key]
-	if current == nil {
-		current = &EntityState{}
-		c.states[key] = current
+	err := c.updateStates(map[string]func(*EntityState){key: fn})
+	if err != nil {
+		c.fail("", key, err)
 	}
-	fn(current)
+	return err
+}
+
+// updateStates changes the state of several entities in one write. The caller
+// reports the error.
+func (c *cycle) updateStates(changes map[string]func(*EntityState)) error {
+	for key, fn := range changes {
+		current := c.states[key]
+		if current == nil {
+			current = &EntityState{}
+			c.states[key] = current
+		}
+		fn(current)
+	}
 	if c.o.preview {
 		return nil
 	}
-	if err := c.o.state.Update(c.name, key, fn); err != nil {
-		err = fmt.Errorf("record sync state: %w", err)
-		c.fail("", key, err)
-		return err
+	if err := c.o.state.UpdateAll(c.name, changes); err != nil {
+		return fmt.Errorf("record sync state: %w", err)
 	}
 	return nil
 }
