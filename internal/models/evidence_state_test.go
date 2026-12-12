@@ -420,3 +420,61 @@ func TestStateCache_JSONRoundTrip(t *testing.T) {
 	require.True(t, exists)
 	assert.Equal(t, StateGenerated, task.LocalState)
 }
+
+// FEAT-003 criterion 7: LocalEvidenceState gains scheduled and collecting
+// without breaking state written before they existed.
+func TestLocalEvidenceState_ExtendedWithScheduledAndCollecting(t *testing.T) {
+	assert.Equal(t, "scheduled", StateScheduled.String())
+	assert.Equal(t, "collecting", StateCollecting.String())
+
+	for state, want := range map[LocalEvidenceState]bool{
+		StateScheduled: false, StateCollecting: false, StateNoEvidence: false,
+		StateGenerated: true, StateValidated: true, StateSubmitted: true,
+		StateAccepted: true, StateRejected: true, LocalEvidenceState("from_a_newer_version"): true,
+	} {
+		assert.Equal(t, want, state.HasEvidence(), string(state))
+	}
+}
+
+func TestParseLocalEvidenceState(t *testing.T) {
+	// Every value an existing state file can hold still parses to itself.
+	for _, old := range []string{"no_evidence", "generated", "validated", "submitted", "accepted", "rejected"} {
+		got, err := ParseLocalEvidenceState(old)
+		require.NoError(t, err, old)
+		assert.Equal(t, LocalEvidenceState(old), got)
+	}
+	for _, added := range []string{"scheduled", "collecting"} {
+		got, err := ParseLocalEvidenceState(added)
+		require.NoError(t, err)
+		assert.Equal(t, LocalEvidenceState(added), got)
+	}
+	got, err := ParseLocalEvidenceState("collected")
+	require.NoError(t, err)
+	assert.Equal(t, StateGenerated, got, "the lifecycle name for generated")
+	assert.Equal(t, "collected", StateGenerated.LifecycleName())
+	assert.Equal(t, "accepted", StateAccepted.LifecycleName())
+
+	_, err = ParseLocalEvidenceState("bogus")
+	assert.Error(t, err)
+}
+
+func TestStateCache_ReadsFilesWrittenBeforeTheExtension(t *testing.T) {
+	old := `{"last_scan":"2026-01-01T00:00:00Z","tasks":{
+	  "ET-0001":{"task_ref":"ET-0001","local_state":"no_evidence"},
+	  "ET-0002":{"task_ref":"ET-0002","local_state":"generated"},
+	  "ET-0003":{"task_ref":"ET-0003","local_state":"accepted"}}}`
+	var cache StateCache
+	require.NoError(t, json.Unmarshal([]byte(old), &cache))
+	summary := cache.GetStateSummary()
+	assert.Equal(t, 1, summary[StateNoEvidence])
+	assert.Equal(t, 1, summary[StateGenerated])
+	assert.Equal(t, 1, summary[StateAccepted])
+
+	cache.SetTask("ET-0004", &EvidenceTaskState{TaskRef: "ET-0004", LocalState: StateScheduled})
+	raw, err := json.Marshal(cache)
+	require.NoError(t, err)
+	var back StateCache
+	require.NoError(t, json.Unmarshal(raw, &back))
+	assert.Equal(t, StateScheduled, back.Tasks["ET-0004"].LocalState)
+	assert.Equal(t, StateGenerated, back.Tasks["ET-0002"].LocalState)
+}

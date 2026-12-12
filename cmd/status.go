@@ -174,6 +174,8 @@ func runStatusDashboard(cmd *cobra.Command, args []string) error {
 
 	// Display in priority order
 	stateOrder := []models.LocalEvidenceState{
+		models.StateScheduled,
+		models.StateCollecting,
 		models.StateNoEvidence,
 		models.StateGenerated,
 		models.StateValidated,
@@ -324,8 +326,8 @@ func runStatusScan(cmd *cobra.Command, args []string) error {
 	}
 
 	stateSummary := cache.GetStateSummary()
-	if stateSummary[models.StateNoEvidence] < len(taskStates) {
-		cmd.Printf("Evidence found in %d tasks\n", len(taskStates)-stateSummary[models.StateNoEvidence])
+	if found := countWithEvidence(stateSummary); found > 0 {
+		cmd.Printf("Evidence found in %d tasks\n", found)
 	}
 
 	return nil
@@ -373,9 +375,24 @@ func initializeScanner() (services.EvidenceScanner, *config.Config, error) {
 	return scanner, cfg, nil
 }
 
+// countWithEvidence counts tasks whose state can have evidence files.
+func countWithEvidence(summary map[models.LocalEvidenceState]int) int {
+	n := 0
+	for state, count := range summary {
+		if state.HasEvidence() {
+			n += count
+		}
+	}
+	return n
+}
+
 // formatStateLabel formats a state for display
 func formatStateLabel(state models.LocalEvidenceState) string {
 	switch state {
+	case models.StateScheduled:
+		return "Scheduled"
+	case models.StateCollecting:
+		return "Collecting"
 	case models.StateNoEvidence:
 		return "No Evidence"
 	case models.StateGenerated:

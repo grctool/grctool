@@ -123,6 +123,14 @@ type FileState struct {
 type LocalEvidenceState string
 
 const (
+	// StateScheduled indicates the task is on a collection schedule and no
+	// collection has started. Added by FEAT-003; it holds no evidence yet.
+	StateScheduled LocalEvidenceState = "scheduled"
+
+	// StateCollecting indicates the scheduler is collecting evidence for the
+	// task now. Added by FEAT-003; evidence may be partial.
+	StateCollecting LocalEvidenceState = "collecting"
+
 	// StateNoEvidence indicates no evidence files exist locally
 	StateNoEvidence LocalEvidenceState = "no_evidence"
 
@@ -145,6 +153,43 @@ const (
 // String returns the string representation of LocalEvidenceState
 func (s LocalEvidenceState) String() string {
 	return string(s)
+}
+
+// HasEvidence reports whether evidence files can exist in this state. It is
+// false for no_evidence, scheduled, and collecting, and true for every other
+// state, including values this version does not know, so state files written by
+// a newer version still count as having evidence.
+func (s LocalEvidenceState) HasEvidence() bool {
+	switch s {
+	case StateNoEvidence, StateScheduled, StateCollecting:
+		return false
+	}
+	return true
+}
+
+// LifecycleName returns the name the lifecycle package uses for this state.
+// The lifecycle evidence-task machine calls a generated state "collected";
+// every other state has the same name in both.
+func (s LocalEvidenceState) LifecycleName() string {
+	if s == StateGenerated {
+		return "collected"
+	}
+	return string(s)
+}
+
+// ParseLocalEvidenceState converts a stored or lifecycle state name to a
+// LocalEvidenceState. "collected" is the lifecycle name for generated. Every
+// value written before scheduled and collecting existed still parses.
+func ParseLocalEvidenceState(name string) (LocalEvidenceState, error) {
+	switch LocalEvidenceState(name) {
+	case StateNoEvidence, StateGenerated, StateValidated, StateSubmitted, StateAccepted, StateRejected,
+		StateScheduled, StateCollecting:
+		return LocalEvidenceState(name), nil
+	}
+	if name == "collected" {
+		return StateGenerated, nil
+	}
+	return "", fmt.Errorf("unknown local evidence state %q", name)
 }
 
 // AutomationCapability represents the level of automation available for an evidence task
