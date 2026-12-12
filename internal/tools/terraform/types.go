@@ -178,14 +178,11 @@ type EnhancedAnalysisStrategy struct {
 // HCLAnalysisStrategy provides comprehensive HCL parsing and analysis
 type HCLAnalysisStrategy struct {
 	BaseAnalysisStrategy
-	parser interface{} // Will be *hclparse.Parser when used
 }
 
 // SecurityAnalysisStrategy provides focused security analysis
 type SecurityAnalysisStrategy struct {
 	BaseAnalysisStrategy
-	securityDomain string
-	controlCodes   []string
 }
 
 // Atmos-specific types for stack configuration analysis

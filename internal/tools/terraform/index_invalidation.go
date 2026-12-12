@@ -254,24 +254,6 @@ func (iv *IndexValidator) isFileModified(indexed, current *SourceFileInfo) bool 
 	return false
 }
 
-// isFileModifiedWithChecksum performs deep comparison including checksum
-func (iv *IndexValidator) isFileModifiedWithChecksum(indexed, current *SourceFileInfo) bool {
-	// First do quick checks
-	if iv.isFileModified(indexed, current) {
-		return true
-	}
-
-	// If mtime and size match, but we want to be sure, check checksum
-	// Note: This requires reading the file, so it's slower
-	if current.Checksum != indexed.Checksum {
-		iv.logger.Warn("File has same mtime/size but different checksum",
-			logger.String("file", current.Path))
-		return true
-	}
-
-	return false
-}
-
 // getCurrentTerraformFiles scans for current Terraform files
 func (iv *IndexValidator) getCurrentTerraformFiles() (map[string]*SourceFileInfo, error) {
 	files := make(map[string]*SourceFileInfo)
