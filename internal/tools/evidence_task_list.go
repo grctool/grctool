@@ -449,7 +449,9 @@ func (e *EvidenceTaskListTool) enrichTasksWithURLs(tasks []domain.EvidenceTask) 
 			if orgID == 0 {
 				// Parse org ID from config string to int
 				// Config stores it as string, we need int for URL builder
-				fmt.Sscanf(e.config.Tugboat.OrgID, "%d", &orgID)
+				if _, err := fmt.Sscanf(e.config.Tugboat.OrgID, "%d", &orgID); err != nil {
+					continue
+				}
 			}
 
 			if orgID > 0 {
