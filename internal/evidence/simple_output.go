@@ -4,6 +4,7 @@
 package evidence
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -161,14 +162,21 @@ func (g *SimpleOutputGenerator) GetSourceMetadata(filePath string) (*SourceFile,
 }
 
 // CopySourceFilesFlat copies source files to destination directory
-func (g *SimpleOutputGenerator) CopySourceFilesFlat(sources []SourceFile, destDir string) error {
+func (g *SimpleOutputGenerator) CopySourceFilesFlat(sources []SourceFile, destDir string) (err error) {
 	// Ensure destination directory exists
-	if err := os.MkdirAll(destDir, 0755); err != nil {
+	if err := os.MkdirAll(destDir, 0700); err != nil {
 		return fmt.Errorf("failed to create destination directory: %w", err)
 	}
+	dest, err := os.OpenRoot(destDir)
+	if err != nil {
+		return fmt.Errorf("failed to open destination directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, dest.Close()) }()
 
 	for _, source := range sources {
-		destPath := filepath.Join(destDir, source.DestFilename)
+		if !filepath.IsLocal(source.DestFilename) || filepath.Base(source.DestFilename) != source.DestFilename {
+			return fmt.Errorf("invalid destination filename %q", source.DestFilename)
+		}
 
 		// Read source file
 		content, err := os.ReadFile(source.OriginalPath)
@@ -180,9 +188,9 @@ func (g *SimpleOutputGenerator) CopySourceFilesFlat(sources []SourceFile, destDi
 		}
 
 		// Write to destination
-		if err := os.WriteFile(destPath, content, 0644); err != nil {
+		if err := dest.WriteFile(source.DestFilename, content, 0600); err != nil {
 			g.log.Warn("Failed to write file",
-				logger.Field{Key: "dest", Value: destPath},
+				logger.Field{Key: "dest", Value: filepath.Join(destDir, source.DestFilename)},
 				logger.Field{Key: "error", Value: err})
 			continue
 		}

@@ -197,6 +197,31 @@ func TestCopySourceFilesFlat(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(destDir, "copied.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "hello world", string(data))
+	info, err := os.Stat(filepath.Join(destDir, "copied.txt"))
+	require.NoError(t, err)
+	assert.Zero(t, info.Mode().Perm()&0077)
+}
+
+func TestCopySourceFilesFlat_ConfinesDestination(t *testing.T) {
+	t.Parallel()
+	tmpDir := t.TempDir()
+	source := filepath.Join(tmpDir, "source.txt")
+	outstanding := filepath.Join(tmpDir, "outside.txt")
+	destination := filepath.Join(tmpDir, "dest")
+	require.NoError(t, os.Mkdir(destination, 0700))
+	require.NoError(t, os.WriteFile(source, []byte("evidence"), 0600))
+	require.NoError(t, os.WriteFile(outstanding, []byte("original"), 0600))
+	gen := NewSimpleOutputGenerator(tmpDir, newTestLogger(t))
+
+	err := gen.CopySourceFilesFlat([]SourceFile{{OriginalPath: source, DestFilename: "../outside.txt"}}, destination)
+	require.ErrorContains(t, err, "invalid destination filename")
+	if err := os.Symlink(outstanding, filepath.Join(destination, "linked.txt")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	require.NoError(t, gen.CopySourceFilesFlat([]SourceFile{{OriginalPath: source, DestFilename: "linked.txt"}}, destination))
+	content, err := os.ReadFile(outstanding)
+	require.NoError(t, err)
+	assert.Equal(t, "original", string(content))
 }
 
 func TestCopySourceFilesFlat_MissingSource(t *testing.T) {
