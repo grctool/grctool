@@ -55,14 +55,14 @@ func (p *TugboatDataProvider) SubmitEvidence(ctx context.Context, taskID string,
 		return fmt.Errorf("stage evidence file: %w", err)
 	}
 	_, copyErr := io.Copy(tmpFile, file)
-	if err := errors.Join(copyErr, tmpFile.Close()); err != nil {
-		return fmt.Errorf("write staged evidence file: %w", err)
+	if joinErr := errors.Join(copyErr, tmpFile.Close()); joinErr != nil {
+		return fmt.Errorf("write staged evidence file: %w", joinErr)
 	}
 
 	// Parse collected date
 	collectedDate := time.Now()
 	if meta.CollectedDate != "" {
-		if parsed, err := time.Parse("2006-01-02", meta.CollectedDate); err == nil {
+		if parsed, parseErr := time.Parse("2006-01-02", meta.CollectedDate); parseErr == nil {
 			collectedDate = parsed
 		}
 	}
