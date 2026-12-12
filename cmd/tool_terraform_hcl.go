@@ -16,7 +16,6 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/grctool/grctool/internal/tools"
@@ -346,14 +345,4 @@ func runTerraformHCLValidate(cmd *cobra.Command, args []string) error {
 	terraformHCLOpts.controlMapping = nil
 
 	return runTerraformHCL(cmd, args)
-}
-
-// Helper function to pretty print JSON output
-func prettyPrintJSON(data interface{}) error {
-	jsonData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return err
-	}
-	fmt.Println(string(jsonData))
-	return nil
 }

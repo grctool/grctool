@@ -477,11 +477,6 @@ func validateEvidenceWindow(window string) error {
 	return nil
 }
 
-// filterTasks filters tasks by category, search term, or returns all
-func filterTasks(tasks []domain.EvidenceTask, category, search string, all bool) []domain.EvidenceTask {
-	return filterTasksUsingCategories(tasks, category, search, all, evidenceCategories)
-}
-
 func filterTasksUsingCategories(tasks []domain.EvidenceTask, category, search string, all bool, categories map[string][]string) []domain.EvidenceTask {
 	if all {
 		return tasks
