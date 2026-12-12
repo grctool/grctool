@@ -91,8 +91,8 @@ func init() {
 
 	// Evidence task details flags
 	evidenceTaskDetailsCmd.Flags().String("task-ref", "", "task reference (ET-101, ET101, or numeric ID)")
-	_ = evidenceTaskDetailsCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
-	evidenceTaskDetailsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs)
+	_ = evidenceTaskDetailsCmd.MarkFlagRequired("task-ref")                             // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = evidenceTaskDetailsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs) // #nosec G104 -- The local flag above has no prior completion registration.
 
 	// Evidence task list flags
 	evidenceTaskListCmd.Flags().StringSlice("status", []string{}, "filter by status (pending, completed, overdue)")
@@ -113,8 +113,8 @@ func init() {
 	evidenceRelationshipsCmd.Flags().Int("depth", 2, "analysis depth (1=direct, 2=extended, 3=full)")
 	evidenceRelationshipsCmd.Flags().Bool("include-policies", true, "include policy relationships")
 	evidenceRelationshipsCmd.Flags().Bool("include-controls", true, "include control relationships")
-	_ = evidenceRelationshipsCmd.MarkFlagRequired("task-ref") // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
-	evidenceRelationshipsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs)
+	_ = evidenceRelationshipsCmd.MarkFlagRequired("task-ref")                             // #nosec G104 -- Cobra can only fail for an unknown flag, which this command registers above.
+	_ = evidenceRelationshipsCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs) // #nosec G104 -- The local flag above has no prior completion registration.
 
 	// Prompt assembler flags
 	promptAssemblerCmd.Flags().String("task-ref", "", "task reference (ET-101, ET101, or numeric ID)")

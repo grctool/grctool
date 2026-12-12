@@ -182,7 +182,7 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	}
 
 	// Display results
-	displayEvaluationResult(result, verbose)
+	displayErr := displayEvaluationResult(result, verbose)
 
 	// A whole-window evaluation is stored where evidence review reads it.
 	if saveValidation && subfolder == "" {
@@ -206,12 +206,12 @@ func evaluateTask(ctx context.Context, evaluator *services.EvidenceEvaluatorServ
 	// Save to output file if requested
 	if outputFile != "" {
 		if err := saveEvaluationResultToFile(result, outputFile); err != nil {
-			return fmt.Errorf("failed to save results: %w", err)
+			return errors.Join(displayErr, fmt.Errorf("failed to save results: %w", err))
 		}
 		fmt.Printf("✓ Results saved to: %s\n", outputFile)
 	}
 
-	return nil
+	return displayErr
 }
 
 func evaluateAllTasks(ctx context.Context, scanner services.EvidenceScanner, evaluator *services.EvidenceEvaluatorService,
@@ -287,7 +287,7 @@ func storeEvaluation(store *storage.Storage, dataDir string, result *models.Eval
 	return requests.SaveEvaluation(dataDir, result)
 }
 
-func displayEvaluationResult(result *models.EvaluationResult, verbose bool) {
+func displayEvaluationResult(result *models.EvaluationResult, verbose bool) error {
 	// Overall score and status
 	status := getStatusEmoji(result.OverallStatus)
 	fmt.Printf("%s Overall Score: %.1f/100 (%s)\n\n", status, result.OverallScore, strings.ToUpper(string(result.OverallStatus)))
@@ -303,7 +303,9 @@ func displayEvaluationResult(result *models.EvaluationResult, verbose bool) {
 	displayDimension(w, "Quality", result.QualityScore)
 	displayDimension(w, "Control Alignment", result.ControlAlignment)
 
-	w.Flush()
+	if err := w.Flush(); err != nil {
+		return fmt.Errorf("write evaluation dimension table: %w", err)
+	}
 	fmt.Println()
 
 	// Evidence summary
@@ -346,6 +348,7 @@ func displayEvaluationResult(result *models.EvaluationResult, verbose bool) {
 		fmt.Printf("Control Alignment: %s\n", result.ControlAlignment.Details)
 		fmt.Println()
 	}
+	return nil
 }
 
 func displayDimension(w *tabwriter.Writer, name string, dimension models.DimensionScore) {

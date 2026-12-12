@@ -18,6 +18,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -526,6 +527,19 @@ func TestDisplayEvidenceTasksEmpty(t *testing.T) {
 	assert.Contains(t, buf.String(), "No evidence tasks found")
 }
 
+type failingEvidenceOutput struct{ err error }
+
+func (w failingEvidenceOutput) Write([]byte) (int, error) { return 0, w.err }
+
+func TestDisplayEvidenceTasksReportsTableFlushFailure(t *testing.T) {
+	t.Parallel()
+	blocked := errors.New("output closed")
+	cmd := &cobra.Command{}
+	cmd.SetOut(failingEvidenceOutput{err: blocked})
+	err := displayEvidenceTasks(cmd, []domain.EvidenceTask{{ID: "1", Name: "Task", ReferenceID: "ET-0001"}}, nil, cmd.Context())
+	require.ErrorIs(t, err, blocked)
+}
+
 // ============================================================
 // Help-based tests for subcommands to cover init/flag registration
 // ============================================================
@@ -979,7 +993,7 @@ func TestDisplayEvaluationResult(t *testing.T) {
 		}
 
 		assert.NotPanics(t, func() {
-			displayEvaluationResult(result, false)
+			require.NoError(t, displayEvaluationResult(result, false))
 		})
 	})
 
@@ -994,7 +1008,7 @@ func TestDisplayEvaluationResult(t *testing.T) {
 		}
 
 		assert.NotPanics(t, func() {
-			displayEvaluationResult(result, true)
+			require.NoError(t, displayEvaluationResult(result, true))
 		})
 	})
 
@@ -1009,7 +1023,7 @@ func TestDisplayEvaluationResult(t *testing.T) {
 		}
 
 		assert.NotPanics(t, func() {
-			displayEvaluationResult(result, false)
+			require.NoError(t, displayEvaluationResult(result, false))
 		})
 	})
 }

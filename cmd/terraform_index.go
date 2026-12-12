@@ -452,7 +452,7 @@ func runClear(cmd *cobra.Command, args []string) error {
 	if !clearYes {
 		fmt.Printf("Are you sure you want to delete the index at %s? [y/N] ", indexPath)
 		var response string
-		fmt.Scanln(&response)
+		_, _ = fmt.Scanln(&response) // #nosec G104 -- With no reply the empty response cancels deletion.
 		if strings.ToLower(response) != "y" && strings.ToLower(response) != "yes" {
 			fmt.Println("Cancelled.")
 			return nil

@@ -85,7 +85,7 @@ func init() {
 	toolCmd.PersistentFlags().Bool("quiet", false, "quiet mode - compact JSON output")
 
 	// Register completion functions for common flags
-	toolCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs)
+	_ = toolCmd.RegisterFlagCompletionFunc("task-ref", completeTaskRefs) // #nosec G104 -- This is the first completion registration for the flag defined above.
 
 	// Bind persistent flags to avoid repetition
 	// Note: Individual tools will add their specific flags in their own init functions

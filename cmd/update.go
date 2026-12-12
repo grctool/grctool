@@ -175,7 +175,7 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 	if !skipConfirmation {
 		fmt.Printf("Install version %s? [y/N]: ", latestVersion)
 		var response string
-		fmt.Scanln(&response)
+		_, _ = fmt.Scanln(&response) // #nosec G104 -- With no reply the empty response cancels installation.
 		response = strings.ToLower(strings.TrimSpace(response))
 
 		if response != "y" && response != "yes" {

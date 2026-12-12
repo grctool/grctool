@@ -145,8 +145,7 @@ func (r *taskStateRecorder) TaskStarted(ref string) string {
 	}
 	f, err := r.store.Load()
 	if err != nil {
-		lock.Release()
-		r.warn("%s: %v", ref, err)
+		r.warn("%s: %v", ref, errors.Join(err, lock.Release()))
 		return ""
 	}
 	run := &taskRun{lock: lock}
@@ -176,7 +175,11 @@ func (r *taskStateRecorder) TaskFinished(ref string, status scheduler.TaskStatus
 	if run == nil {
 		return
 	}
-	defer run.lock.Release()
+	defer func() {
+		if err := run.lock.Release(); err != nil {
+			r.warn("%s: %v", ref, err)
+		}
+	}()
 	if !run.owns {
 		return
 	}
@@ -201,7 +204,9 @@ func (r *taskStateRecorder) releaseAll() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k, run := range r.runs {
-		run.lock.Release()
+		if err := run.lock.Release(); err != nil {
+			r.warns = append(r.warns, fmt.Sprintf("%s: %v", k, err))
+		}
 		delete(r.runs, k)
 	}
 }

@@ -978,7 +978,9 @@ func displayEvidenceTasks(cmd *cobra.Command, tasks []domain.EvidenceTask, evide
 			refID, task.ID, name, category, task.Framework, task.Status, aecStatus, collectionType, task.Priority, dueDateStr, assigneeStr, urlDisplay)
 	}
 
-	w.Flush()
+	if err := w.Flush(); err != nil {
+		return fmt.Errorf("write evidence task table: %w", err)
+	}
 	cmd.Println()
 
 	// Show summary stats

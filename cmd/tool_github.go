@@ -104,21 +104,21 @@ func init() {
 	githubPermissionsCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
 	githubPermissionsCmd.Flags().Bool("include-org-members", true, "include organization member information if available")
 	githubPermissionsCmd.Flags().Bool("use-cache", true, "use cached API results when available")
-	githubPermissionsCmd.MarkFlagRequired("repository")
+	_ = githubPermissionsCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Deployment Access flags
 	githubDeploymentAccessCmd.Flags().String("repository", "", "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')")
 	githubDeploymentAccessCmd.Flags().String("environment", "", "specific environment name to analyze (optional)")
 	githubDeploymentAccessCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
 	githubDeploymentAccessCmd.Flags().Bool("include-branch-rules", true, "include branch protection rules that affect deployments")
-	githubDeploymentAccessCmd.MarkFlagRequired("repository")
+	_ = githubDeploymentAccessCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Security Features flags
 	githubSecurityFeaturesCmd.Flags().String("repository", "", "repository in format 'owner/repo' (e.g., 'octocat/Hello-World')")
 	githubSecurityFeaturesCmd.Flags().String("output-format", "detailed", "output format (detailed, matrix, summary)")
 	githubSecurityFeaturesCmd.Flags().Bool("include-policy-analysis", true, "include security policy analysis")
 	githubSecurityFeaturesCmd.Flags().Bool("include-compliance-mapping", false, "include SOC2/compliance framework mapping")
-	githubSecurityFeaturesCmd.MarkFlagRequired("repository")
+	_ = githubSecurityFeaturesCmd.MarkFlagRequired("repository") // #nosec G104 -- This command has registered its repository flag above.
 
 	// GitHub Workflow Analyzer flags
 	githubWorkflowAnalyzerCmd.Flags().String("analysis-type", "full", "type of workflow analysis (security, deployment, approval, full)")
