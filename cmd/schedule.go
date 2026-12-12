@@ -1275,19 +1275,18 @@ func runPeriodCycle(cmd *cobra.Command, s *scheduler.Scheduler, cfg *config.Conf
 	return rec, nil
 }
 
-// runPostSyncSchedules runs enabled event schedules for post_sync.
-func runPostSyncSchedules(cmd *cobra.Command) {
-	runEventSchedules(cmd, scheduler.EventPostSync)
-}
-
 // raisePendingEvents runs the event schedules for what the finished command
-// did. Their output goes to stderr, so the command's own output, which may be
-// JSON, is unchanged.
+// did. After a sync their output follows the sync's on stdout. Otherwise it goes
+// to stderr, so the command's own output, which may be JSON, is unchanged.
 func raisePendingEvents() {
 	for _, event := range events.Take() {
 		out := &cobra.Command{}
 		out.SetContext(context.Background())
-		out.SetOut(rootCmd.ErrOrStderr())
+		if event == events.PostSync {
+			out.SetOut(rootCmd.OutOrStdout())
+		} else {
+			out.SetOut(rootCmd.ErrOrStderr())
+		}
 		out.SetErr(rootCmd.ErrOrStderr())
 		runEventSchedules(out, event)
 	}

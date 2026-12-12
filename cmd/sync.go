@@ -23,6 +23,7 @@ import (
 
 	"github.com/grctool/grctool/internal/appcontext"
 	"github.com/grctool/grctool/internal/config"
+	"github.com/grctool/grctool/internal/events"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/services"
 	"github.com/grctool/grctool/internal/storage"
@@ -261,7 +262,9 @@ func runSync(cmd *cobra.Command, args []string) error {
 	} else {
 		cmd.Println("✅ Sync completed successfully with new architecture")
 	}
-	runPostSyncSchedules(cmd)
+	// The schedules run after the command, unless this sync is part of a
+	// schedule run.
+	events.Raise(events.PostSync)
 	return nil
 }
 

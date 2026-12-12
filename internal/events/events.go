@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// PostSync follows a successful sync. The sync command runs it itself.
+	// PostSync follows a successful sync.
 	PostSync = "post_sync"
 	// PostGenerate follows new evidence being written.
 	PostGenerate = "post_generate"
