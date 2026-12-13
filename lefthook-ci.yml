@@ -97,6 +97,9 @@ ci:
         fi
         echo "✅ No secrets detected"
 
+    license-headers:
+      run: scripts/check-license-headers.sh
+
     # 10. Coverage floor (COVERAGE_FLOOR in the Makefile)
     coverage:
       run: |
