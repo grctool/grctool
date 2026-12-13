@@ -40,7 +40,7 @@ func TestSync_BaseURLOnlyDoesNotQueryHardcodedOrg(t *testing.T) {
 		requests = 0
 		buf := runSyncWithBaseURL(t, server.URL)
 		assert.Contains(t, buf, "org_id")
-		assert.NotContains(t, buf, "13888")
+		assert.NotContains(t, buf, "12345")
 		assert.Equal(t, 0, requests)
 	})
 }

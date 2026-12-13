@@ -45,7 +45,7 @@ func TestSync_EnvOnlyBaseURL(t *testing.T) {
 		_ = runSyncWithEnv(t, server.URL, "4242")
 		require.GreaterOrEqual(t, requests, 1)
 		assert.Contains(t, query, "org=4242")
-		assert.NotContains(t, query, "org=13888")
+		assert.NotContains(t, query, "org=12345")
 	})
 }
 

@@ -139,7 +139,7 @@ func TestTugboatDataProvider_RelationshipContract(t *testing.T) {
 
 		client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 		adapter := adapters.NewTugboatToDomain()
-		return tugboatprovider.NewTugboatDataProvider(client, adapter, "13888", testhelpers.NewStubLogger())
+		return tugboatprovider.NewTugboatDataProvider(client, adapter, "12345", testhelpers.NewStubLogger())
 	})
 }
 

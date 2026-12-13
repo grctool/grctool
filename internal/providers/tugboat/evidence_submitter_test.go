@@ -72,7 +72,7 @@ func TestTugboatDataProvider_ListAttachments(t *testing.T) {
 
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 	adapter := adapters.NewTugboatToDomain()
-	provider := NewTugboatDataProvider(client, adapter, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapter, "12345", testhelpers.NewStubLogger())
 
 	atts, total, err := provider.ListAttachments(context.Background(), "327992", interfaces.ListOptions{})
 	require.NoError(t, err)
@@ -97,7 +97,7 @@ func TestTugboatDataProvider_ListAttachments(t *testing.T) {
 
 func TestTugboatDataProvider_ListAttachments_InvalidTaskID(t *testing.T) {
 	t.Parallel()
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 
 	_, _, err := provider.ListAttachments(context.Background(), "not-a-number", interfaces.ListOptions{})
 	assert.Error(t, err)
@@ -112,7 +112,7 @@ func TestTugboatDataProvider_ListAttachments_APIError(t *testing.T) {
 	defer server.Close()
 
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
-	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "12345", testhelpers.NewStubLogger())
 
 	_, _, err := provider.ListAttachments(context.Background(), "327992", interfaces.ListOptions{})
 	assert.Error(t, err)
@@ -137,7 +137,7 @@ func TestTugboatDataProvider_SubmitEvidence(t *testing.T) {
 	client := tugboatclient.NewClient(&config.TugboatConfig{
 		BaseURL: server.URL,
 	}, nil)
-	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "12345", testhelpers.NewStubLogger())
 
 	meta := interfaces.SubmissionMetadata{
 		CollectedDate: "2026-03-18",
@@ -172,7 +172,7 @@ func TestTugboatDataProvider_DownloadAttachment(t *testing.T) {
 	defer server.Close()
 
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
-	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "12345", testhelpers.NewStubLogger())
 
 	reader, filename, err := provider.DownloadAttachment(context.Background(), "1001")
 	assert.NoError(t, err)
@@ -185,7 +185,7 @@ func TestTugboatDataProvider_DownloadAttachment(t *testing.T) {
 
 func TestTugboatDataProvider_DownloadAttachment_InvalidID(t *testing.T) {
 	t.Parallel()
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 	_, _, err := provider.DownloadAttachment(context.Background(), "not-a-number")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid attachment ID")
@@ -193,7 +193,7 @@ func TestTugboatDataProvider_DownloadAttachment_InvalidID(t *testing.T) {
 
 func TestTugboatDataProvider_EvidenceSubmitter_TypeAssertion(t *testing.T) {
 	t.Parallel()
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 	var dp interfaces.DataProvider = provider
 	es, ok := dp.(interfaces.EvidenceSubmitter)
 	assert.True(t, ok)

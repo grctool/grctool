@@ -45,7 +45,7 @@ func setupBulkGenerationTestEnv(t *testing.T) (string, *config.Config, *storage.
 	configContent := fmt.Sprintf(`
 tugboat:
   base_url: "https://api-my.tugboatlogic.com"
-  org_id: "13888"
+  org_id: "12345"
   timeout: "30s"
 
 storage:
@@ -62,7 +62,7 @@ storage:
 		},
 		Tugboat: config.TugboatConfig{
 			BaseURL: "https://api-my.tugboatlogic.com",
-			OrgID:   "13888",
+			OrgID:   "12345",
 		},
 	}
 

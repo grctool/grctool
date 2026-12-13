@@ -35,48 +35,48 @@ func TestEvidenceTaskListTool_enrichTasksWithURLs(t *testing.T) {
 		{
 			name:    "adds URLs to tasks with valid IDs and org ID",
 			baseURL: "https://api-my.tugboatlogic.com",
-			orgID:   "13888",
+			orgID:   "67890",
 			tasks: []domain.EvidenceTask{
-				{ID: "327992", OrgID: 13888, ReferenceID: "ET-001", Name: "Test Task 1"},
-				{ID: "12345", OrgID: 13888, ReferenceID: "ET-002", Name: "Test Task 2"},
+				{ID: "327992", OrgID: 67890, ReferenceID: "ET-001", Name: "Test Task 1"},
+				{ID: "12345", OrgID: 67890, ReferenceID: "ET-002", Name: "Test Task 2"},
 			},
 			wantURLs: []string{
-				"https://my.tugboatlogic.com/org/13888/evidence/tasks/327992",
-				"https://my.tugboatlogic.com/org/13888/evidence/tasks/12345",
+				"https://my.tugboatlogic.com/org/67890/evidence/tasks/327992",
+				"https://my.tugboatlogic.com/org/67890/evidence/tasks/12345",
 			},
 		},
 		{
 			name:     "handles empty task list",
 			baseURL:  "https://api-my.tugboatlogic.com",
-			orgID:    "13888",
+			orgID:    "12345",
 			tasks:    []domain.EvidenceTask{},
 			wantURLs: []string{},
 		},
 		{
 			name:    "skips tasks with empty ID",
 			baseURL: "https://api-my.tugboatlogic.com",
-			orgID:   "13888",
+			orgID:   "12345",
 			tasks: []domain.EvidenceTask{
-				{ID: "", OrgID: 13888, ReferenceID: "ET-001", Name: "Test Task"},
+				{ID: "", OrgID: 12345, ReferenceID: "ET-001", Name: "Test Task"},
 			},
 			wantURLs: []string{""},
 		},
 		{
 			name:    "handles app.tugboatlogic.com base URL",
 			baseURL: "https://app.tugboatlogic.com",
-			orgID:   "13888",
+			orgID:   "12345",
 			tasks: []domain.EvidenceTask{
-				{ID: "100", OrgID: 13888, ReferenceID: "ET-001", Name: "Test Task"},
+				{ID: "100", OrgID: 12345, ReferenceID: "ET-001", Name: "Test Task"},
 			},
 			wantURLs: []string{
-				"https://app.tugboatlogic.com/org/13888/evidence/tasks/100",
+				"https://app.tugboatlogic.com/org/12345/evidence/tasks/100",
 			},
 		},
 		{
 			name:     "handles empty base URL gracefully",
 			baseURL:  "",
-			orgID:    "13888",
-			tasks:    []domain.EvidenceTask{{ID: "100", OrgID: 13888, ReferenceID: "ET-001"}},
+			orgID:    "12345",
+			tasks:    []domain.EvidenceTask{{ID: "100", OrgID: 12345, ReferenceID: "ET-001"}},
 			wantURLs: []string{""},
 		},
 		{

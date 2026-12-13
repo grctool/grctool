@@ -48,7 +48,7 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl(t *testing.T) {
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 	adapter := adapters.NewTugboatToDomain()
 	log := testhelpers.NewStubLogger()
-	provider := NewTugboatDataProvider(client, adapter, "13888", log)
+	provider := NewTugboatDataProvider(client, adapter, "12345", log)
 
 	tasks, err := provider.GetEvidenceTasksByControl(context.Background(), "778805")
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl_Empty(t *testing.T) {
 
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 	adapter := adapters.NewTugboatToDomain()
-	provider := NewTugboatDataProvider(client, adapter, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapter, "12345", testhelpers.NewStubLogger())
 
 	tasks, err := provider.GetEvidenceTasksByControl(context.Background(), "999999")
 	require.NoError(t, err)
@@ -89,7 +89,7 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl_Error(t *testing.T) {
 
 	client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
 	adapter := adapters.NewTugboatToDomain()
-	provider := NewTugboatDataProvider(client, adapter, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(client, adapter, "12345", testhelpers.NewStubLogger())
 
 	_, err := provider.GetEvidenceTasksByControl(context.Background(), "778805")
 	assert.Error(t, err)
@@ -98,7 +98,7 @@ func TestTugboatDataProvider_GetEvidenceTasksByControl_Error(t *testing.T) {
 func TestTugboatDataProvider_GetControlsByPolicy_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 	// Tugboat API doesn't support this query — returns empty with log message.
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 	controls, err := provider.GetControlsByPolicy(context.Background(), "POL-001")
 	require.NoError(t, err)
 	assert.Empty(t, controls)
@@ -107,7 +107,7 @@ func TestTugboatDataProvider_GetControlsByPolicy_ReturnsEmpty(t *testing.T) {
 func TestTugboatDataProvider_GetPoliciesByControl_ReturnsEmpty(t *testing.T) {
 	t.Parallel()
 	// Same — not supported by Tugboat API.
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 	policies, err := provider.GetPoliciesByControl(context.Background(), "CC-06.1")
 	require.NoError(t, err)
 	assert.Empty(t, policies)
@@ -115,7 +115,7 @@ func TestTugboatDataProvider_GetPoliciesByControl_ReturnsEmpty(t *testing.T) {
 
 func TestTugboatDataProvider_TypeAssertionPattern(t *testing.T) {
 	t.Parallel()
-	provider := NewTugboatDataProvider(nil, nil, "13888", testhelpers.NewStubLogger())
+	provider := NewTugboatDataProvider(nil, nil, "12345", testhelpers.NewStubLogger())
 
 	// Cast to DataProvider, then type-assert RelationshipQuerier
 	var dp interfaces.DataProvider = provider

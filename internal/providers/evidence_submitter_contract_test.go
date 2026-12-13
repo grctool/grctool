@@ -141,7 +141,7 @@ func TestTugboatDataProvider_EvidenceSubmitterContract(t *testing.T) {
 		t.Cleanup(server.Close)
 
 		client := tugboatclient.NewClient(&config.TugboatConfig{BaseURL: server.URL}, nil)
-		return tugboatprovider.NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "13888", testhelpers.NewStubLogger())
+		return tugboatprovider.NewTugboatDataProvider(client, adapters.NewTugboatToDomain(), "12345", testhelpers.NewStubLogger())
 	})
 }
 

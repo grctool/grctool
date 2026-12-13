@@ -84,7 +84,7 @@ func TestFinalRelationshipImplementation(t *testing.T) {
 
 	// Test getting evidence tasks by control
 	t.Run("EvidenceTasksByControl", func(t *testing.T) {
-		evidenceTasks, err := client.GetEvidenceTasksByControl(ctx, controlID, "13888")
+		evidenceTasks, err := client.GetEvidenceTasksByControl(ctx, controlID, "12345")
 		if err != nil {
 			t.Fatalf("Failed to get evidence tasks by control: %v", err)
 		}

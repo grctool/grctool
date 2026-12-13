@@ -405,19 +405,19 @@ func TestHandleTugboatSPAURL_PatternMatching(t *testing.T) {
 	}{
 		{
 			name:        "Policy URL",
-			url:         "https://my.tugboatlogic.com/org/13888/policies/94641",
+			url:         "https://my.tugboatlogic.com/org/12345/policies/94641",
 			shouldMatch: true,
 			matchType:   "policy",
 		},
 		{
 			name:        "Control URL",
-			url:         "https://my.tugboatlogic.com/org/13888/controls/778771",
+			url:         "https://my.tugboatlogic.com/org/12345/controls/778771",
 			shouldMatch: true,
 			matchType:   "control",
 		},
 		{
 			name:        "Evidence task URL",
-			url:         "https://my.tugboatlogic.com/org/13888/evidence/tasks/327992",
+			url:         "https://my.tugboatlogic.com/org/12345/evidence/tasks/327992",
 			shouldMatch: true,
 			matchType:   "evidence",
 		},
@@ -429,7 +429,7 @@ func TestHandleTugboatSPAURL_PatternMatching(t *testing.T) {
 		},
 		{
 			name:        "Tugboat URL but different path",
-			url:         "https://my.tugboatlogic.com/org/13888/dashboard",
+			url:         "https://my.tugboatlogic.com/org/12345/dashboard",
 			shouldMatch: false,
 			matchType:   "",
 		},

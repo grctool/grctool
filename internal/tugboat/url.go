@@ -41,8 +41,8 @@ func BuildWebURL(apiBaseURL string) string {
 // The orgID and taskID should be the Tugboat organization and evidence task IDs (integers).
 //
 // Example:
-//   - BuildEvidenceTaskURL("https://api-my.tugboatlogic.com", 13888, 327992)
-//     returns "https://my.tugboatlogic.com/org/13888/evidence/tasks/327992"
+//   - BuildEvidenceTaskURL("https://api-my.tugboatlogic.com", 12345, 327992)
+//     returns "https://my.tugboatlogic.com/org/12345/evidence/tasks/327992"
 func BuildEvidenceTaskURL(apiBaseURL string, orgID int, taskID int) string {
 	webURL := BuildWebURL(apiBaseURL)
 	return fmt.Sprintf("%s/org/%d/evidence/tasks/%d", webURL, orgID, taskID)

@@ -631,7 +631,7 @@ func TestTestConnection_UsesConfiguredOrg(t *testing.T) {
 	c.orgID = "4242"
 	require.NoError(t, c.TestConnection(context.Background()))
 	assert.Contains(t, query, "org=4242")
-	assert.NotContains(t, query, "org=13888")
+	assert.NotContains(t, query, "org=12345")
 }
 
 func TestTestConnection_UnsetOrgMakesNoRequest(t *testing.T) {
@@ -653,7 +653,7 @@ func TestTestConnection_UnsetOrgMakesNoRequest(t *testing.T) {
 			err := c.TestConnection(context.Background())
 			require.Error(t, err)
 			assert.Equal(t, 0, requests)
-			assert.NotContains(t, err.Error(), "13888")
+			assert.NotContains(t, err.Error(), "12345")
 		})
 	}
 }
@@ -743,7 +743,7 @@ func TestGetPolicies(t *testing.T) {
 		assert.Contains(t, r.URL.Path, "/api/policy/")
 		assert.Contains(t, r.URL.RawQuery, "page=1")
 		assert.Contains(t, r.URL.RawQuery, "page_size=10")
-		assert.Contains(t, r.URL.RawQuery, "org=13888")
+		assert.Contains(t, r.URL.RawQuery, "org=12345")
 
 		resp := PolicyListResponse{
 			MaxPageSize: 200,
@@ -771,7 +771,7 @@ func TestGetPolicies(t *testing.T) {
 	c := newTestClient(t, server.URL)
 
 	policies, err := c.GetPolicies(context.Background(), &PolicyListOptions{
-		Org:      "13888",
+		Org:      "12345",
 		Page:     1,
 		PageSize: 10,
 	})
@@ -798,7 +798,7 @@ func TestGetPolicies_WithFilters(t *testing.T) {
 	c := newTestClient(t, server.URL)
 
 	policies, err := c.GetPolicies(context.Background(), &PolicyListOptions{
-		Org:       "13888",
+		Org:       "12345",
 		Framework: "SOC2",
 		Status:    "active",
 	})
@@ -861,7 +861,7 @@ func TestGetAllPolicies_Pagination(t *testing.T) {
 
 	c := newTestClient(t, server.URL)
 
-	policies, err := c.GetAllPolicies(context.Background(), "13888", "")
+	policies, err := c.GetAllPolicies(context.Background(), "12345", "")
 	require.NoError(t, err)
 	assert.Len(t, policies, 30)
 	assert.Equal(t, 2, callCount)
@@ -878,7 +878,7 @@ func TestGetAllPolicies_EmptyResult(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	policies, err := c.GetAllPolicies(context.Background(), "13888", "")
+	policies, err := c.GetAllPolicies(context.Background(), "12345", "")
 	require.NoError(t, err)
 	assert.Empty(t, policies)
 }
@@ -921,7 +921,7 @@ func TestGetControls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/org_control/")
 		assert.Contains(t, r.URL.RawQuery, "embeds=framework_codes")
-		assert.Contains(t, r.URL.RawQuery, "org=13888")
+		assert.Contains(t, r.URL.RawQuery, "org=12345")
 
 		resp := ControlListResponse{
 			Count: 2,
@@ -938,7 +938,7 @@ func TestGetControls(t *testing.T) {
 
 	c := newTestClient(t, server.URL)
 	controls, err := c.GetControls(context.Background(), &ControlListOptions{
-		Org:      "13888",
+		Org:      "12345",
 		Page:     1,
 		PageSize: 25,
 	})
@@ -974,7 +974,7 @@ func TestGetAllControls_Pagination(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	controls, err := c.GetAllControls(context.Background(), "13888", "")
+	controls, err := c.GetAllControls(context.Background(), "12345", "")
 	require.NoError(t, err)
 	assert.Len(t, controls, 28)
 }
@@ -1085,7 +1085,7 @@ func TestGetEvidenceTasks(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/org_evidence/")
-		assert.Contains(t, r.URL.RawQuery, "org=13888")
+		assert.Contains(t, r.URL.RawQuery, "org=12345")
 
 		resp := EvidenceTaskListResponse{
 			Count: 2,
@@ -1102,7 +1102,7 @@ func TestGetEvidenceTasks(t *testing.T) {
 
 	c := newTestClient(t, server.URL)
 	tasks, err := c.GetEvidenceTasks(context.Background(), &EvidenceTaskListOptions{
-		Org:      "13888",
+		Org:      "12345",
 		Page:     1,
 		PageSize: 25,
 	})
@@ -1125,7 +1125,7 @@ func TestGetEvidenceTasks_WithEmbeds(t *testing.T) {
 
 	c := newTestClient(t, server.URL)
 	_, err := c.GetEvidenceTasks(context.Background(), &EvidenceTaskListOptions{
-		Org:    "13888",
+		Org:    "12345",
 		Embeds: []string{"assignees", "tags"},
 	})
 	require.NoError(t, err)
@@ -1154,7 +1154,7 @@ func TestGetAllEvidenceTasks_Pagination(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	tasks, err := c.GetAllEvidenceTasks(context.Background(), "13888", "")
+	tasks, err := c.GetAllEvidenceTasks(context.Background(), "12345", "")
 	require.NoError(t, err)
 	assert.Len(t, tasks, 26)
 }
@@ -1195,7 +1195,7 @@ func TestGetEvidenceTasksByControl(t *testing.T) {
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.RawQuery, "control_id=778805")
-		assert.Contains(t, r.URL.RawQuery, "org=13888")
+		assert.Contains(t, r.URL.RawQuery, "org=12345")
 
 		if responseErr := json.NewEncoder(w).Encode(EvidenceTaskListResponse{
 			Results: []models.EvidenceTask{
@@ -1208,7 +1208,7 @@ func TestGetEvidenceTasksByControl(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	tasks, err := c.GetEvidenceTasksByControl(context.Background(), "778805", "13888")
+	tasks, err := c.GetEvidenceTasksByControl(context.Background(), "778805", "12345")
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
 	assert.Equal(t, 327992, tasks[0].ID)
@@ -1482,7 +1482,7 @@ func TestGetPolicies_ServerError(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetPolicies(context.Background(), &PolicyListOptions{Org: "13888"})
+	_, err := c.GetPolicies(context.Background(), &PolicyListOptions{Org: "12345"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get policies")
 }
@@ -1499,7 +1499,7 @@ func TestGetControls_ServerError(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetControls(context.Background(), &ControlListOptions{Org: "13888"})
+	_, err := c.GetControls(context.Background(), &ControlListOptions{Org: "12345"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get controls")
 }
@@ -1516,7 +1516,7 @@ func TestGetEvidenceTasks_ServerError(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetEvidenceTasks(context.Background(), &EvidenceTaskListOptions{Org: "13888"})
+	_, err := c.GetEvidenceTasks(context.Background(), &EvidenceTaskListOptions{Org: "12345"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get evidence tasks")
 }
@@ -1545,7 +1545,7 @@ func TestGetAllPolicies_ErrorOnPage(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetAllPolicies(context.Background(), "13888", "")
+	_, err := c.GetAllPolicies(context.Background(), "12345", "")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to get policies page 2")
 }
@@ -1568,7 +1568,7 @@ func TestGetAllControls_ErrorOnPage(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetAllControls(context.Background(), "13888", "")
+	_, err := c.GetAllControls(context.Background(), "12345", "")
 	assert.Error(t, err)
 }
 
@@ -1590,7 +1590,7 @@ func TestGetAllEvidenceTasks_ErrorOnPage(t *testing.T) {
 	defer server.Close()
 
 	c := newTestClient(t, server.URL)
-	_, err := c.GetAllEvidenceTasks(context.Background(), "13888", "")
+	_, err := c.GetAllEvidenceTasks(context.Background(), "12345", "")
 	assert.Error(t, err)
 }
 

@@ -299,7 +299,7 @@ func TestClient_SPAURLDownload(t *testing.T) {
 	// Test full SPA URL handling
 	t.Run("HandleTugboatSPAURL_Policy", func(t *testing.T) {
 		destDir := t.TempDir()
-		policyURL := "https://my.tugboatlogic.com/org/13888/policies/94641"
+		policyURL := "https://my.tugboatlogic.com/org/12345/policies/94641"
 
 		result, err := client.handleTugboatSPAURL(ctx, policyURL, destDir, "spa_test")
 		if err != nil {

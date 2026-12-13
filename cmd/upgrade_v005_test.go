@@ -74,7 +74,7 @@ func TestUpgradeFromV005_ExistingFilesAndReferencesUnchanged(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfgPath := filepath.Join(filepath.Dir(dataDir), ".grctool.yaml")
-	require.NoError(t, os.WriteFile(cfgPath, []byte(fmt.Sprintf("tugboat:\n  base_url: %s\n  org_id: \"13888\"\nstorage:\n  data_dir: %q\n", srv.URL, dataDir)), 0o600))
+	require.NoError(t, os.WriteFile(cfgPath, []byte(fmt.Sprintf("tugboat:\n  base_url: %s\n  org_id: \"12345\"\nstorage:\n  data_dir: %q\n", srv.URL, dataDir)), 0o600))
 
 	for i := 1; i <= 2; i++ {
 		out, err := run("sync")

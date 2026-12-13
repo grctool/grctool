@@ -368,7 +368,7 @@ func TestPolicyDetails_JSONRoundTrip(t *testing.T) {
 		"category": "Access Control",
 		"master_policy_id": 100,
 		"version_num": 3,
-		"org_id": "13888",
+		"org_id": "12345",
 		"created_at": "2021-12-17T14:42:01.016197Z",
 		"updated_at": "2025-01-15",
 		"tags": [{"id": "t1", "name": "security", "color": "#ff0000"}],
@@ -384,7 +384,7 @@ func TestPolicyDetails_JSONRoundTrip(t *testing.T) {
 	assert.Equal(t, "Access Control", pd.Category)
 	assert.Equal(t, "100", pd.MasterPolicyID.String())
 	assert.Equal(t, 3, pd.VersionNum)
-	assert.Equal(t, "13888", pd.OrgID.String())
+	assert.Equal(t, "12345", pd.OrgID.String())
 	require.Len(t, pd.Tags, 1)
 	assert.Equal(t, "security", pd.Tags[0].Name)
 	require.Len(t, pd.Assignees, 1)
@@ -444,7 +444,7 @@ func TestControl_JSONRoundTrip(t *testing.T) {
 		"codes": "CC6.1",
 		"master_version_num": 2,
 		"master_control_id": 100,
-		"org_id": 13888,
+		"org_id": 12345,
 		"org_scope_id": 5,
 		"framework_codes": [
 			{"framework_id": 1, "code": "CC6.1", "framework_name": "SOC 2"}
@@ -466,7 +466,7 @@ func TestControl_JSONRoundTrip(t *testing.T) {
 	assert.False(t, c.IsAutoImplemented)
 	require.NotNil(t, c.ImplementedDate)
 	assert.Equal(t, "2024-06-01", *c.ImplementedDate)
-	assert.Equal(t, 13888, c.OrgID)
+	assert.Equal(t, 12345, c.OrgID)
 	require.Len(t, c.FrameworkCodes, 1)
 	assert.Equal(t, "CC6.1", c.FrameworkCodes[0].Code)
 	assert.Equal(t, "SOC 2", c.FrameworkCodes[0].Framework)
@@ -519,7 +519,7 @@ func TestControlDetails_JSONRoundTrip(t *testing.T) {
 		"status": "implemented",
 		"master_version_num": 2,
 		"master_control_id": 100,
-		"org_id": 13888,
+		"org_id": 12345,
 		"org_scope_id": 5,
 		"__entity_role__": null,
 		"__entity_type__": "org_control",
@@ -757,7 +757,7 @@ func TestEvidenceAttachment_JSONRoundTrip(t *testing.T) {
 		"url": "",
 		"type": "file",
 		"deleted": false,
-		"org_id": 13888,
+		"org_id": 12345,
 		"org_evidence_id": 327992,
 		"org_evidence_subtask_id": null,
 		"owner_id": 100,
@@ -776,7 +776,7 @@ func TestEvidenceAttachment_JSONRoundTrip(t *testing.T) {
 			"mime_type": "text/csv",
 			"attachment_type": "org_evidence",
 			"original_filename": "github_access.csv",
-			"org_id": 13888,
+			"org_id": 12345,
 			"deleted": false,
 			"url": ""
 		},
@@ -796,8 +796,8 @@ func TestEvidenceAttachment_JSONRoundTrip(t *testing.T) {
 			"training_completed": null,
 			"training_expiry_date": null,
 			"pendo_enabled": true,
-			"org_id": 13888,
-			"org": 13888,
+			"org_id": 12345,
+			"org": 12345,
 			"user_id": 200,
 			"attachment_id": null,
 			"org_role_id": 1,

@@ -39,7 +39,7 @@ func setupTestConfig(t *testing.T) string {
 	configContent := `
 tugboat:
   base_url: "https://api-my.tugboatlogic.com"
-  org_id: "13888"
+  org_id: "12345"
   timeout: "30s"
   rate_limit: 10
   cookie_header: "test-cookie"

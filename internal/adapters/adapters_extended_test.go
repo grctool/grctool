@@ -873,7 +873,7 @@ func TestConvertEmbeddedControl(t *testing.T) {
 		"codes":               "CC6.8",
 		"master_version_num":  float64(2),
 		"master_control_id":   float64(100),
-		"org_id":              float64(13888),
+		"org_id":              float64(12345),
 		"org_scope_id":        float64(1),
 	}
 	result := adapter.convertEmbeddedControl(ctrlMap)
@@ -968,7 +968,7 @@ func TestConvertEmbeddedEvidenceTask_AllFields(t *testing.T) {
 		"updated_at":          "2024-06-15T00:00:00Z",
 		"master_version_num":  float64(2),
 		"master_evidence_id":  float64(100),
-		"org_id":              float64(13888),
+		"org_id":              float64(12345),
 		"org_scope_id":        float64(1),
 		"controls":            []interface{}{float64(42), "43"},
 		"master_content": map[string]interface{}{

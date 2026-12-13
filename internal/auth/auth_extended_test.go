@@ -638,7 +638,7 @@ func TestValidateCredentials_OrgIDExtraction_Float(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		if responseErr := json.NewEncoder(w).Encode(map[string]interface{}{
 			"results": []map[string]interface{}{
-				{"org_id": 13888.0},
+				{"org_id": 12345.0},
 			},
 		}); responseErr != nil {
 			t.Errorf("write HTTP test response: %v", responseErr)
@@ -649,7 +649,7 @@ func TestValidateCredentials_OrgIDExtraction_Float(t *testing.T) {
 	creds := &AuthCredentials{BearerToken: "test-token", CapturedAt: time.Now()}
 	err := ValidateCredentials(context.Background(), server.URL, creds)
 	require.NoError(t, err)
-	assert.Equal(t, "13888", creds.OrgID)
+	assert.Equal(t, "12345", creds.OrgID)
 }
 
 func TestValidateCredentials_OrgIDExtraction_String(t *testing.T) {
