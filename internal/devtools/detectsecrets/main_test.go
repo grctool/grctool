@@ -22,6 +22,8 @@ func TestScan(t *testing.T) {
 	for _, text := range []string{
 		`password="` + pass + `"`, `PASSWORD="` + pass + `"`, `{"password":"` + pass + `"}`, `"{\"password\":\"` + pass + `\"}"`, `password: '` + pass + `'`, "password := `" + pass + "`",
 		`password="testing-` + `12345"`, `password="` + pass + `" # ${HOST}`, `password = "hunter2` + `hunter2"`,
+		`pass` + `word="p@ss\\w0rd"`, `pass` + `word="abc\def12345"`, "aws_access_key_id=ABIA" + strings.Repeat("A", 16),
+		"-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
 		`API_KEY=` + long, `{"api_key":"` + long + `"}`, `apikey: ` + long, `access-token = '` + long + `'`, `client_secret=` + long, `SECRET: ` + long,
 		`Authorization: Bearer ` + long, `bearer ` + long,
 		`postgres://u:` + pass + `@localhost/app`, `postgresql://u:` + pass + `@db/app`, `mongodb+srv://u:` + pass + `@h/d`, `redis://:` + pass + `@h`,
@@ -42,6 +44,7 @@ func TestScan_MadeUpValueCountsOnlyInItsFileAndWhole(t *testing.T) {
 	t.Parallel()
 	const path, value = "cmd/config_show_test.go", "DSN-PASSWORD"
 	assert.Empty(t, scan(path, []byte("postgres://u:"+value+"@h/d")))
+	assert.Empty(t, scan("./"+path, []byte("postgres://u:"+value+"@h/d")))
 	assert.Len(t, scan("cmd/other_test.go", []byte("postgres://u:"+value+"@h/d")), 1)
 	assert.Len(t, scan(path, []byte("postgres://u:"+value+"1@h/d")), 1)
 }

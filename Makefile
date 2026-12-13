@@ -281,7 +281,7 @@ docker-run: docker-build ## Run in Docker container
 ##@ Cleanup
 
 clean: ## Clean build artifacts
-	rm -rf $(BUILD_DIR) $(DIST_DIR) coverage.out coverage.html
+	rm -rf $(BUILD_DIR) $(DIST_DIR) coverage.out coverage_total.out coverage.html
 
 
 ##@ Documentation

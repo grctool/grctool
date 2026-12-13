@@ -32,17 +32,18 @@ const assigned = "\\\\?[\"'`]?\\s*(?::=|=>|[:=])\\s*"
 var secretRules = []secretRule{
 	{"API key or token", regexp.MustCompile(`(?i)(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret[_-]?access[_-]?key)` + assigned + "\\\\?[\"'`]?" + `([a-z0-9_\-/+=]{32,})`)},
 	{"secret", regexp.MustCompile(`(?i)secret` + assigned + "\\\\?[\"'`]?" + `([a-z0-9_\-]{16,})`)},
-	{"password", regexp.MustCompile(`(?i)(?:password|passwd|pwd)` + assigned + "(?:\\\\?\"([^\"\\\\]{8,})|'([^']{8,})'|`([^`]{8,})`)")},
+	{"password", regexp.MustCompile(`(?i)(?:password|passwd|pwd)` + assigned + `(?:\\"([^"\\]{8,})\\"|"((?:\\.|[^"\\]){8,})"|'([^']{8,})'|` + "`([^`]{8,})`)")},
 	{"bearer token", regexp.MustCompile(`(?i)bearer\s+([a-z0-9_\-.]{20,})`)},
 	{"password in a URL", regexp.MustCompile(`(?i)(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|amqp)://[^:/@\s]*:([^@/\s]+)@`)},
 	{"AWS access key", regexp.MustCompile(`\b((?:AKIA|ASIA)[0-9A-Z]{16})\b`)},
+	{"AWS access key", regexp.MustCompile(`(?i)aws[_-]?access[_-]?key[_-]?id` + assigned + "\\\\?[\"'`]?" + `((?-i:[A-Z0-9]{20}))`)},
 	{"Google API key", regexp.MustCompile(`(AIza[0-9A-Za-z_\-]{35})`)},
 	{"GitHub token", regexp.MustCompile(`(gh[pousr]_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{40,})`)},
 	{"Slack token", regexp.MustCompile(`(xox[baprs]-[0-9a-zA-Z]{10,})`)},
 	{"Stripe key", regexp.MustCompile(`((?:sk|pk|rk)_(?:test|live)_[0-9a-zA-Z]{24,})`)},
 	{"Square token", regexp.MustCompile(`(sq0[a-z]{3}-[0-9A-Za-z\-_]{22,43})`)},
 	{"Twilio key", regexp.MustCompile(`\b(SK[0-9a-fA-F]{32})\b`)},
-	{"private key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\n|\s)*([^\s\\]*)`)},
+	{"private key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----(?:\\n|\s)*([^\s\\]*)`)},
 }
 
 // placeholder is a whole value that only names where the real one comes from.
@@ -69,7 +70,7 @@ func scan(path string, text []byte) []finding {
 					value = string(text[at[group]:at[group+1]])
 				}
 			}
-			if placeholder.MatchString(value) || slices.Contains(madeUp[filepath.ToSlash(path)], value) {
+			if placeholder.MatchString(value) || slices.Contains(madeUp[filepath.ToSlash(filepath.Clean(path))], value) {
 				continue
 			}
 			found = append(found, finding{path, 1 + bytes.Count(text[:at[0]], []byte("\n")), rule.name})
