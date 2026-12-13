@@ -29,6 +29,8 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"success":true,"message":"accepted: 1, failed: 0"}`, `200 {"status":"accepted","message":"Errors: 0 of 10"}`, `200 {"status":"accepted","message":"Errors: 0 / 10"}`,
 			`200 {"status":"accepted","message":"Errors: 0 (0%)"}`, `200 {"status":"accepted","message":"Errors: 0 of 10 (0.0%)"}`,
 			`200 {"success":true,"message":"0 errors. File accepted: 1 of 1"}`, `200 {"success":true,"message":"File accepted\nErrors: none\nRejected: 0"}`, `200 {"status":"accepted","message":"Errors: 0 warnings: 0"}`, `200 {"status":"accepted","message":"Errors: 0 failures: 0 rejected: 0"}`, `200 {"success":true,"message":"Stored without errors. Failures: 0."}`,
+			`200 {"status":"accepted","message":"Errors: none Rejected: 0"}`, `200 {"status":"accepted","message":"Rejected: 0 (0.0%). File accepted"}`, `200 {"status":"accepted","message":"Accepted: 1 Rejected: 0 Warnings: 3"}`,
+			`200 {"status":"accepted","message":"Received at 10:00, job 3fa0b-0"}`, `200 {"status":"accepted","message":"Received 12/11/2026, 10 of 10 files"}`, `200 {"success":true,"message":"10/10 files accepted, 0 files rejected"}`,
 			`201 {"id":7}`, `201 {}`, `201 {"id":7,"error":null,"message":""}`,
 		},
 		collectorRejected: {
@@ -55,6 +57,10 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"status":"accepted","message":"Errors: 0 of 10. Files accepted: 0 of 10."}`, `200 {"success":true,"message":"0 of 10 files accepted"}`,
 			`200 {"status":"accepted","message":"Errors: 0 of 10 (20%)"}`, `200 {"success":true,"message":"Errors: 0.5%"}`, `200 {"success":true,"message":"Errors: 0 - 3"}`,
 			`200 {"success":true,"message":"Errors: 0 Warnings: 0 rejected"}`, `200 {"success":true,"message":"No files were received"}`,
+			`200 {"status":"accepted","message":"File0 failed"}`, `200 {"status":"accepted","message":"Rejected: 0 (0.0%). File #0 failed"}`, `200 {"status":"accepted","message":"Rejected: 0. File 0 rejected"}`,
+			`200 {"status":"accepted","message":"Rejected: 0 (0.0%). Accepted 0 of 10 files"}`, `200 {"status":"accepted","message":"Accepted files: 0 of 10"}`, `200 {"status":"accepted","message":"Files accepted (0/10)"}`,
+			`200 {"status":"accepted","message":"Rejected: 0. Rejections: 2"}`, `200 {"status":"accepted","message":"2 files dropped"}`, `200 {"status":"accepted","message":"Files accepted: 8 of 10"}`, `200 {"status":"accepted","message":"Files accepted (8/10)"}`,
+			`200 {"status":"accepted","message":"Rejected: 0. 2 files quarantined"}`, `200 {"status":"accepted","message":"Errors: 0. Nothing kept"}`, `200 {"status":"accepted","message":"0 files stored"}`, `200 {"status":"accepted","message":"accepted:0"}`,
 			`200 {"success":true,"results":[{"status":"in_progress"}]}`, `200 {"success":true,"results":[{"status":"cancelled"}]}`,
 			`200 {"success":true,"results":[{"status":"HELD"}]}`, `200 {"success":true,"message":"upload in progress"}`,
 			`202 `, `202 {"success":true}`, `202 {"success":false}`, `202 {"success":false,"status":"pending"}`, `202 rejected`,
@@ -102,7 +108,7 @@ func TestCollectorRulesAreInTheSpec(t *testing.T) {
 func TestReadCollectorAnswer_NoCountHidesAFailure(t *testing.T) {
 	t.Parallel()
 	zero := []string{"", "Errors: 0", "warnings = 0", "ERRORS: 0 of 10", "Errors: 0 / 10 (0%)", "Failures: none", "no errors", "0 failed", "Accepted: 1"}
-	bad := []string{"Rejected: 2", "ERRORS: 3 OF 10", "Failed: no space: disk full", "failed", "2 rejected", "validationFailed", "Errors: 1 (10%)", "Accepted: 0", "Rejected = 10", "not stored", "pending: 1"}
+	bad := []string{"Rejected: 2", "ERRORS: 3 OF 10", "Failed: no space: disk full", "failed", "2 rejected", "validationFailed", "Errors: 1 (10%)", "Accepted: 0", "Rejected = 10", "not stored", "pending: 1", "File0 failed", "File #0 rejected", "Accepted 0 of 10 files", "Files accepted (0/10)", "Rejections: 2", "2 files dropped", "Skipped: 2"}
 	for _, between := range []string{" ", ", ", ". ", "; ", "\n", "\r\n", " | ", "\t"} {
 		for _, before := range zero {
 			for _, failure := range bad {

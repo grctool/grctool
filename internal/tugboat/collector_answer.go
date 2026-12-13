@@ -63,7 +63,8 @@ var (
 	// a success: that of a task or collector that takes files.
 	collectorNeutral = []string{"open", "active", "enabled"}
 	// Words in a sentence that keep a success from being clear.
-	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially", "failures"}, collectorNo, collectorWaiting)
+	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially",
+		"failures", "fail", "fails", "reject", "rejection", "rejections", "dropped", "skipped", "ignored", "discarded", "blocked", "lost", "missing"}, collectorNo, collectorWaiting)
 )
 
 // collectorAnswer is what an answer says. A field can be there more than once.
@@ -231,68 +232,67 @@ func (a *collectorAnswer) word(text string) {
 	}
 }
 
+// A count can hide a failure beside it, as in "errors: 0 rejected: 2". So a
+// message with a word or number that casts doubt is only harmless when all of it
+// is made of the phrases below. Anything else in it, also a word they do not
+// know, leaves the answer unknown.
+const (
+	countThing = `(?:files?|documents?|rows?|records?|uploads?)`
+	countBad   = `(?:errors?|failures?|failed|rejected|rejections?|invalid|skipped|dropped|warnings?)`
+	countGood  = `(?:accepted|received|created|submitted|completed?|succeeded|successful|stored|saved|processed|uploaded)`
+	countZero  = `0+(?:[.,]0+)*%?`
+	countAny   = `\d[\d.,]*`
+	countMore  = `[\d.,]*[1-9][\d.,]*`
+	// "errors: 0", "errors: 0 of 10 (0%)", "accepted: 1", "warnings: 3".
+	countPair = `(?:(?:` + countThing + ` )?(?:` +
+		countBad + `(?: ` + countThing + `)? [:=] (?:none|no|zero|` + countZero + `(?: (?:out )?(?:of|/) ` + countAny + `)?(?: \( ` + countZero + ` \))?)` +
+		`|` + countGood + `(?: ` + countThing + `)? [:=] ` + countMore +
+		`|warnings? [:=] ` + countAny + `))`
+	// "file accepted", "1 file was stored successfully".
+	countPraise = `(?:(?:` + countThing + `|` + countGood + `|` + countMore + `|success|ok|successfully|evidence|the|your|all|was|were|is|are|has|have|been|and|thanks|thank you)(?: |$))+`
+	// "0 failed", "no errors", "stored without errors or warnings".
+	countNone = `(?:(?:no|zero|0)|(?:` + countPraise + `)?(?:without|with (?:no|zero|0)))(?: any)?(?: ` + countThing + `)?(?: were)? ` +
+		countBad + `(?: (?:or|and) ` + countBad + `)*(?: found)?`
+)
+
 var (
 	wordInWord    = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
 	sentenceToken = regexp.MustCompile(`\d+(?:[.,]\d+)*%?|\p{L}+|\n|[^\s\p{L}\d]`)
-	zeroNumber    = regexp.MustCompile(`^0+(?:[.,]0+)*%?$`)
+	harmless      = regexp.MustCompile(`^(?:` + countPair + `(?: ` + countPair + `)*|` + countPraise + `|` + countNone + `)$`)
+	// "8 of 10" and "8/10", but not a date.
+	partOfTotal = regexp.MustCompile(`(?:^|[^\d/])(\d+) ?(?:(?:out )?of|/) ?(\d+)(?:[^\d/]|$)`)
+	// A lone zero, not one in a time, a version or an ID.
+	nothingDone = regexp.MustCompile(`(?:^|[^\w.:-]|\D:)0+(?:[.,]0+)?%?(?:[^\w:-]|$)|\b(?:no|none|zero|false)\b`)
+	goodWord    = regexp.MustCompile(`\b(?:` + countGood + `|success|ok)\b`)
 )
 
-// countWords are the tokens of a message, in lower case: words, numbers, marks
-// and line ends.
-type countWords []string
-
-func (w countWords) is(i int, tokens ...string) bool {
-	return i >= 0 && i < len(w) && slices.Contains(tokens, w[i])
-}
-
-func (w countWords) matches(i int, what *regexp.Regexp) bool {
-	return i >= 0 && i < len(w) && what.MatchString(w[i])
-}
-
-func (w countWords) number(i int) bool { return i >= 0 && i < len(w) && unicode.IsDigit(rune(w[i][0])) }
-
-// ends reports whether a statement ends before token i.
-func (w countWords) ends(i int) bool {
-	return i >= len(w) || w.is(i, ",", ";", "|", ")", "]", "}", ".", "!", "\n")
-}
-
-// label reports whether token i is a name with a value after it.
-func (w countWords) label(i int) bool { return w.is(i+1, ":", "=") }
-
-// none reports whether the word at i is said to have happened not once, as in
-// "errors: 0", "errors: 0 of 10 (0%) warnings: 1" or "no errors". The count
-// belongs to this word only. What is not plainly so is not: "rejected: 0 rows
-// accepted", "errors: no matching task", "warnings: 0 rejected: 2".
-func (w countWords) none(i int) bool {
-	if !w.label(i) {
-		return w.is(i-1, "no", "without", "zero", "0") && !w.is(i-2, ":", "=")
+// doubtful reports whether a message keeps a success from being clear.
+func doubtful(text string) bool {
+	// A word such as validationFailed is two.
+	text = strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2"))
+	tokens := sentenceToken.FindAllString(text, -1)
+	suspect := nothingDone.MatchString(text) && goodWord.MatchString(text) ||
+		slices.ContainsFunc(tokens, func(token string) bool { return slices.Contains(collectorDoubts, token) })
+	for _, part := range partOfTotal.FindAllStringSubmatch(text, -1) {
+		suspect = suspect || part[1] != part[2]
 	}
-	next := i + 3
-	if !w.matches(i+2, zeroNumber) {
-		return w.is(i+2, "none", "no", "zero") && w.ends(next)
+	if !suspect {
+		return false
 	}
-	if w.is(next, "out") && w.is(next+1, "of") {
-		next++
-	}
-	if w.is(next, "of", "/") && w.number(next+1) {
-		next += 2
-	}
-	if w.is(next, "(") && w.matches(next+1, zeroNumber) && w.is(next+2, ")") {
-		next += 3
-	}
-	return w.ends(next) || w.label(next) && unicode.IsLetter([]rune(w[next])[0])
-}
-
-// nothing reports whether a good word at i is about nothing: "accepted: 0", or
-// "0 of 10 files accepted".
-func (w countWords) nothing(i int) bool {
-	if w.label(i) && (w.matches(i+2, zeroNumber) || w.is(i+2, "no", "none", "zero", "false")) {
-		return true
-	}
-	for back := i - 1; back >= 0 && !w.ends(back) && !w.is(back, ":", "="); back-- {
-		if w.matches(back, zeroNumber) || w.is(back, "no", "none", "zero") {
+	var phrase []string
+	for i := 0; i <= len(tokens); i++ {
+		if i < len(tokens) && !slices.Contains([]string{",", ";", "|", ".", "!", "\n"}, tokens[i]) {
+			phrase = append(phrase, tokens[i])
+			// "10 of 10" is 10.
+			if n := len(phrase); n >= 3 && (phrase[n-2] == "of" || phrase[n-2] == "/") && phrase[n-3] == phrase[n-1] {
+				phrase = phrase[:n-2]
+			}
+			continue
+		}
+		if len(phrase) > 0 && !harmless.MatchString(strings.Join(phrase, " ")) {
 			return true
 		}
+		phrase = nil
 	}
 	return false
 }
@@ -306,11 +306,7 @@ func (a *collectorAnswer) sentence(text string) {
 		a.no = slices.Contains(collectorNo, words[0])
 		a.unclear = slices.Contains(collectorWaiting, words[0])
 	}
-	// A word such as validationFailed is two.
-	tokens := countWords(sentenceToken.FindAllString(strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2")), -1))
-	for i, word := range tokens {
-		a.doubts = a.doubts || slices.Contains(collectorDoubts, word) && !tokens.none(i) || slices.Contains(collectorYes, word) && tokens.nothing(i)
-	}
+	a.doubts = doubtful(text)
 }
 
 func scalarText(value any) string {
