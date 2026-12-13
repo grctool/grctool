@@ -269,7 +269,7 @@ func TestFEAT003_SyncInsideAScheduleRunDoesNotRaisePostSync(t *testing.T) {
 		require.NoError(t, err)
 		config := strings.Replace(string(body), "event: post_change", "event: post_sync", 1)
 		config = strings.Replace(config, "enabled: false", "enabled: true", 1)
-		config += "tugboat:\n  base_url: " + url + "\n  org_id: \"13888\"\n"
+		config += "tugboat:\n  base_url: " + url + "\n  org_id: \"12345\"\n"
 		require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
 		return dir
 	}

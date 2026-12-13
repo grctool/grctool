@@ -199,7 +199,7 @@ func TestFEAT003_PostChangeOnSync(t *testing.T) {
 	path := filepath.Join(dir, ".grctool.yaml")
 	body, err := os.ReadFile(path)
 	require.NoError(t, err)
-	body = append(body, []byte("tugboat:\n  base_url: "+srv.URL+"\n  org_id: \"13888\"\n")...)
+	body = append(body, []byte("tugboat:\n  base_url: "+srv.URL+"\n  org_id: \"12345\"\n")...)
 	require.NoError(t, os.WriteFile(path, body, 0o600))
 
 	stdout, stderr, code := runGrctool(t, dir, "sync")

@@ -4,7 +4,7 @@
     {
       "request": {
         "method": "GET",
-        "url": "https://api.github.com/search/issues?q=repo%3Aeasel%2Fgrctool+encryption+implementation+review+is%3Aopen+label%3A%22security%22+label%3A%22encryption%22\u0026sort=updated\u0026order=desc\u0026per_page=50",
+        "url": "https://api.github.com/search/issues?q=repo%3Aexample-org%2Fgrctool+encryption+implementation+review+is%3Aopen+label%3A%22security%22+label%3A%22encryption%22&sort=updated&order=desc&per_page=50",
         "headers": {
           "Accept": "application/vnd.github.v3+json",
           "Authorization": "[REDACTED]"
