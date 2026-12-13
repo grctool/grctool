@@ -148,14 +148,15 @@ git push origin v1.2.3
 
 When a `v*.*.*` tag is pushed:
 
-1. **Pre-release checks** (parallel):
-   - Lefthook CI validation
+1. **Checks**. The release job waits for all of them, and a failed one stops it:
    - Tag format validation (`v1.2.3` or `v1.2.3-beta.1`)
-   - CHANGELOG entry check
+   - Lefthook CI validation: format, vet, lint, gosec, unit and integration tests, coverage floor, secrets
+   - Known vulnerabilities (`make vulnerability-check`)
+   - Functional tests (`make test-functional`)
+   - CHANGELOG entry (only a warning)
 
 2. **Release job**:
    - Full checkout with history (for changelog generation)
-   - Run unit tests for fast validation
    - Execute GoReleaser with `--clean`
    - Upload release artifacts
 

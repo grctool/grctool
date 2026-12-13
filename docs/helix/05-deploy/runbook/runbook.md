@@ -544,7 +544,7 @@ git push origin v1.0.0
 ```
 
 The `release.yml` GitHub Actions workflow:
-1. Runs unit tests for validation
+1. Runs the checks of `lefthook-ci.yml` (lint, security scan, tests, coverage floor, secrets), the vulnerability check and the functional tests. If one fails, nothing is released
 2. Invokes GoReleaser to build binaries for linux/darwin on amd64/arm64
 3. Generates SHA256 checksums
 4. Creates a GitHub Release with binaries, checksums, and auto-generated changelog

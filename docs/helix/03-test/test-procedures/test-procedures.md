@@ -444,8 +444,11 @@ quality-gates (coverage threshold + quality report on PR)
 ### On Tag Push (`release.yml`)
 
 ```
-pre-release-checks (lefthook CI + tag validation)
-release (unit tests + GoReleaser)
+pre-release-checks (tag format, lefthook CI, known vulnerabilities)
+functional-tests (CLI binary tests)
+    |
+    v
+release (GoReleaser; runs only when both passed)
 ```
 
 ## Composite Test Targets
