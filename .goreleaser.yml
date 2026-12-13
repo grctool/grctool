@@ -91,24 +91,29 @@ release:
 
     **Release Date:** {{ .Date }}
 
-    ### Quick Installation
+    {{ if .Prerelease }}This is a release candidate. `grctool update install` and the install
+    script without `--version` keep installing the latest full release.
 
-    Use the automated installer script (recommended):
+    {{ end }}### Read this before you upgrade
+
+    - Back up your data directory first. Some commands and file formats changed.
+      The [changelog](https://github.com/grctool/grctool/blob/{{ .Tag }}/CHANGELOG.md)
+      lists what to check.
+    - **Google Drive sync is an untested preview.** It has only run against a fake
+      server, never against Google. It shows a changed policy text
+      and does not change your local policy until you accept it.
+    - **Uploads to Tugboat Logic and AccountableHQ sync are previews too.** They were
+      tested only against fake servers.
+    - Check Terraform evidence for secrets before you share it.
+
+    ### Quick Installation
 
     ```bash
     # Install to ~/.local/bin (no sudo required)
-    curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash
+    curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --version {{ .Tag }}
 
     # Or install system-wide to /usr/local/bin (requires sudo)
-    curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --system
-    ```
-
-    ### Update Existing Installation
-
-    If you already have grctool installed:
-
-    ```bash
-    grctool update install
+    curl -fsSL https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh | bash -s -- --version {{ .Tag }} --system
     ```
 
     ### Manual Installation
@@ -150,6 +155,6 @@ release:
 
     ### Documentation
 
-    - [Installation Guide](https://github.com/grctool/grctool/blob/main/docs/01-User-Guide/installation.md)
-    - [User Guide](https://github.com/grctool/grctool/blob/main/docs/01-User-Guide/)
-    - [Development Guide](https://github.com/grctool/grctool/blob/main/docs/04-Development/)
+    - [README](https://github.com/grctool/grctool/blob/{{ .Tag }}/README.md)
+    - [Command reference](https://github.com/grctool/grctool/blob/{{ .Tag }}/docs/reference/cli-commands.md)
+    - [Google Workspace setup](https://github.com/grctool/grctool/blob/{{ .Tag }}/docs/01-User-Guide/google-workspace-setup.md)
