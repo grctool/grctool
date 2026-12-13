@@ -219,8 +219,8 @@ func TestFormatter_FormatPrompt(t *testing.T) {
 
 	prompt := `You are an expert security auditor working on assembling evidence to support a SOC2 Type II audit. Use the following context and the tools at your disposal to assemble evidence showing that the controls in question have been implemented.
 
-**Evidence Task**: Access Control Registration and De-registration Process Document
-**Description**: Documented process for granting and revoking access to systems when employees join or leave the organization.`
+**Evidence Task**: Sample Account Lifecycle Review Document
+**Description**: Placeholder procedure for granting and clearing system privileges during sample staffing transitions.`
 
 	result := f.FormatPrompt(prompt)
 

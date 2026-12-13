@@ -122,24 +122,24 @@ func TestInterpolationWithRealPolicyData(t *testing.T) {
 
 // TestInterpolationSystemEndToEnd demonstrates the complete workflow
 func TestInterpolationSystemEndToEnd(t *testing.T) {
-	// Create a policy that mimics the structure of real Tugboat policies
+	// Create a policy that mimics the structure of Tugboat policies with synthetic text
 	policy := &domain.Policy{
 		ID:      "TEST-001",
-		Name:    "{{organization.name}} Information Security Policy",
+		Name:    "{{organization.name}} Sample Governance Guide",
 		Status:  "published",
-		Summary: "<p>This policy establishes [Organization Name]'s approach to information security.</p>",
-		Content: `<h1 style="text-align: center;"><strong>{{organization.name}} Information Security Policy</strong></h1>
-<h2><strong>1.0 Purpose</strong></h2>
-<p>The purpose of this policy is to ensure the security of information systems at {{organization.name}}.</p>
-<p>This policy applies to all [Organization Name] employees, contractors, and vendors.</p>
-<h2><strong>2.0 Scope</strong></h2>
-<p>All {{organization.name}} employees must comply with this policy. Questions should be directed to {{support.email}}.</p>
-<h2><strong>3.0 Responsibilities</strong></h2>
-<p>The Chief Information Security Officer (CISO) at [Organization Name] is responsible for maintaining this policy.</p>
+		Summary: "<p>This fixture summary outlines [Organization Name]'s placeholder governance rules.</p>",
+		Content: `<h1 style="text-align: center;"><strong>{{organization.name}} Sample Governance Guide</strong></h1>
+<h2><strong>Section A Overview</strong></h2>
+<p>This synthetic fixture document outlines baseline safeguards for test systems at {{organization.name}}.</p>
+<p>These placeholder guidelines cover [Organization Name] staff, external reviewers, and fixture partners.</p>
+<h2><strong>Section B Applicability</strong></h2>
+<p>Every team member at {{organization.name}} follows these sample checkpoints. Questions go to {{support.email}}.</p>
+<h2><strong>Section C Ownership</strong></h2>
+<p>The fixture program lead at [Organization Name] keeps this sample guide current.</p>
 <ul>
-<li>{{organization.name}} IT department shall implement technical controls</li>
-<li>All employees shall report security incidents to {{security.email}}</li>
-<li>Management shall review this policy annually</li>
+<li>{{organization.name}} operations staff maintain automated verification checks</li>
+<li>Reviewers send simulated incident notices to {{security.email}}</li>
+<li>Program owners verify this fixture document on an annual cadence</li>
 </ul>`,
 	}
 
@@ -163,11 +163,11 @@ func TestInterpolationSystemEndToEnd(t *testing.T) {
 				OnMissingVariable: interpolation.MissingVariableIgnore,
 			},
 			checks: []string{
-				"Acme Corporation Information Security Policy",
-				"security of information systems at Acme Corporation",
-				"All Acme Corporation employees must comply",
-				"directed to help@acme.com",
-				"incidents to security@acme.com",
+				"Acme Corporation Sample Governance Guide",
+				"baseline safeguards for test systems at Acme Corporation",
+				"Every team member at Acme Corporation follows",
+				"Questions go to help@acme.com",
+				"incident notices to security@acme.com",
 			},
 			notChecks: []string{
 				"{{organization.name}}",
@@ -184,8 +184,8 @@ func TestInterpolationSystemEndToEnd(t *testing.T) {
 				OnMissingVariable: interpolation.MissingVariableIgnore,
 			},
 			checks: []string{
-				"{{organization.name}} Information Security Policy",
-				"[Organization Name]'s approach",
+				"{{organization.name}} Sample Governance Guide",
+				"[Organization Name]'s placeholder governance",
 			},
 			notChecks: []string{
 				"Should Not Appear",
@@ -203,8 +203,8 @@ func TestInterpolationSystemEndToEnd(t *testing.T) {
 				OnMissingVariable: interpolation.MissingVariableIgnore,
 			},
 			checks: []string{
-				"Partial Corp Information Security Policy",
-				"information systems at Partial Corp",
+				"Partial Corp Sample Governance Guide",
+				"test systems at Partial Corp",
 			},
 			notChecks: []string{
 				"{{organization.name}}",

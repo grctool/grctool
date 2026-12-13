@@ -292,44 +292,44 @@ Visit [NIST](https://nist.gov) for more information.
 }
 
 func TestRoundTrip_PolicyDocument(t *testing.T) {
-	// A realistic compliance policy document
-	original := `# Data Protection Policy
+	// A synthetic fixture compliance document covering headings, lists, tables, blockquotes, code, and links
+	original := `# Sample Record Handling Guide
 
 ## 1. Overview
 
-This policy establishes the requirements for protecting sensitive data across all systems operated by the organization.
+This placeholder fixture document outlines test rules for handling sample datasets across automated environments.
 
-## 2. Scope
+## 2. Coverage
 
-This policy applies to:
+This fixture guide covers:
 
-- All employees and contractors
-- All information systems
-- All data classifications
+- Sample workspace contributors and automated reviewers
+- Synthetic test environments and storage fixtures
+- Placeholder data tiers used in unit suites
 
-## 3. Data Classification
+## 3. Data Tiers
 
-| Classification | Description | Examples |
+| Tier | Summary | Sample Items |
 | --- | --- | --- |
-| Public | Non-sensitive data | Marketing materials |
-| Internal | Business-sensitive | Financial reports |
-| Confidential | Highly sensitive | Customer PII |
+| Public | Openly shared fixtures | Release notes |
+| Internal | Team workspace notes | Quarterly summaries |
+| Restricted | Protected test records | Synthetic profiles |
 
-## 4. Controls
+## 4. Safeguards
 
-> All data at rest must be encrypted using AES-256 or equivalent.
+> Stored fixture datasets use AES-256 or comparable test cipher settings.
 
-### 4.1 Encryption Requirements
+### 4.1 Cipher Checklist
 
-All production databases must implement:
+Sample production-like fixtures verify:
 
-1. Encryption at rest
-2. Encryption in transit
-3. Key rotation every 90 days
+1. Storage-level encryption enabled
+2. Transport-level encryption enabled
+3. Scheduled key rotation every 90 days
 
-### 4.2 Access Controls
+### 4.2 Role Checks
 
-Use ` + "`RBAC`" + ` for all data access. See the [Access Control Policy](https://example.com/access) for details.
+Apply ` + "`RBAC`" + ` for sample record reads. See the [Sample Access Guide](https://example.com/access) for details.
 `
 
 	doc, err := MarkdownToDoc(original)
@@ -340,16 +340,16 @@ Use ` + "`RBAC`" + ` for all data access. See the [Access Control Policy](https:
 	require.NoError(t, err)
 
 	// Verify structural fidelity
-	assert.Contains(t, result, "# Data Protection Policy")
+	assert.Contains(t, result, "# Sample Record Handling Guide")
 	assert.Contains(t, result, "## 1. Overview")
-	assert.Contains(t, result, "- All employees and contractors")
-	assert.Contains(t, result, "| Classification")
+	assert.Contains(t, result, "- Sample workspace contributors and automated reviewers")
+	assert.Contains(t, result, "| Tier")
 	assert.Contains(t, result, "| Public")
-	assert.Contains(t, result, "> All data at rest must be encrypted")
-	assert.Contains(t, result, "### 4.1 Encryption Requirements")
-	assert.Contains(t, result, "1. Encryption at rest")
+	assert.Contains(t, result, "> Stored fixture datasets use AES-256")
+	assert.Contains(t, result, "### 4.1 Cipher Checklist")
+	assert.Contains(t, result, "1. Storage-level encryption enabled")
 	assert.Contains(t, result, "`RBAC`")
-	assert.Contains(t, result, "[Access Control Policy](https://example.com/access)")
+	assert.Contains(t, result, "[Sample Access Guide](https://example.com/access)")
 }
 
 func TestContentHash_Deterministic(t *testing.T) {

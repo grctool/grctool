@@ -460,18 +460,18 @@ func TestComplexPolicyContent(t *testing.T) {
 	interpolator := NewStandardInterpolator(config)
 
 	// Simulate a complex policy document
-	input := `# {{organization.name}} Security Policy
+	input := `# {{organization.name}} Sample Governance Guide
 
-## 1.0 Purpose
-This policy establishes security guidelines for {{organization.name}}.
+## Section A Overview
+This fixture document outlines placeholder guidelines for {{organization.name}}.
 
-## 2.0 Contact Information
+## Section B Contact Details
 - Support: {{support.email}}
 - Security Team: {{security.email}}
 - Phone: {{company.phone}}
 
-## 3.0 Scope
-This policy applies to all {{organization.name}} systems and personnel.`
+## Section C Coverage
+These sample rules cover all {{organization.name}} test systems and reviewers.`
 
 	result, err := interpolator.Interpolate(input)
 	if err != nil {
@@ -479,7 +479,7 @@ This policy applies to all {{organization.name}} systems and personnel.`
 	}
 
 	// Verify key substitutions were made
-	if !strings.Contains(result, "Example Organization Security Policy") {
+	if !strings.Contains(result, "Example Organization Sample Governance Guide") {
 		t.Error("Expected organization name in title")
 	}
 	if !strings.Contains(result, "support@example.com") {

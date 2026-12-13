@@ -31,23 +31,23 @@ func TestControlReferenceProcessor_ExtractReferenceID(t *testing.T) {
 	}{
 		{
 			name:              "AC prefix with number",
-			controlName:       "AC1 - Access Provisioning and Approval",
+			controlName:       "AC1 - Sample Account Setup Review",
 			expectedRefID:     "AC1",
-			expectedCleanName: "Access Provisioning and Approval",
+			expectedCleanName: "Sample Account Setup Review",
 			expectedHasPrefix: true,
 		},
 		{
 			name:              "AA prefix with number",
-			controlName:       "AA2 - Unique IDs and Strong Passwords - Applications",
+			controlName:       "AA2 - Sample Credential Check - Applications",
 			expectedRefID:     "AA2",
-			expectedCleanName: "Unique IDs and Strong Passwords - Applications",
+			expectedCleanName: "Sample Credential Check - Applications",
 			expectedHasPrefix: true,
 		},
 		{
 			name:              "OM prefix with number",
-			controlName:       "OM2 - Owners are involved in day-to-day operations",
+			controlName:       "OM2 - Sample operational oversight routine",
 			expectedRefID:     "OM2",
-			expectedCleanName: "Owners are involved in day-to-day operations",
+			expectedCleanName: "Sample operational oversight routine",
 			expectedHasPrefix: true,
 		},
 		{
@@ -66,16 +66,16 @@ func TestControlReferenceProcessor_ExtractReferenceID(t *testing.T) {
 		},
 		{
 			name:              "No prefix - descriptive name",
-			controlName:       "Owners are involved in day-to-day operations",
+			controlName:       "Sample operational oversight routine",
 			expectedRefID:     "",
-			expectedCleanName: "Owners are involved in day-to-day operations",
+			expectedCleanName: "Sample operational oversight routine",
 			expectedHasPrefix: false,
 		},
 		{
 			name:              "Extra spaces around dash",
-			controlName:       "AC1  -  Access Provisioning and Approval",
+			controlName:       "AC1  -  Sample Account Setup Review",
 			expectedRefID:     "AC1",
-			expectedCleanName: "Access Provisioning and Approval",
+			expectedCleanName: "Sample Account Setup Review",
 			expectedHasPrefix: true,
 		},
 		{
@@ -111,11 +111,11 @@ func TestControlReferenceProcessor_ProcessControlReferences(t *testing.T) {
 	controls := []Control{
 		{
 			ID:   "1",
-			Name: "AC1 - Access Provisioning and Approval",
+			Name: "AC1 - Sample Account Setup Review",
 		},
 		{
 			ID:   "2",
-			Name: "AA2 - Unique IDs and Strong Passwords - Applications",
+			Name: "AA2 - Sample Credential Check - Applications",
 		},
 		{
 			ID:   "3",
@@ -127,7 +127,7 @@ func TestControlReferenceProcessor_ProcessControlReferences(t *testing.T) {
 		},
 		{
 			ID:   "5",
-			Name: "OM2 - Owners are involved in day-to-day operations",
+			Name: "OM2 - Sample operational oversight routine",
 		},
 	}
 
@@ -144,11 +144,11 @@ func TestControlReferenceProcessor_ProcessControlReferences(t *testing.T) {
 		refID string
 		name  string
 	}{
-		"1": {"AC1", "Access Provisioning and Approval"},
-		"2": {"AA2", "Unique IDs and Strong Passwords - Applications"},
+		"1": {"AC1", "Sample Account Setup Review"},
+		"2": {"AA2", "Sample Credential Check - Applications"},
 		"3": {"C2", "Security Awareness Training"},    // "Security Awareness Training" alphabetically after "Backup and Recovery Procedures"
 		"4": {"C1", "Backup and Recovery Procedures"}, // "Backup and Recovery Procedures" alphabetically first
-		"5": {"OM2", "Owners are involved in day-to-day operations"},
+		"5": {"OM2", "Sample operational oversight routine"},
 	}
 
 	for _, control := range processedControls {

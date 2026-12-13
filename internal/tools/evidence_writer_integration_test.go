@@ -91,7 +91,7 @@ func setupTestData(t *testing.T, tempDir string) {
 	taskData, err := os.ReadFile(filepath.Join("testdata", "evidence_task_sample.json"))
 	require.NoError(t, err)
 
-	taskFile := filepath.Join(docsDir, "ET1_327992_Access_Control_Registration_and_De-registration_Process_Document.json")
+	taskFile := filepath.Join(docsDir, "ET1_327992_Sample_Account_Lifecycle_Process_Document.json")
 	require.NoError(t, os.WriteFile(taskFile, taskData, 0644))
 }
 

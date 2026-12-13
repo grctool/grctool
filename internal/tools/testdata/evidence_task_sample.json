@@ -1,9 +1,9 @@
 {
   "id": 327992,
   "reference_id": "ET1",
-  "name": "Access Control Registration and De-registration Process Document",
-  "description": "Provide user registration and de-registration process document/Access Control policy or procedure reviewed by management.",
-  "guidance": "The documented access control policies and procedures should demonstrate that:\ni) Accounts are created, enabled, modified, disabled, and removed in accordance with the organization's access control policy, procedures, prerequisites and criteria (as defined in the access control procedures).\nii) The organization has implemented a process for changing shared or group account authenticators when individuals are removed from the group.\niii) Account management processes are aligned with personnel termination and transfer processes.",
+  "name": "Sample Account Lifecycle Process Document",
+  "description": "Sample evidence task 327992 description: Collect placeholder onboarding and offboarding records reviewed during automated fixture testing.",
+  "guidance": "Sample evidence task 327992 guidance:\ni) Fixture records show how accounts are opened, adjusted, suspended, and closed under placeholder test procedures.\nii) Placeholder workflows describe credential rotation whenever sample team memberships change.\niii) Sample review logs stay synchronized with simulated staffing updates and periodic checklists.",
   "collection_interval": "year",
   "priority": "",
   "framework": "",
@@ -22,16 +22,16 @@
     {
       "id": 778771,
       "reference_id": "AC1",
-      "name": "Access Provisioning and Approval",
-      "description": "Access to in-scope system components requires documented access request and approval from management prior to access provisioning.",
+      "name": "Sample Control AC1 (778771)",
+      "description": "Sample control AC1 (778771): Placeholder request records confirm reviewer approval before test accounts receive system permissions.",
       "category": "Access Control",
       "status": "implemented"
     },
     {
       "id": 778779,
-      "reference_id": "AC2", 
-      "name": "Access Revocation",
-      "description": "Management utilizes an employee termination checklist to ensure that the termination process is consistently executed, and access is revoked for terminated employees in a timely manner.",
+      "reference_id": "AC2",
+      "name": "Sample Control AC2 (778779)",
+      "description": "Sample control AC2 (778779): Fixture offboarding checklists verify that departed test accounts have permissions cleared promptly.",
       "category": "Access Control",
       "status": "implemented"
     }

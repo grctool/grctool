@@ -30,8 +30,8 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 	evidenceTask := &domain.EvidenceTask{
 		ID:                 "327992",
 		ReferenceID:        "ET1",
-		Name:               "Access Control / Registration and De-registration Process Document",
-		Description:        "Provide user registration and de-registration process document/Access Control policy or procedure reviewed by management.",
+		Name:               "Sample Account Lifecycle Review Guide",
+		Description:        "Collect placeholder onboarding and offboarding records reviewed during automated fixture testing.",
 		Framework:          "SOC2",
 		Priority:           "High",
 		Status:             "In Progress",
@@ -46,25 +46,25 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 		{
 			ID:          "778771",
 			ReferenceID: "AC1",
-			Name:        "Access Provisioning and Approval",
-			Description: "Access to in-scope system components requires documented access request and approval from management prior to access provisioning.",
+			Name:        "Sample Control AC1 (778771)",
+			Description: "Placeholder request records confirm reviewer approval before test accounts receive system permissions.",
 			Category:    "Access Control",
 			Status:      "Implemented",
 			Framework:   "SOC2",
 			MasterContent: &domain.ControlMasterContent{
-				Guidance: "Establish processes to control the unique identities of users and services.",
+				Guidance: "Maintain synthetic identity checklists covering user and service accounts.",
 			},
 		},
 		{
 			ID:          "778805",
 			ReferenceID: "AA1",
-			Name:        "Unique IDs and Strong Passwords - Infrastructure",
-			Description: "Unique user IDs and strong passwords are required to gain access to infrastructure supporting the application.",
+			Name:        "Sample Control AA1 (778805)",
+			Description: "Distinct test credentials and passphrase rules apply to sample infrastructure hosts.",
 			Category:    "Access Authentication",
 			Status:      "Implemented",
 			Framework:   "SOC2",
 			MasterContent: &domain.ControlMasterContent{
-				Guidance: "Enforce the use of individual user IDs and strong passwords to maintain accountability.",
+				Guidance: "Verify individual fixture credentials and password rules to track test accountability.",
 			},
 		},
 	}
@@ -82,20 +82,20 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 		}
 
 		// Check that detailed control information is included
-		if !strings.Contains(markdown, "AC1 - Access Provisioning and Approval") {
+		if !strings.Contains(markdown, "AC1 - Sample Control AC1 (778771)") {
 			t.Error("Expected control AC1 details to be included")
 		}
 
-		if !strings.Contains(markdown, "AA1 - Unique IDs and Strong Passwords") {
+		if !strings.Contains(markdown, "AA1 - Sample Control AA1 (778805)") {
 			t.Error("Expected control AA1 details to be included")
 		}
 
 		// Check control descriptions are included
-		if !strings.Contains(markdown, "Access to in-scope system components") {
+		if !strings.Contains(markdown, "Placeholder request records confirm reviewer approval") {
 			t.Error("Expected control AC1 description to be included")
 		}
 
-		if !strings.Contains(markdown, "Unique user IDs and strong passwords") {
+		if !strings.Contains(markdown, "Distinct test credentials and passphrase rules") {
 			t.Error("Expected control AA1 description to be included")
 		}
 
@@ -120,7 +120,7 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 		}
 
 		// Check that comprehensive control information is included
-		if !strings.Contains(markdown, "#### AC1 - Access Provisioning and Approval") {
+		if !strings.Contains(markdown, "#### AC1 - Sample Control AC1 (778771)") {
 			t.Error("Expected control AC1 comprehensive details to be included")
 		}
 
@@ -129,7 +129,7 @@ func TestEvidenceTaskFormatterWithControlDetails(t *testing.T) {
 			t.Error("Expected implementation guidance section")
 		}
 
-		if !strings.Contains(markdown, "Establish processes to control") {
+		if !strings.Contains(markdown, "Maintain synthetic identity checklists") {
 			t.Error("Expected control guidance content to be included")
 		}
 
@@ -178,19 +178,19 @@ func TestEvidenceTaskFormatterControlRelationshipExamples(t *testing.T) {
 
 	// Example: Control AA1 has multiple evidence tasks
 	relatedEvidenceTasks := []string{
-		"327992", // Access Control / Registration and De-registration Process Document
-		"327993", // Population 2 - List of Employees and Contractors
-		"327994", // User Access Approval List to Application, Infrastructure and Service
-		"327995", // Population 15 - List of Users with Access to Application and Infrastructure
-		"327996", // Configuration for Application Password
-		"327997", // Enabled Multi-Factor Authentication
+		"327992", // Sample Evidence Task 327992
+		"327993", // Sample Evidence Task 327993
+		"327994", // Sample Evidence Task 327994
+		"327995", // Sample Evidence Task 327995
+		"327996", // Sample Evidence Task 327996
+		"327997", // Sample Evidence Task 327997
 	}
 
 	control := domain.Control{
 		ID:          "778805",
 		ReferenceID: "AA1",
-		Name:        "Unique IDs and Strong Passwords - Infrastructure",
-		Description: "Unique user IDs and strong passwords are required to gain access to infrastructure supporting the application.",
+		Name:        "Sample Control AA1 (778805)",
+		Description: "Distinct test credentials and passphrase rules apply to sample infrastructure hosts.",
 		Category:    "Access Authentication",
 		Status:      "Implemented",
 	}
@@ -208,7 +208,7 @@ func TestEvidenceTaskFormatterControlRelationshipExamples(t *testing.T) {
 
 		markdown := formatter.ToMarkdown(evidenceTask)
 
-		if !strings.Contains(markdown, "AA1 - Unique IDs and Strong Passwords") {
+		if !strings.Contains(markdown, "AA1 - Sample Control AA1 (778805)") {
 			t.Errorf("Evidence task %s should show relationship to control AA1", taskID)
 		}
 

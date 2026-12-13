@@ -79,7 +79,7 @@ func TestEvidenceTaskFormatter_ToMarkdown(t *testing.T) {
 					t.Error("Missing priority in metadata box")
 				}
 				// Check sections
-				if !strings.Contains(markdown, "## Access Control Registration Document") {
+				if !strings.Contains(markdown, "## Sample Account Lifecycle Review Task") {
 					t.Error("Missing task name section")
 				}
 				if !strings.Contains(markdown, "### Description") {
@@ -217,7 +217,7 @@ func TestEvidenceTaskFormatter_ToSummaryMarkdown(t *testing.T) {
 			name: "Complete evidence task summary",
 			task: createCompleteEvidenceTask(),
 			validate: func(t *testing.T, markdown string) {
-				if !strings.Contains(markdown, "## Access Control Registration Document") {
+				if !strings.Contains(markdown, "## Sample Account Lifecycle Review Task") {
 					t.Error("Missing task name in summary")
 				}
 				if !strings.Contains(markdown, "**ID:** 327992") {
@@ -280,7 +280,7 @@ func TestEvidenceTaskFormatter_ToDocumentMarkdown(t *testing.T) {
 			task: createCompleteEvidenceTask(),
 			validate: func(t *testing.T, markdown string) {
 				// Check document header with reference
-				if !strings.Contains(markdown, "# ET1 - Access Control Registration Document") {
+				if !strings.Contains(markdown, "# ET1 - Sample Account Lifecycle Review Task") {
 					t.Error("Missing document header with reference")
 				}
 				// Check main sections
@@ -598,9 +598,9 @@ func createCompleteEvidenceTask() *domain.EvidenceTask {
 
 	return &domain.EvidenceTask{
 		ID:                 "327992",
-		Name:               "Access Control Registration Document",
-		Description:        "Provide user registration and de-registration process document/Access Control policy or procedure reviewed by management.",
-		Guidance:           "The documented access control policies and procedures should demonstrate account management processes.",
+		Name:               "Sample Account Lifecycle Review Task",
+		Description:        "Collect placeholder onboarding and offboarding records reviewed during annual fixture checks.",
+		Guidance:           "Fixture checklists verify sample account setup and removal routines.",
 		CollectionInterval: "year",
 		Priority:           "high",
 		Framework:          "SOC2",
@@ -629,9 +629,9 @@ func createCompleteEvidenceTask() *domain.EvidenceTask {
 		ViewCount:    15,
 		LastViewedAt: &lastViewed,
 		MasterContent: &domain.EvidenceTaskMasterContent{
-			Guidance:    "The documented access control policies and procedures should demonstrate account management processes.",
-			Description: "Access control registration and de-registration procedures",
-			Help:        "Review organizational policies and procedures for user account lifecycle management.",
+			Guidance:    "Fixture checklists verify sample account setup and removal routines.",
+			Description: "Sample account lifecycle checklist procedures",
+			Help:        "Inspect fixture documentation covering test user lifecycle workflows.",
 		},
 		Associations: &domain.EvidenceTaskAssociations{
 			Controls:   2,
