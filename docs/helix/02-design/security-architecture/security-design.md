@@ -288,105 +288,15 @@ func ValidateEnvironmentVariables() error {
 
 ### Secret Detection and Prevention
 
-#### Pre-commit Secret Detection
-```bash
-#!/bin/bash
-# scripts/detect-secrets.sh
+#### Secret Detection
+`scripts/detect-secrets.sh` runs `internal/devtools/detectsecrets` on the staged
+files before a commit, and on every tracked file in CI and before a release. It
+looks for API keys, tokens, passwords, private keys and passwords in database
+URLs. Documentation (`.md`, `.txt`) and pictures are left out.
 
-set -e
-
-echo "Scanning for secrets in staged files..."
-
-# Secret patterns to detect
-PATTERNS=(
-    # API Keys
-    "[Aa]pi[_-]?[Kk]ey['\"]?\s*[:=]\s*['\"][A-Za-z0-9]{20,}['\"]"
-    "[Aa]pi[_-]?[Tt]oken['\"]?\s*[:=]\s*['\"][A-Za-z0-9]{20,}['\"]"
-
-    # GitHub tokens
-    "ghp_[A-Za-z0-9]{36}"
-    "ghs_[A-Za-z0-9]{36}"
-
-    # AWS credentials
-    "AKIA[0-9A-Z]{16}"
-    "[A-Za-z0-9/+=]{40}"
-
-    # Private keys
-    "-----BEGIN [A-Z]+ PRIVATE KEY-----"
-
-    # Generic secrets
-    "[Pp]assword['\"]?\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-    "[Ss]ecret['\"]?\s*[:=]\s*['\"][^'\"]{8,}['\"]"
-    "[Tt]oken['\"]?\s*[:=]\s*['\"][A-Za-z0-9]{16,}['\"]"
-)
-
-# Allowed patterns (test data, examples, placeholders)
-ALLOWED_PATTERNS=(
-    "password.*test"
-    "api[_-]?key.*example"
-    "YOUR_.*_HERE"
-    "REPLACE_WITH_"
-    "\\$\\{.*\\}"  # Environment variable placeholders
-    "{{.*}}"       # Template placeholders
-)
-
-# Get staged files
-STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM)
-
-if [[ -z "$STAGED_FILES" ]]; then
-    echo "No staged files to scan"
-    exit 0
-fi
-
-FOUND_SECRETS=false
-
-for file in $STAGED_FILES; do
-    # Skip binary files
-    if file "$file" | grep -q "binary"; then
-        continue
-    fi
-
-    # Skip certain file types
-    case "$file" in
-        *.png|*.jpg|*.jpeg|*.gif|*.pdf|*.zip|*.tar.gz) continue ;;
-    esac
-
-    echo "Scanning: $file"
-
-    for pattern in "${PATTERNS[@]}"; do
-        if grep -qE "$pattern" "$file"; then
-            # Check if it's an allowed pattern
-            ALLOWED=false
-            for allowed_pattern in "${ALLOWED_PATTERNS[@]}"; do
-                if grep -E "$pattern" "$file" | grep -qE "$allowed_pattern"; then
-                    ALLOWED=true
-                    break
-                fi
-            done
-
-            if [[ "$ALLOWED" == false ]]; then
-                echo "❌ POTENTIAL SECRET DETECTED in $file:"
-                grep -nE "$pattern" "$file" | sed 's/^/    /'
-                FOUND_SECRETS=true
-            fi
-        fi
-    done
-done
-
-if [[ "$FOUND_SECRETS" == true ]]; then
-    echo ""
-    echo "❌ Potential secrets detected in staged files!"
-    echo "Please review and remove any actual secrets before committing."
-    echo ""
-    echo "If these are false positives (test data, examples), you can:"
-    echo "1. Add them to ALLOWED_PATTERNS in scripts/detect-secrets.sh"
-    echo "2. Use SKIP_SECRETS=true git commit to bypass this check"
-    echo ""
-    exit 1
-fi
-
-echo "✅ No secrets detected in staged files"
-```
+A finding names the file, the line and the kind, not the value. A finding or a
+file that cannot be read stops the commit or the release. A made-up value for a
+test is allowed in `allowed.go`, whole and for its file only.
 
 ### Credential Rotation
 

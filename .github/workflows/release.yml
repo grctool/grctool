@@ -29,7 +29,7 @@ jobs:
           TAG="${GITHUB_REF#refs/tags/}"
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
             echo "❌ Invalid tag format: $TAG"
-            echo "Tag must follow semantic versioning: v1.2.3 or v1.2.3-beta.1"
+            echo "Tag must look like v1.2.3 or v1.2.3-beta.1"
             exit 1
           fi
           echo "✅ Valid tag format: $TAG"

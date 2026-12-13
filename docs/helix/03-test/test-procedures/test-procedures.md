@@ -68,7 +68,7 @@ make build
 **Run Command**:
 ```bash
 make test-unit
-# Equivalent to: go test -timeout=30s -v ./internal/... ./cmd/... -count=1
+# Equivalent to: go test -timeout=4m -v ./internal/... ./cmd/... -count=1
 ```
 
 **Writing Unit Tests**:
@@ -149,7 +149,7 @@ func TestGitHubAPI(t *testing.T) {
 ```bash
 make test-functional
 # Builds binary first (make build-test), then:
-# go test -tags="functional" -timeout=5m -v ./test/functional/... -count=1
+# go test -tags="functional" -timeout=40m -v ./test/functional/... -count=1
 ```
 
 **Specialized Functional Test Targets**:

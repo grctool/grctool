@@ -80,8 +80,8 @@ This document contains three parts:
 Once you have the URL you can add it to your API request. Once you have the collector URL in place, you should see something similar to the following if written in cURL command line:
 
 ```bash
-curl -v --user jamie:XBwgsKLNRwSM2KjVaYc67FJMspeTzjBW \
--H "X-API-KEY: 762bbc8a-0363-11eb-ae9b-0e8ffbd46778-org-id-11455" \
+curl -v --user "jamie:<your password>" \
+-H "X-API-KEY: <your X-API-KEY>" \
 -F "collected=2020-09-30" -F "file=@evidence.csv;type=text/csv" \
 https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/
 ```
@@ -93,8 +93,8 @@ Here's a complete example showing all the pieces together:
 ```bash
 # Credentials from Part 1 (HTTP Header)
 USERNAME="jamie"
-PASSWORD="XBwgsKLNRwSM2KjVaYc67FJMspeTzjBW"
-API_KEY="762bbc8a-0363-11eb-ae9b-0e8ffbd46778-org-id-11455"
+PASSWORD="<your password>"
+API_KEY="<your X-API-KEY>"
 
 # Collector URL from Part 2
 COLLECTOR_URL="https://openapi.tugboatlogic.com/api/v0/evidence/collector/805/"

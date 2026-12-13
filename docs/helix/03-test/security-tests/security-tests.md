@@ -382,7 +382,7 @@ make security-scan
 make vulnerability-check
 
 # Run secret detection on all tracked files
-./scripts/detect-secrets.sh $(git ls-files)
+./scripts/detect-secrets.sh
 
 # Run golangci-lint with security linters
 make lint

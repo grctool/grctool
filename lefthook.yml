@@ -22,7 +22,7 @@ pre-commit:
     gofmt:
       glob: "*.go"
       run: |
-        unformatted=$(gofmt -l {staged_files})
+        unformatted=$(gofmt -l {staged_files}) || exit 1
         if [ -n "$unformatted" ]; then
           echo "❌ The following files are not properly formatted:"
           echo "$unformatted"
@@ -36,7 +36,7 @@ pre-commit:
       glob: "*.go"
       run: |
         if command -v goimports >/dev/null 2>&1; then
-          unorganized=$(goimports -l {staged_files})
+          unorganized=$(goimports -l {staged_files}) || exit 1
           if [ -n "$unorganized" ]; then
             echo "❌ The following files have unorganized imports:"
             echo "$unorganized"

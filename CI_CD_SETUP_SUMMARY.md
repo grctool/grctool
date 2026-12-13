@@ -265,7 +265,7 @@ echo "Coverage: $coverage%"
 ./scripts/check-license-headers.sh
 
 # Test secret detection
-./scripts/detect-secrets.sh $(git ls-files)
+./scripts/detect-secrets.sh
 
 # Test security scan
 gosec ./...
@@ -320,7 +320,7 @@ Target: 80% overall
 3. **Secret detection fails**
    ```bash
    # Review flagged files
-   ./scripts/detect-secrets.sh $(git ls-files)
+   ./scripts/detect-secrets.sh
 
    # Common false positives already excluded:
    # - test/example/sample credentials

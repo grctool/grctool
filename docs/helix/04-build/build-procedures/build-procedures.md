@@ -21,10 +21,10 @@ This document describes how to build, test, and release GRCTool. It covers local
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Go | 1.24+ (toolchain 1.24.12) | Compiler |
-| golangci-lint | v1.60.3+ | Linting |
-| gosec | Latest | Security scanning |
-| govulncheck | Latest | Dependency vulnerability check |
+| Go | see `go.mod`; CI uses `GO_TOOLCHAIN` in the `Makefile` | Compiler |
+| golangci-lint | pinned in the `Makefile` | Linting |
+| gosec | pinned in the `Makefile` | Security scanning |
+| govulncheck | pinned in the `Makefile` | Dependency vulnerability check |
 | goimports | Latest | Import organization |
 | lefthook | Latest | Git hooks manager |
 | GoReleaser | v2+ | Release automation |

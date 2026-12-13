@@ -236,7 +236,7 @@ jobs:
             gosec-results.sarif
 
       - name: Run secret detection
-        run: ./scripts/detect-secrets.sh $(git ls-files)
+        run: ./scripts/detect-secrets.sh
 
   # Simple build verification - just Linux amd64
   build-matrix:

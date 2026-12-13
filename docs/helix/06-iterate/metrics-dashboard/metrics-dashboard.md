@@ -220,7 +220,7 @@ make vulnerability-check
 | Metric | Target | How to Measure |
 |--------|--------|----------------|
 | Secrets detected in pre-commit | 0 (after false-positive filtering) | Lefthook pre-commit hook |
-| Secrets in full repository scan | 0 | `./scripts/detect-secrets.sh $(git ls-files)` |
+| Secrets in full repository scan | 0 | `./scripts/detect-secrets.sh` |
 | False positive rate | < 5% | Manual review of blocked commits |
 
 ### Dependency Freshness

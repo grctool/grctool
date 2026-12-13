@@ -78,7 +78,7 @@ When secrets are detected:
 2. File names and line numbers are reported
 3. The developer must either:
    - Remove the actual secret and use environment variables
-   - Add a pattern to `ALLOWED_PATTERNS` if it is a false positive
+   - Add the made-up value to `allowed.go` in `internal/devtools/detectsecrets`
    - Add the file to `.gitignore` if it legitimately contains secrets
 
 Bypassing with `--no-verify` is documented but explicitly discouraged.
@@ -161,7 +161,7 @@ The CI security scan job also runs secret detection:
 
 ```yaml
 - name: Run secret detection
-  run: ./scripts/detect-secrets.sh $(git ls-files)
+  run: ./scripts/detect-secrets.sh
 ```
 
 This scans the entire repository, not just staged files, catching secrets that might have been committed with `--no-verify`.
@@ -271,7 +271,7 @@ fi
 4. **Verify removal**
    ```bash
    git log --all --full-history -- <file-with-secret>
-   scripts/detect-secrets.sh $(git ls-files)
+   scripts/detect-secrets.sh
    ```
 
 ### If a Secret Is Found in CI Logs

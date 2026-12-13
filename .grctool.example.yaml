@@ -19,7 +19,7 @@ tugboat:
 
   # IMPORTANT: API Key must be set via TUGBOAT_API_KEY environment variable
   # This is the X-API-KEY header value generated in Tugboat Custom Integrations
-  # Example: export TUGBOAT_API_KEY="762bbc8a-0363-11eb-ae9b-0e8ffbd46778-org-id-11455"
+  # Example: export TUGBOAT_API_KEY="<your X-API-KEY>"
   # Or with 1Password: op run --env-file=".env.tugboat" -- grctool evidence submit ET-0001
 
   # Evidence Task -> Collector URL mappings

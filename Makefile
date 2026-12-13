@@ -161,14 +161,13 @@ coverage-report: ## Generate detailed HTML coverage report with analysis
 coverage-check: ## Check if coverage meets the pinned floor (COVERAGE_FLOOR)
 	@echo "🔍 Checking coverage thresholds..."
 	@GOTOOLCHAIN=$(GO_TOOLCHAIN) go test -coverprofile=coverage.out -tags='!e2e,!functional' ./internal/... ./cmd/... > /dev/null 2>&1
-	@COVERAGE=$$(go tool cover -func=coverage.out | tail -1 | awk '{print $$3}' | sed 's/%//'); \
-	echo "📊 Overall coverage: $${COVERAGE}% (floor: $(COVERAGE_FLOOR)%)"; \
-	if [ $$(echo "$${COVERAGE} < $(COVERAGE_FLOOR)" | bc -l 2>/dev/null || echo "1") -eq 1 ]; then \
-		echo "❌ Coverage ($${COVERAGE}%) is below $(COVERAGE_FLOOR)% threshold"; \
-		exit 1; \
-	else \
-		echo "✅ Coverage meets $(COVERAGE_FLOOR)% threshold"; \
-	fi
+	@go tool cover -func=coverage.out > coverage_total.out
+	@awk -v floor=$(COVERAGE_FLOOR) '/^total:/ { total = $$3 } \
+		END { sub(/%/, "", total); \
+			if (total !~ /^[0-9]+(\.[0-9]+)?$$/) { print "❌ No coverage total"; exit 1 } \
+			printf "📊 Overall coverage: %s%% (floor: %s%%)\n", total, floor; \
+			if (total + 0 < floor + 0) { print "❌ Coverage is below the floor"; exit 1 } \
+			print "✅ Coverage meets the floor" }' coverage_total.out
 
 coverage-badge: ## Generate coverage badge for README
 	@echo "🏷️  Generating coverage badge..."
