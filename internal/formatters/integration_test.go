@@ -38,8 +38,8 @@ func TestInterpolationWithRealPolicyData(t *testing.T) {
 	// Set up interpolation configuration
 	config := interpolation.InterpolatorConfig{
 		Variables: map[string]string{
-			"organization.name": "Seventh Sense",
-			"Organization Name": "Seventh Sense",
+			"organization.name": "Example Organization",
+			"Organization Name": "Example Organization",
 			"support.email":     "support@example.com",
 			"security.email":    "security@example.com",
 			"ceo.name":          "Test CEO",
@@ -105,8 +105,8 @@ func TestInterpolationWithRealPolicyData(t *testing.T) {
 	}
 
 	// Verify that our organization name appears in the output
-	if !strings.Contains(markdown, "Seventh Sense") {
-		t.Error("Expected 'Seventh Sense' to appear in interpolated output")
+	if !strings.Contains(markdown, "Example Organization") {
+		t.Error("Expected 'Example Organization' to appear in interpolated output")
 	}
 
 	t.Logf("✅ Successfully interpolated policy: %s", policy.Name)

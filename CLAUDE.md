@@ -462,7 +462,7 @@ GRCTool automatically substitutes template variables in policies and controls wi
 - Ensures consistent branding throughout compliance documentation
 
 **Supported Template Variables:**
-- `{{organization.name}}` - Organization name (e.g., "Seventh Sense")
+- `{{organization.name}}` - Organization name (e.g., "Example Organization")
 - `{{Organization}}` - Alternative format (legacy support)
 
 **Configuration:**
@@ -473,7 +473,7 @@ interpolation:
   enabled: true  # Default: true
   variables:
     organization:
-      name: "Seventh Sense"
+      name: "Example Organization"
 ```
 
 **How It Works:**
@@ -489,11 +489,11 @@ interpolation:
   enabled: true
   variables:
     organization:
-      name: "Seventh Sense"
-      legal_name: "Seventh Sense Inc."
-      security_team: "security@7thsense.ai"
+      name: "Example Organization"
+      legal_name: "Example Organization Inc."
+      security_team: "security@example.com"
     custom:
-      compliance_contact: "compliance@7thsense.ai"
+      compliance_contact: "compliance@example.com"
 ```
 
 Then use them in custom evidence prompts: `{{organization.security_team}}`

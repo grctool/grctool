@@ -448,7 +448,7 @@ func TestInterpolationWithContext_DetailedSubstitutions(t *testing.T) {
 func TestComplexPolicyContent(t *testing.T) {
 	config := InterpolatorConfig{
 		Variables: map[string]string{
-			"organization.name": "Seventh Sense",
+			"organization.name": "Example Organization",
 			"support.email":     "support@example.com",
 			"security.email":    "security@example.com",
 			"company.phone":     "+1 (555) 123-4567",
@@ -479,7 +479,7 @@ This policy applies to all {{organization.name}} systems and personnel.`
 	}
 
 	// Verify key substitutions were made
-	if !strings.Contains(result, "Seventh Sense Security Policy") {
+	if !strings.Contains(result, "Example Organization Security Policy") {
 		t.Error("Expected organization name in title")
 	}
 	if !strings.Contains(result, "support@example.com") {

@@ -385,7 +385,7 @@ We will implement a custom template variable interpolation system configured in 
 |------|--------|
 | Positive | Consistent organization branding across all 40+ policy documents; configurable per-deployment without modifying synced data; circular reference detection prevents infinite loops; `GetFlatVariables()` provides simple key-value access for consumers |
 | Negative | Custom implementation to maintain; limited to string substitution (no conditionals or loops); must keep variable names synchronized with Tugboat's template format |
-| Neutral | Default organization name ("Seventh Sense") is set when no variables are configured; interpolation is always enabled |
+| Neutral | There is no default organization name: without one the placeholder stays in the text; interpolation is always enabled |
 
 ### Validation
 

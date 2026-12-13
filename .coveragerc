@@ -11,11 +11,11 @@ excellent_coverage = 90.0
 [critical_packages]
 minimum = 70.0
 packages = [
-    "github.com/7thsense/isms/grctool/internal/tugboat",
-    "github.com/7thsense/isms/grctool/internal/storage", 
-    "github.com/7thsense/isms/grctool/internal/services/evidence",
-    "github.com/7thsense/isms/grctool/internal/auth",
-    "github.com/7thsense/isms/grctool/internal/services"
+    "github.com/grctool/grctool/internal/tugboat",
+    "github.com/grctool/grctool/internal/storage", 
+    "github.com/grctool/grctool/internal/services/evidence",
+    "github.com/grctool/grctool/internal/auth",
+    "github.com/grctool/grctool/internal/services"
 ]
 
 # Standard packages thresholds
@@ -55,15 +55,15 @@ examples = [
 # Package-specific exclusions
 [package_exclusions]
 # Integration test packages that should not be counted in unit test coverage
-"github.com/7thsense/isms/grctool/test/integration" = true
-"github.com/7thsense/isms/grctool/test/helpers" = true
-"github.com/7thsense/isms/grctool/test-integration" = true
+"github.com/grctool/grctool/test/integration" = true
+"github.com/grctool/grctool/test/helpers" = true
+"github.com/grctool/grctool/test-integration" = true
 
 # Tool stub packages (mock implementations)
-"github.com/7thsense/isms/grctool/internal/tools/stubs" = true
+"github.com/grctool/grctool/internal/tools/stubs" = true
 
 # VCR test data
-"github.com/7thsense/isms/grctool/internal/tugboat/testdata" = true
+"github.com/grctool/grctool/internal/tugboat/testdata" = true
 
 # Reporting configuration
 [reporting]

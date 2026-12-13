@@ -782,7 +782,7 @@ interpolation:
   enabled: bool             # Default: true (always enabled)
   variables:                # Nested variable map
     organization:
-      name: string          # Default: "Seventh Sense"
+      name: string          # No default: without it the placeholder stays
 
 auth:
   cache_dir: string         # Default: "{cache_dir}/auth"

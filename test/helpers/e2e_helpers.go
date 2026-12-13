@@ -94,7 +94,7 @@ func SetupE2EEnvironment(t *testing.T) map[string]string {
 func getTestGitHubRepo() string {
 	repo := os.Getenv("TEST_GITHUB_REPO")
 	if repo == "" {
-		return "7thsense/test-compliance-repo" // Default test repo
+		return "example-org/test-compliance-repo" // Default test repo
 	}
 	return repo
 }

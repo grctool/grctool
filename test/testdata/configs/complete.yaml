@@ -5,7 +5,7 @@ evidence:
   tools:
     github:
       enabled: true
-      repository: 7thsense/security-compliance-repo
+      repository: example-org/security-compliance-repo
       api_token: ${GITHUB_TOKEN}
       branch_protection_enabled: true
       secret_scanning_enabled: true

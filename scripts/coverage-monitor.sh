@@ -28,11 +28,11 @@ print_status() {
 
 # Critical packages that need higher coverage
 CRITICAL_PACKAGES=(
-    "github.com/7thsense/isms/grctool/internal/tugboat"
-    "github.com/7thsense/isms/grctool/internal/storage"
-    "github.com/7thsense/isms/grctool/internal/services/evidence"
-    "github.com/7thsense/isms/grctool/internal/auth"
-    "github.com/7thsense/isms/grctool/internal/services"
+    "github.com/grctool/grctool/internal/tugboat"
+    "github.com/grctool/grctool/internal/storage"
+    "github.com/grctool/grctool/internal/services/evidence"
+    "github.com/grctool/grctool/internal/auth"
+    "github.com/grctool/grctool/internal/services"
 )
 
 print_status $BLUE "=== GRCTool Coverage Analysis ==="

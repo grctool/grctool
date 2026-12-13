@@ -160,6 +160,6 @@
   "report_prepared_by": {
     "name": "GRCTool Automated Assessment",
     "version": "1.2.0",
-    "contact": "security@7thsense.io"
+    "contact": "security@example.com"
   }
 }

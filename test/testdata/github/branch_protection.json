@@ -1,5 +1,5 @@
 {
-  "url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection",
+  "url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection",
   "enabled": true,
   "required_status_checks": {
     "enforcement_level": "everyone",
@@ -24,19 +24,19 @@
     ]
   },
   "enforce_admins": {
-    "url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/enforce_admins",
+    "url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/enforce_admins",
     "enabled": true
   },
   "required_pull_request_reviews": {
-    "url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/required_pull_request_reviews",
+    "url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/required_pull_request_reviews",
     "dismiss_stale_reviews": true,
     "require_code_owner_reviews": true,
     "required_approving_review_count": 2,
     "require_last_push_approval": true,
     "dismissal_restrictions": {
-      "url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions",
-      "users_url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions/users",
-      "teams_url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions/teams",
+      "url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions",
+      "users_url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions/users",
+      "teams_url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/required_pull_request_reviews/dismissal_restrictions/teams",
       "users": [
         {
           "login": "security-admin",
@@ -55,7 +55,7 @@
           "id": 5555555,
           "node_id": "MDQ6VGVhbTU1NTU1NTU=",
           "url": "https://api.github.com/teams/5555555",
-          "html_url": "https://github.com/orgs/7thsense/teams/security-team",
+          "html_url": "https://github.com/orgs/example-org/teams/security-team",
           "name": "Security Team",
           "slug": "security-team",
           "description": "Core security and compliance team",
@@ -67,10 +67,10 @@
     }
   },
   "restrictions": {
-    "url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/restrictions",
-    "users_url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/restrictions/users",
-    "teams_url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/restrictions/teams",
-    "apps_url": "https://api.github.com/repos/7thsense/security-compliance-repo/branches/main/protection/restrictions/apps",
+    "url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/restrictions",
+    "users_url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/restrictions/users",
+    "teams_url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/restrictions/teams",
+    "apps_url": "https://api.github.com/repos/example-org/security-compliance-repo/branches/main/protection/restrictions/apps",
     "users": [
       {
         "login": "security-admin",
@@ -89,7 +89,7 @@
         "id": 5555555,
         "node_id": "MDQ6VGVhbTU1NTU1NTU=",
         "url": "https://api.github.com/teams/5555555",
-        "html_url": "https://github.com/orgs/7thsense/teams/security-team",
+        "html_url": "https://github.com/orgs/example-org/teams/security-team",
         "name": "Security Team",
         "slug": "security-team",
         "description": "Core security and compliance team",
@@ -101,7 +101,7 @@
         "id": 6666666,
         "node_id": "MDQ6VGVhbTY2NjY2NjY=",
         "url": "https://api.github.com/teams/6666666",
-        "html_url": "https://github.com/orgs/7thsense/teams/devops-team",
+        "html_url": "https://github.com/orgs/example-org/teams/devops-team",
         "name": "DevOps Team",
         "slug": "devops-team",
         "description": "Infrastructure and deployment team",

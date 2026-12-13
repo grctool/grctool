@@ -3,12 +3,12 @@
   "incomplete_results": false,
   "items": [
     {
-      "url": "https://api.github.com/repos/7thsense/isms/issues/101",
-      "repository_url": "https://api.github.com/repos/7thsense/isms",
-      "labels_url": "https://api.github.com/repos/7thsense/isms/issues/101/labels{/name}",
-      "comments_url": "https://api.github.com/repos/7thsense/isms/issues/101/comments",
-      "events_url": "https://api.github.com/repos/7thsense/isms/issues/101/events",
-      "html_url": "https://github.com/7thsense/isms/issues/101",
+      "url": "https://api.github.com/repos/example-org/isms/issues/101",
+      "repository_url": "https://api.github.com/repos/example-org/isms",
+      "labels_url": "https://api.github.com/repos/example-org/isms/issues/101/labels{/name}",
+      "comments_url": "https://api.github.com/repos/example-org/isms/issues/101/comments",
+      "events_url": "https://api.github.com/repos/example-org/isms/issues/101/events",
+      "html_url": "https://github.com/example-org/isms/issues/101",
       "id": 2001,
       "node_id": "I_kwDOBManGM54f3zA",
       "number": 101,
@@ -28,7 +28,7 @@
         {
           "id": 3001,
           "node_id": "LA_kwDOBManGM7AAAArp",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/security",
+          "url": "https://api.github.com/repos/example-org/isms/labels/security",
           "name": "security",
           "color": "d73a4a",
           "default": false,
@@ -37,7 +37,7 @@
         {
           "id": 3002,
           "node_id": "LA_kwDOBManGM7AAAArq",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/encryption",
+          "url": "https://api.github.com/repos/example-org/isms/labels/encryption",
           "name": "encryption",
           "color": "0075ca",
           "default": false,
@@ -46,7 +46,7 @@
         {
           "id": 3003,
           "node_id": "LA_kwDOBManGM7AAAArr",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/soc2",
+          "url": "https://api.github.com/repos/example-org/isms/labels/soc2",
           "name": "soc2",
           "color": "d4c5f9",
           "default": false,
@@ -80,9 +80,9 @@
         }
       ],
       "milestone": {
-        "url": "https://api.github.com/repos/7thsense/isms/milestones/5",
-        "html_url": "https://github.com/7thsense/isms/milestone/5",
-        "labels_url": "https://api.github.com/repos/7thsense/isms/milestones/5/labels",
+        "url": "https://api.github.com/repos/example-org/isms/milestones/5",
+        "html_url": "https://github.com/example-org/isms/milestone/5",
+        "labels_url": "https://api.github.com/repos/example-org/isms/milestones/5/labels",
         "id": 5001,
         "node_id": "MI_kwDOBManGM4ATmAB",
         "number": 5,
@@ -124,18 +124,18 @@
         "rocket": 3,
         "eyes": 8
       },
-      "timeline_url": "https://api.github.com/repos/7thsense/isms/issues/101/timeline",
+      "timeline_url": "https://api.github.com/repos/example-org/isms/issues/101/timeline",
       "performed_via_github_app": null,
       "state_reason": null,
       "score": 1.0
     },
     {
-      "url": "https://api.github.com/repos/7thsense/isms/issues/98",
-      "repository_url": "https://api.github.com/repos/7thsense/isms",
-      "labels_url": "https://api.github.com/repos/7thsense/isms/issues/98/labels{/name}",
-      "comments_url": "https://api.github.com/repos/7thsense/isms/issues/98/comments",
-      "events_url": "https://api.github.com/repos/7thsense/isms/issues/98/events",
-      "html_url": "https://github.com/7thsense/isms/issues/98",
+      "url": "https://api.github.com/repos/example-org/isms/issues/98",
+      "repository_url": "https://api.github.com/repos/example-org/isms",
+      "labels_url": "https://api.github.com/repos/example-org/isms/issues/98/labels{/name}",
+      "comments_url": "https://api.github.com/repos/example-org/isms/issues/98/comments",
+      "events_url": "https://api.github.com/repos/example-org/isms/issues/98/events",
+      "html_url": "https://github.com/example-org/isms/issues/98",
       "id": 2002,
       "node_id": "I_kwDOBManGM54f3zB",
       "number": 98,
@@ -155,7 +155,7 @@
         {
           "id": 3001,
           "node_id": "LA_kwDOBManGM7AAAArp",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/security",
+          "url": "https://api.github.com/repos/example-org/isms/labels/security",
           "name": "security",
           "color": "d73a4a",
           "default": false,
@@ -164,7 +164,7 @@
         {
           "id": 3004,
           "node_id": "LA_kwDOBManGM7AAAArs",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/vulnerability",
+          "url": "https://api.github.com/repos/example-org/isms/labels/vulnerability",
           "name": "vulnerability",
           "color": "ff0000",
           "default": false,
@@ -173,7 +173,7 @@
         {
           "id": 3005,
           "node_id": "LA_kwDOBManGM7AAAArt",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/critical",
+          "url": "https://api.github.com/repos/example-org/isms/labels/critical",
           "name": "critical",
           "color": "b60205",
           "default": false,
@@ -224,18 +224,18 @@
         "rocket": 0,
         "eyes": 25
       },
-      "timeline_url": "https://api.github.com/repos/7thsense/isms/issues/98/timeline",
+      "timeline_url": "https://api.github.com/repos/example-org/isms/issues/98/timeline",
       "performed_via_github_app": null,
       "state_reason": "completed",
       "score": 0.95
     },
     {
-      "url": "https://api.github.com/repos/7thsense/isms/issues/95",
-      "repository_url": "https://api.github.com/repos/7thsense/isms",
-      "labels_url": "https://api.github.com/repos/7thsense/isms/issues/95/labels{/name}",
-      "comments_url": "https://api.github.com/repos/7thsense/isms/issues/95/comments",
-      "events_url": "https://api.github.com/repos/7thsense/isms/issues/95/events",
-      "html_url": "https://github.com/7thsense/isms/issues/95",
+      "url": "https://api.github.com/repos/example-org/isms/issues/95",
+      "repository_url": "https://api.github.com/repos/example-org/isms",
+      "labels_url": "https://api.github.com/repos/example-org/isms/issues/95/labels{/name}",
+      "comments_url": "https://api.github.com/repos/example-org/isms/issues/95/comments",
+      "events_url": "https://api.github.com/repos/example-org/isms/issues/95/events",
+      "html_url": "https://github.com/example-org/isms/issues/95",
       "id": 2003,
       "node_id": "I_kwDOBManGM54f3zC",
       "number": 95,
@@ -255,7 +255,7 @@
         {
           "id": 3006,
           "node_id": "LA_kwDOBManGM7AAAAru",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/audit",
+          "url": "https://api.github.com/repos/example-org/isms/labels/audit",
           "name": "audit",
           "color": "7057ff",
           "default": false,
@@ -264,7 +264,7 @@
         {
           "id": 3003,
           "node_id": "LA_kwDOBManGM7AAAArr",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/soc2",
+          "url": "https://api.github.com/repos/example-org/isms/labels/soc2",
           "name": "soc2",
           "color": "d4c5f9",
           "default": false,
@@ -273,7 +273,7 @@
         {
           "id": 3007,
           "node_id": "LA_kwDOBManGM7AAAArv",
-          "url": "https://api.github.com/repos/7thsense/isms/labels/access-control",
+          "url": "https://api.github.com/repos/example-org/isms/labels/access-control",
           "name": "access-control",
           "color": "0e8a16",
           "default": false,
@@ -307,9 +307,9 @@
         }
       ],
       "milestone": {
-        "url": "https://api.github.com/repos/7thsense/isms/milestones/5",
-        "html_url": "https://github.com/7thsense/isms/milestone/5",
-        "labels_url": "https://api.github.com/repos/7thsense/isms/milestones/5/labels",
+        "url": "https://api.github.com/repos/example-org/isms/milestones/5",
+        "html_url": "https://github.com/example-org/isms/milestone/5",
+        "labels_url": "https://api.github.com/repos/example-org/isms/milestones/5/labels",
         "id": 5001,
         "node_id": "MI_kwDOBManGM4ATmAB",
         "number": 5,
@@ -351,7 +351,7 @@
         "rocket": 2,
         "eyes": 5
       },
-      "timeline_url": "https://api.github.com/repos/7thsense/isms/issues/95/timeline",
+      "timeline_url": "https://api.github.com/repos/example-org/isms/issues/95/timeline",
       "performed_via_github_app": null,
       "state_reason": null,
       "score": 0.92
