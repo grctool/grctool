@@ -34,20 +34,20 @@ FILES_WITH_SECRETS=()
 # Patterns for detecting secrets (regex)
 declare -a SECRET_PATTERNS=(
     # API Keys and Tokens
-    'api[_-]?key[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{32,}["\x27]?'
-    'apikey[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{32,}["\x27]?'
-    'access[_-]?token[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{32,}["\x27]?'
-    'auth[_-]?token[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{32,}["\x27]?'
-    'bearer[\s]+[a-zA-Z0-9_\-\.]{20,}'
+    'api[_-]?key[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{32,}["'\'']?'
+    'apikey[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{32,}["'\'']?'
+    'access[_-]?token[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{32,}["'\'']?'
+    'auth[_-]?token[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{32,}["'\'']?'
+    'bearer[[:space:]]+[a-zA-Z0-9_\-\.]{20,}'
     
     # AWS
     'AKIA[0-9A-Z]{16}'
-    'aws[_-]?access[_-]?key[_-]?id[\s]*[:=][\s]*["\x27]?[A-Z0-9]{20}["\x27]?'
-    'aws[_-]?secret[_-]?access[_-]?key[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9/\+=]{40}["\x27]?'
+    'aws[_-]?access[_-]?key[_-]?id[[:space:]]*[:=][[:space:]]*["'\'']?[A-Z0-9]{20}["'\'']?'
+    'aws[_-]?secret[_-]?access[_-]?key[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9/\+=]{40}["'\'']?'
     
     # Google Cloud
     'AIza[0-9A-Za-z_\-]{35}'
-    '(gcp|google)[_-]?api[_-]?key[\s]*[:=]'
+    '(gcp|google)[_-]?api[_-]?key[[:space:]]*[:=]'
     
     # GitHub
     'ghp_[a-zA-Z0-9]{36}'
@@ -57,14 +57,14 @@ declare -a SECRET_PATTERNS=(
     'ghr_[a-zA-Z0-9]{36}'
     
     # Private Keys
-    '-----BEGIN[\s]+(RSA|DSA|EC|OPENSSH|PGP)[\s]+PRIVATE[\s]+KEY'
-    '-----BEGIN[\s]+PRIVATE[\s]+KEY-----'
-    '-----BEGIN[\s]+ENCRYPTED[\s]+PRIVATE[\s]+KEY-----'
+    '-----BEGIN[[:space:]]+(RSA|DSA|EC|OPENSSH|PGP)[[:space:]]+PRIVATE[[:space:]]+KEY'
+    '-----BEGIN[[:space:]]+PRIVATE[[:space:]]+KEY-----'
+    '-----BEGIN[[:space:]]+ENCRYPTED[[:space:]]+PRIVATE[[:space:]]+KEY-----'
     
     # Passwords (be careful with false positives)
-    'password[\s]*[:=][\s]*["\x27][^"\x27]{8,}["\x27]'
-    'passwd[\s]*[:=][\s]*["\x27][^"\x27]{8,}["\x27]'
-    'pwd[\s]*[:=][\s]*["\x27][^"\x27]{8,}["\x27]'
+    'password[[:space:]]*[:=][[:space:]]*["'\''][^"'\'']{8,}["'\'']'
+    'passwd[[:space:]]*[:=][[:space:]]*["'\''][^"'\'']{8,}["'\'']'
+    'pwd[[:space:]]*[:=][[:space:]]*["'\''][^"'\'']{8,}["'\'']'
     
     # Database Connection Strings
     'postgres://[^:]+:[^@]+@[^/\s]+/[^\s]+'
@@ -85,14 +85,14 @@ declare -a SECRET_PATTERNS=(
     'SK[0-9a-fA-F]{32}'
     
     # Generic Secrets
-    'secret[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{16,}["\x27]?'
-    'client[_-]?secret[\s]*[:=][\s]*["\x27]?[a-zA-Z0-9_\-]{16,}["\x27]?'
+    'secret[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{16,}["'\'']?'
+    'client[_-]?secret[[:space:]]*[:=][[:space:]]*["'\'']?[a-zA-Z0-9_\-]{16,}["'\'']?'
 )
 
 # Allowed patterns (false positives to ignore)
 declare -a ALLOWED_PATTERNS=(
     # Test/Example credentials
-    'password[\s]*[:=][\s]*["\x27]?(test|example|sample|dummy|mock|placeholder|changeme|default)["\x27]?'
+    'password[[:space:]]*[:=][[:space:]]*["'\'']?(test|example|sample|dummy|mock|placeholder|changeme|default)["'\'']?'
     'ExamplePassword'
     'TestToken'
     'test[_-]?api[_-]?key'
@@ -103,6 +103,17 @@ declare -a ALLOWED_PATTERNS=(
     '<.*api[_-]?key.*>'
     '\$\{.*\}'  # Environment variable placeholders
     '{{.*}}'    # Template placeholders
+
+    # Made-up values in our tests and templates, each in full
+    'postgres://secretuser:DSN-PASSWORD@db\.example/app'
+    'postgres://u:p4ss@h:5432/db'
+    'AKIAIOSFODNN7EXAMPLE'
+    'PRIVATE KEY-----(\\n)?MIIabc'
+    '"(s3cret-token-value-9f3a|super-secret-value|your-password|hunter2|canary-r|canary-1|literal-pa55)"'
+    'YOUR_PRIVATE_KEY_HERE'
+    'redis://\[\^:\]' # the pattern above
+    '"(change-me-in-production|insecure-password|securepassword|password123)"'
+    'password = "required"`, `password = 123456`'
 )
 
 # File extensions to skip
@@ -154,7 +165,7 @@ should_skip_file() {
     done
     
     # Check if file is binary
-    if file "${file}" | grep -q "binary\|data\|executable"; then
+    if ! grep -Iq "" "${file}"; then
         return 0
     fi
     
@@ -166,7 +177,7 @@ is_allowed_match() {
     local line="$1"
     
     for pattern in "${ALLOWED_PATTERNS[@]}"; do
-        if echo "${line}" | grep -qiE "${pattern}"; then
+        if echo "${line}" | grep -qiE -e "${pattern}"; then
             return 0
         fi
     done
@@ -184,10 +195,15 @@ scan_file() {
         return 0
     fi
     
+    # Most files match nothing: one search for all patterns is enough.
+    if ! grep -qE -f <(printf '%s\n' "${SECRET_PATTERNS[@]}") "${file}"; then
+        return 0
+    fi
+
     # Scan for each pattern
     for pattern in "${SECRET_PATTERNS[@]}"; do
         # Use grep with line numbers
-        matches=$(grep -nE "${pattern}" "${file}" 2>/dev/null || true)
+        matches=$(grep -nE -e "${pattern}" "${file}" 2>/dev/null || true)
         
         if [[ -n "${matches}" ]]; then
             while IFS= read -r match; do
@@ -201,7 +217,7 @@ scan_file() {
                         found_in_file=1
                     fi
                     echo -e "  Line ${line_num}: ${YELLOW}${line_content:0:100}${NC}"
-                    ((SECRETS_FOUND++))
+                    SECRETS_FOUND=$((SECRETS_FOUND + 1))
                 fi
             done <<< "${matches}"
         fi
@@ -221,7 +237,7 @@ main() {
     echo ""
     
     for file in "${FILES_TO_SCAN[@]}"; do
-        scan_file "${file}"
+        scan_file "${file}" || true # go on, to list every file
     done
     
     # Summary
