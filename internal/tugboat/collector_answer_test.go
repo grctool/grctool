@@ -4,6 +4,7 @@
 package tugboat
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -26,7 +27,8 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"success":true,"task":{"status":"open"}}`, `200 {"success":true,"results":[{"success":"true"}]}`,
 			`200 {"status":"accepted","message":"File accepted successfully. Errors: 0"}`, `200 {"success":true,"message":"errors: none"}`,
 			`200 {"success":true,"message":"accepted: 1, failed: 0"}`, `200 {"status":"accepted","message":"Errors: 0 of 10"}`, `200 {"status":"accepted","message":"Errors: 0 / 10"}`,
-			`200 {"status":"accepted","message":"Errors: 0 (0%)"}`, `200 {"status":"accepted","message":"Errors: 0 warnings: 0"}`, `200 {"status":"accepted","message":"Errors: 0 failures: 0 rejected: 0"}`, `200 {"success":true,"message":"Stored without errors. Failures: 0."}`,
+			`200 {"status":"accepted","message":"Errors: 0 (0%)"}`, `200 {"status":"accepted","message":"Errors: 0 of 10 (0.0%)"}`,
+			`200 {"success":true,"message":"0 errors. File accepted: 1 of 1"}`, `200 {"success":true,"message":"File accepted\nErrors: none\nRejected: 0"}`, `200 {"status":"accepted","message":"Errors: 0 warnings: 0"}`, `200 {"status":"accepted","message":"Errors: 0 failures: 0 rejected: 0"}`, `200 {"success":true,"message":"Stored without errors. Failures: 0."}`,
 			`201 {"id":7}`, `201 {}`, `201 {"id":7,"error":null,"message":""}`,
 		},
 		collectorRejected: {
@@ -48,6 +50,11 @@ func TestReadCollectorAnswer(t *testing.T) {
 			`200 {"status":"accepted","message":"Errors: 0, rejected: 2"}`, `200 {"status":"accepted","message":"Errors: 0, failures: 2"}`,
 			`200 {"status":"accepted","message":"Errors: 0 rejected: 2"}`, `200 {"success":true,"message":"10 errors"}`, `200 {"success":true,"message":"Errors: 3 of 10"}`,
 			`200 {"success":true,"results":[{"message":"Errors: no matching task"}]}`,
+			`200 {"status":"accepted","message":"Warnings: 0 Errors: 0 of 10 Rejected: 2"}`, `200 {"status":"accepted","message":"WARNINGS: 0 ERRORS: 0 OF 10 ERRORS: 3 OF 10"}`,
+			`200 {"status":"accepted","message":"Errors: 0 Failed: no space: disk full"}`, `200 {"status":"accepted","message":"Errors: no access: upload blocked"}`,
+			`200 {"status":"accepted","message":"Errors: 0 of 10. Files accepted: 0 of 10."}`, `200 {"success":true,"message":"0 of 10 files accepted"}`,
+			`200 {"status":"accepted","message":"Errors: 0 of 10 (20%)"}`, `200 {"success":true,"message":"Errors: 0.5%"}`, `200 {"success":true,"message":"Errors: 0 - 3"}`,
+			`200 {"success":true,"message":"Errors: 0 Warnings: 0 rejected"}`, `200 {"success":true,"message":"No files were received"}`,
 			`200 {"success":true,"results":[{"status":"in_progress"}]}`, `200 {"success":true,"results":[{"status":"cancelled"}]}`,
 			`200 {"success":true,"results":[{"status":"HELD"}]}`, `200 {"success":true,"message":"upload in progress"}`,
 			`202 `, `202 {"success":true}`, `202 {"success":false}`, `202 {"success":false,"status":"pending"}`, `202 rejected`,
@@ -89,4 +96,31 @@ func TestCollectorRulesAreInTheSpec(t *testing.T) {
 		fmt.Fprintf(&table, "| %s | %s |\n", rule.answer, rule.outcome)
 	}
 	assert.Contains(t, string(spec), table.String())
+}
+
+// Every failure in a message must show, whatever counts stand around it.
+func TestReadCollectorAnswer_NoCountHidesAFailure(t *testing.T) {
+	t.Parallel()
+	zero := []string{"", "Errors: 0", "warnings = 0", "ERRORS: 0 of 10", "Errors: 0 / 10 (0%)", "Failures: none", "no errors", "0 failed", "Accepted: 1"}
+	bad := []string{"Rejected: 2", "ERRORS: 3 OF 10", "Failed: no space: disk full", "failed", "2 rejected", "validationFailed", "Errors: 1 (10%)", "Accepted: 0", "Rejected = 10", "not stored", "pending: 1"}
+	for _, between := range []string{" ", ", ", ". ", "; ", "\n", "\r\n", " | ", "\t"} {
+		for _, before := range zero {
+			for _, failure := range bad {
+				for _, after := range zero {
+					message := strings.TrimSpace(strings.Join([]string{before, failure, after}, between))
+					body, err := json.Marshal(map[string]any{"status": "accepted", "message": message})
+					require.NoError(t, err)
+					assert.Equal(t, collectorUnknown, readCollectorAnswer(200, string(body), true).outcome(), "%q", message)
+				}
+			}
+			for _, after := range zero {
+				if between == " " || between == "\t" {
+					continue // Without a mark between them some stay unknown, which is safe.
+				}
+				body, err := json.Marshal(map[string]any{"status": "accepted", "message": "File accepted" + between + before + between + after})
+				require.NoError(t, err)
+				assert.Equal(t, collectorAccepted, readCollectorAnswer(200, string(body), true).outcome(), "%s", body)
+			}
+		}
+	}
 }

@@ -232,14 +232,70 @@ func (a *collectorAnswer) word(text string) {
 }
 
 var (
-	wordInWord = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
-	// A count of nothing, such as "errors: 0" or "no errors", is no doubt. It
-	// stands for its own word only: "errors: 0, rejected: 2" has a doubt, and so
-	// has "rejected: 0 rows accepted" or "errors: no matching task".
-	doubtWord  = `(?:` + strings.Join(collectorDoubts, "|") + `)`
-	noneAfter  = regexp.MustCompile(`\b` + doubtWord + `\s*[:=]\s*(?:0|zero|none|no)(?:\s*(?:of|/|out of)\s*\d+)?(?:\s*\(0%\))?\s*($|\s\p{L}+\s*[:=]|[,;|)\]\n]|\.(?:\s|$))`)
-	noneBefore = regexp.MustCompile(`\b(?:0|zero|no|without)[ \t]+` + doubtWord + `\b`)
+	wordInWord    = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
+	sentenceToken = regexp.MustCompile(`\d+(?:[.,]\d+)*%?|\p{L}+|\n|[^\s\p{L}\d]`)
+	zeroNumber    = regexp.MustCompile(`^0+(?:[.,]0+)*%?$`)
 )
+
+// countWords are the tokens of a message, in lower case: words, numbers, marks
+// and line ends.
+type countWords []string
+
+func (w countWords) is(i int, tokens ...string) bool {
+	return i >= 0 && i < len(w) && slices.Contains(tokens, w[i])
+}
+
+func (w countWords) matches(i int, what *regexp.Regexp) bool {
+	return i >= 0 && i < len(w) && what.MatchString(w[i])
+}
+
+func (w countWords) number(i int) bool { return i >= 0 && i < len(w) && unicode.IsDigit(rune(w[i][0])) }
+
+// ends reports whether a statement ends before token i.
+func (w countWords) ends(i int) bool {
+	return i >= len(w) || w.is(i, ",", ";", "|", ")", "]", "}", ".", "!", "\n")
+}
+
+// label reports whether token i is a name with a value after it.
+func (w countWords) label(i int) bool { return w.is(i+1, ":", "=") }
+
+// none reports whether the word at i is said to have happened not once, as in
+// "errors: 0", "errors: 0 of 10 (0%) warnings: 1" or "no errors". The count
+// belongs to this word only. What is not plainly so is not: "rejected: 0 rows
+// accepted", "errors: no matching task", "warnings: 0 rejected: 2".
+func (w countWords) none(i int) bool {
+	if !w.label(i) {
+		return w.is(i-1, "no", "without", "zero", "0") && !w.is(i-2, ":", "=")
+	}
+	next := i + 3
+	if !w.matches(i+2, zeroNumber) {
+		return w.is(i+2, "none", "no", "zero") && w.ends(next)
+	}
+	if w.is(next, "out") && w.is(next+1, "of") {
+		next++
+	}
+	if w.is(next, "of", "/") && w.number(next+1) {
+		next += 2
+	}
+	if w.is(next, "(") && w.matches(next+1, zeroNumber) && w.is(next+2, ")") {
+		next += 3
+	}
+	return w.ends(next) || w.label(next) && unicode.IsLetter([]rune(w[next])[0])
+}
+
+// nothing reports whether a good word at i is about nothing: "accepted: 0", or
+// "0 of 10 files accepted".
+func (w countWords) nothing(i int) bool {
+	if w.label(i) && (w.matches(i+2, zeroNumber) || w.is(i+2, "no", "none", "zero", "false")) {
+		return true
+	}
+	for back := i - 1; back >= 0 && !w.ends(back) && !w.is(back, ":", "="); back-- {
+		if w.matches(back, zeroNumber) || w.is(back, "no", "none", "zero") {
+			return true
+		}
+	}
+	return false
+}
 
 // sentence reads a message, or an answer that is only text.
 func (a *collectorAnswer) sentence(text string) {
@@ -251,13 +307,9 @@ func (a *collectorAnswer) sentence(text string) {
 		a.unclear = slices.Contains(collectorWaiting, words[0])
 	}
 	// A word such as validationFailed is two.
-	lower = strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2"))
-	for range 2 { // A match takes the next label, "errors: 0 failures: 0".
-		lower = noneAfter.ReplaceAllString(lower, "$1")
-	}
-	lower = noneBefore.ReplaceAllString(lower, "")
-	for _, word := range strings.FieldsFunc(lower, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		a.doubts = a.doubts || slices.Contains(collectorDoubts, word)
+	tokens := countWords(sentenceToken.FindAllString(strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2")), -1))
+	for i, word := range tokens {
+		a.doubts = a.doubts || slices.Contains(collectorDoubts, word) && !tokens.none(i) || slices.Contains(collectorYes, word) && tokens.nothing(i)
 	}
 }
 
