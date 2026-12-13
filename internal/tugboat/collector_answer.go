@@ -64,7 +64,8 @@ var (
 	collectorNeutral = []string{"open", "active", "enabled"}
 	// Words in a sentence that keep a success from being clear.
 	collectorDoubts = slices.Concat([]string{"not", "cannot", "unable", "cancelled", "canceled", "aborted", "incomplete", "partial", "partially",
-		"failures", "fail", "fails", "reject", "rejection", "rejections", "dropped", "skipped", "ignored", "discarded", "blocked", "lost", "missing"}, collectorNo, collectorWaiting)
+		"failures", "fail", "fails", "reject", "rejection", "rejections", "dropped", "skipped", "ignored", "discarded", "blocked", "lost", "missing",
+		"nothing", "timed", "timeout", "expired", "quarantined", "infected", "corrupt", "corrupted", "unsupported", "unauthorized", "forbidden", "conflict"}, collectorNo, collectorWaiting)
 )
 
 // collectorAnswer is what an answer says. A field can be there more than once.
@@ -237,7 +238,7 @@ func (a *collectorAnswer) word(text string) {
 // is made of the phrases below. Anything else in it, also a word they do not
 // know, leaves the answer unknown.
 const (
-	countThing = `(?:files?|documents?|rows?|records?|uploads?)`
+	countThing = `(?:counts?|files?|documents?|rows?|records?|uploads?)`
 	countBad   = `(?:errors?|failures?|failed|rejected|rejections?|invalid|skipped|dropped|warnings?)`
 	countGood  = `(?:accepted|received|created|submitted|completed?|succeeded|successful|stored|saved|processed|uploaded)`
 	countZero  = `0+(?:[.,]0+)*%?`
@@ -258,23 +259,28 @@ const (
 var (
 	wordInWord    = regexp.MustCompile(`(\p{Ll})(\p{Lu})`)
 	sentenceToken = regexp.MustCompile(`\d+(?:[.,]\d+)*%?|\p{L}+|\n|[^\s\p{L}\d]`)
-	harmless      = regexp.MustCompile(`^(?:` + countPair + `(?: ` + countPair + `)*|` + countPraise + `|` + countNone + `)$`)
+	harmless      = regexp.MustCompile(`^(?:` + countPair + `(?: ` + countPair + `)*(?: (?:no|zero|0) ` + countBad + `)?|` + countPraise + `|` + countNone + `)$`)
 	// "8 of 10" and "8/10", but not a date.
 	partOfTotal = regexp.MustCompile(`(?:^|[^\d/])(\d+) ?(?:(?:out )?of|/) ?(\d+)(?:[^\d/]|$)`)
 	// A lone zero, not one in a time, a version or an ID.
 	nothingDone = regexp.MustCompile(`(?:^|[^\w.:-]|\D:)0+(?:[.,]0+)?%?(?:[^\w:-]|$)|\b(?:no|none|zero|false)\b`)
-	goodWord    = regexp.MustCompile(`\b(?:` + countGood + `|success|ok)\b`)
+	goodWord    = regexp.MustCompile(`^(?:` + countGood + `|success|ok)$`)
 )
 
 // doubtful reports whether a message keeps a success from being clear.
 func doubtful(text string) bool {
-	// A word such as validationFailed is two.
-	text = strings.ToLower(wordInWord.ReplaceAllString(text, "$1 $2"))
+	// A word such as validationFailed or files_accepted is two.
+	text = strings.ToLower(strings.ReplaceAll(wordInWord.ReplaceAllString(text, "$1 $2"), "_", " "))
 	tokens := sentenceToken.FindAllString(text, -1)
-	suspect := nothingDone.MatchString(text) && goodWord.MatchString(text) ||
+	suspect := nothingDone.MatchString(text) && slices.ContainsFunc(tokens, goodWord.MatchString) ||
 		slices.ContainsFunc(tokens, func(token string) bool { return slices.Contains(collectorDoubts, token) })
-	for _, part := range partOfTotal.FindAllStringSubmatch(text, -1) {
-		suspect = suspect || part[1] != part[2]
+	for rest := text; ; {
+		part := partOfTotal.FindStringSubmatchIndex(rest)
+		if part == nil {
+			break
+		}
+		suspect = suspect || rest[part[2]:part[3]] != rest[part[4]:part[5]]
+		rest = rest[part[5]:] // The mark after a total can be the one before the next.
 	}
 	if !suspect {
 		return false
