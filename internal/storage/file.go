@@ -55,15 +55,18 @@ func NewFileStorage(baseDir string) (*FileStorage, error) {
 }
 
 // resolvePath joins baseDir, collection, and id into the final entity file path
-// and rejects any result that escapes baseDir after cleaning. Collections and IDs
-// carry provider- and user-supplied data, so traversal must never reach the
-// filesystem outside the storage root even if a caller skips ID validation.
+// and rejects any result that escapes the collection directory after cleaning.
+// Collections carry configuration-supplied data and may legitimately point
+// outside baseDir (for example a custom policies_json next to data_dir), so the
+// collection directory—not baseDir—is the containment boundary. IDs carry
+// provider- and user-supplied data and must never traverse out of it even if a
+// caller skips ID validation.
 func (fs *FileStorage) resolvePath(collection, id string) (string, error) {
-	base := filepath.Clean(fs.baseDir)
-	path := filepath.Clean(filepath.Join(base, collection, id+".json"))
-	rel, err := filepath.Rel(base, path)
+	collectionDir := filepath.Clean(filepath.Join(fs.baseDir, collection))
+	path := filepath.Clean(filepath.Join(collectionDir, id+".json"))
+	rel, err := filepath.Rel(collectionDir, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("storage path %q escapes storage root %q", path, base)
+		return "", fmt.Errorf("storage path %q escapes collection directory %q", path, collectionDir)
 	}
 	return path, nil
 }

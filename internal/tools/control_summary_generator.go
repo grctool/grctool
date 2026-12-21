@@ -31,6 +31,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/templates"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // ControlSummaryGeneratorTool provides control summary generation capabilities
@@ -347,6 +348,15 @@ func (csgt *ControlSummaryGeneratorTool) structuredSummary(task *domain.Evidence
 
 // saveSummaryToFile saves the generated summary to a file
 func (csgt *ControlSummaryGeneratorTool) saveSummaryToFile(summaryText string, task *domain.EvidenceTask, control *domain.Control) (string, error) {
+	// Reference ID and control ID are interpolated into the filename unchanged;
+	// reject anything that is not a single local path element.
+	if err := utils.ValidateFilenameComponent(task.ReferenceID); err != nil {
+		return "", fmt.Errorf("evidence task reference_id: %w", err)
+	}
+	if err := utils.ValidateFilenameComponent(control.ID); err != nil {
+		return "", fmt.Errorf("control id: %w", err)
+	}
+
 	// Create filename with task reference, control ID, and sanitized names
 	interpolatorConfig := interpolation.InterpolatorConfig{
 		Variables:         csgt.config.Interpolation.GetFlatVariables(),

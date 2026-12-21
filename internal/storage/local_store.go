@@ -289,6 +289,9 @@ func (lds *LocalDataStore) GetEvidenceTaskByExternalID(provider, externalID stri
 
 // Policy operations
 func (lds *LocalDataStore) SavePolicy(policy *domain.Policy) error {
+	if err := validateEntityIDs("policy", policy.ReferenceID, policy.ID); err != nil {
+		return err
+	}
 	filename := lds.filenameGenerator.GenerateFilename(
 		policy.ReferenceID,
 		policy.ID,
@@ -369,6 +372,9 @@ func (lds *LocalDataStore) GetPolicySummary() (*domain.PolicySummary, error) {
 
 // Control operations
 func (lds *LocalDataStore) SaveControl(control *domain.Control) error {
+	if err := validateEntityIDs("control", control.ReferenceID, control.ID); err != nil {
+		return err
+	}
 	filename := lds.filenameGenerator.GenerateFilename(
 		control.ReferenceID,
 		control.ID,
@@ -453,6 +459,9 @@ func (lds *LocalDataStore) GetControlSummary() (*domain.ControlSummary, error) {
 
 // Evidence task operations
 func (lds *LocalDataStore) SaveEvidenceTask(task *domain.EvidenceTask) error {
+	if err := validateEntityIDs("evidence task", task.ReferenceID, task.ID); err != nil {
+		return err
+	}
 	filename := lds.filenameGenerator.GenerateFilename(
 		task.ReferenceID,
 		task.ID,
