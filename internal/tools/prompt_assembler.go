@@ -32,6 +32,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/templates"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // PromptAssemblerTool provides evidence prompt generation capabilities
@@ -432,6 +433,15 @@ func (pat *PromptAssemblerTool) generateBasicPrompt(context *models.EvidenceCont
 
 // savePromptToFile saves the generated prompt to a file
 func (pat *PromptAssemblerTool) savePromptToFile(promptText string, task *domain.EvidenceTask, outputFormat string) (string, error) {
+	// Reference ID and task ID are interpolated into the filename unchanged;
+	// reject anything that is not a single local path element.
+	if err := utils.ValidateFilenameComponent(task.ReferenceID); err != nil {
+		return "", fmt.Errorf("evidence task reference_id: %w", err)
+	}
+	if err := utils.ValidateFilenameComponent(task.ID); err != nil {
+		return "", fmt.Errorf("evidence task id: %w", err)
+	}
+
 	// Create filename with reference ID, task ID, and sanitized name
 	interpolatorConfig := interpolation.InterpolatorConfig{
 		Variables:         pat.config.Interpolation.GetFlatVariables(),

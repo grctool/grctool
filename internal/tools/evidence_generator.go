@@ -645,6 +645,12 @@ func (e *EvidenceGeneratorTool) saveEvidenceToFile(result *EvidenceGenerationRes
 		ext = ".csv"
 	}
 
+	// The task ID is interpolated into the filename unchanged; stored IDs are
+	// validated on save, but reject traversal here too as a backstop.
+	if err := utils.ValidateFilenameComponent(result.TaskID); err != nil {
+		return "", fmt.Errorf("evidence task id: %w", err)
+	}
+
 	filename := fmt.Sprintf("evidence_task_%s_%s%s",
 		result.TaskID,
 		result.GeneratedAt.Format("20060102_150405"),
