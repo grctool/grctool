@@ -70,7 +70,9 @@ var logoutCmd = &cobra.Command{
 	Short: "Remove stored Tugboat Logic credentials",
 	Long: `Remove stored Tugboat Logic credentials from the configuration file.
 
-This will clear the stored authentication cookies and tokens.`,
+This will clear the stored authentication cookies and tokens, including any
+bearer tokens cached by the auth providers under the configured auth cache
+directory.`,
 	RunE: runLogout,
 }
 
@@ -175,6 +177,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			cmd.Println("No configuration file found. Nothing to logout from.")
+			clearProviderAuthCaches(cmd, configPath, nil)
 			return nil
 		}
 		return fmt.Errorf("failed to read config file: %w", err)
@@ -190,23 +193,106 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	if leftover > 0 {
 		return fmt.Errorf("logout left %d stored credential field(s) in %s; they were not removed", leftover, configPath)
 	}
-	if removed == 0 {
+
+	if removed > 0 {
+		updatedData, err := yaml.Marshal(configData)
+		if err != nil {
+			return fmt.Errorf("failed to marshal config: %w", err)
+		}
+		if err := writeSecureConfig(configPath, updatedData); err != nil {
+			return err
+		}
+		cmd.Println("✅ Logged out successfully!")
+		cmd.Printf("🔒 Credentials removed from: %s\n", configPath)
+	} else {
 		cmd.Println("No stored credentials were found.")
 		cmd.Printf("Nothing was removed from: %s\n", configPath)
-		return nil
 	}
 
-	updatedData, err := yaml.Marshal(configData)
-	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
-	}
-	if err := writeSecureConfig(configPath, updatedData); err != nil {
-		return err
-	}
-
-	cmd.Println("✅ Logged out successfully!")
-	cmd.Printf("🔒 Credentials removed from: %s\n", configPath)
+	clearProviderAuthCaches(cmd, configPath, configData)
 	return nil
+}
+
+// getSharedAuthProviders is indirected through a variable so tests can pin
+// the direct-removal fallback regardless of global registry state.
+var getSharedAuthProviders = tools.GetSharedAuthProviders
+
+// providerAuthCacheFiles are the token cache files written by the auth
+// providers next to the configured auth cache directory.
+var providerAuthCacheFiles = []string{"tugboat_auth.json", "github_auth.json"}
+
+// clearProviderAuthCaches removes cached bearer tokens written by the auth
+// providers, so logging out invalidates sessions stored outside the config
+// file. Missing cache files are normal and are skipped silently.
+func clearProviderAuthCaches(cmd *cobra.Command, configPath string, configData map[string]interface{}) {
+	log := logger.WithComponent("auth-logout")
+
+	if shared := getSharedAuthProviders(); shared != nil {
+		for _, provider := range []auth.AuthProvider{shared.Tugboat, shared.GitHub} {
+			if provider == nil {
+				continue
+			}
+			if err := provider.ClearAuth(); err != nil {
+				log.Warn("Failed to clear provider auth cache",
+					logger.Operation("clear_auth_caches"),
+					logger.Field{Key: "provider", Value: provider.Name()},
+					logger.Error(err))
+			}
+		}
+		cmd.Println("🧹 Provider auth caches cleared.")
+		return
+	}
+
+	dir := authCacheDir(configPath, configData)
+	var removed []string
+	for _, name := range providerAuthCacheFiles {
+		path := filepath.Join(dir, name)
+		switch err := os.Remove(path); {
+		case err == nil:
+			removed = append(removed, name)
+		case !os.IsNotExist(err):
+			log.Warn("Failed to remove provider auth cache file",
+				logger.Operation("clear_auth_caches"),
+				logger.Field{Key: "path", Value: path},
+				logger.Error(err))
+			cmd.PrintErrf("⚠️  Failed to remove auth cache file %s: %v\n", path, err)
+		}
+	}
+	if len(removed) > 0 {
+		cmd.Printf("🧹 Cached auth tokens removed: %s\n", strings.Join(removed, ", "))
+	} else {
+		cmd.Println("No cached auth tokens found.")
+	}
+}
+
+// authCacheDir resolves the directory holding cached provider token files.
+// It mirrors the defaults applied during config validation: auth.cache_dir
+// falls back to <storage.cache_dir>/auth and storage.cache_dir to ./.cache,
+// with relative paths resolved against the config file location.
+func authCacheDir(configPath string, configData map[string]interface{}) string {
+	dir := ""
+	base := ""
+	if configData != nil {
+		if authSection, ok := configData["auth"].(map[string]interface{}); ok {
+			dir, _ = authSection["cache_dir"].(string)
+		}
+		if storage, ok := configData["storage"].(map[string]interface{}); ok {
+			base, _ = storage["cache_dir"].(string)
+		}
+	}
+	if dir = strings.TrimSpace(dir); dir == "" {
+		if base = strings.TrimSpace(base); base == "" {
+			base = "./.cache"
+		}
+		dir = filepath.Join(base, "auth")
+	}
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	if _, err := os.Stat(configPath); err == nil {
+		return filepath.Join(filepath.Dir(configPath), dir)
+	}
+	return dir
 }
 
 // credentialFields are removed by logout. auth_expires is cleared with the

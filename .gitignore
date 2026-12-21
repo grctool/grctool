@@ -52,6 +52,9 @@ mutation-reports/
 **/.audit/
 internal/services/docs/
 
+# Tool runtime caches written beside the config (auth tokens, performance cache)
+.cache/
+
 # Test fixture generated data
 test/fixtures/e2e/local_data/
 test/fixtures/e2e/.cache/
