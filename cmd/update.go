@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -301,9 +302,9 @@ func stageInstaller(body io.Reader) (string, error) {
 // compareVersions compares two semantic version strings
 // Returns: -1 if v1 < v2, 0 if v1 == v2, 1 if v1 > v2
 func compareVersions(v1, v2 string) int {
-	// Simple lexicographic comparison
-	// For more robust comparison, could use github.com/hashicorp/go-version
-	// but keeping dependencies minimal
+	// Compare each dotted component numerically so digit-width crossings rank
+	// correctly ("0.1.10" > "0.1.9"). Odd tags with non-numeric components keep
+	// the previous lenient string order.
 
 	// Strip 'v' prefix if present
 	v1 = strings.TrimPrefix(v1, "v")
@@ -337,6 +338,18 @@ func compareVersions(v1, v2 string) int {
 		// Remove any pre-release suffixes (e.g., "1-beta")
 		p1 = strings.Split(p1, "-")[0]
 		p2 = strings.Split(p2, "-")[0]
+
+		n1, err1 := strconv.Atoi(p1)
+		n2, err2 := strconv.Atoi(p2)
+		if err1 == nil && err2 == nil {
+			if n1 != n2 {
+				if n1 < n2 {
+					return -1
+				}
+				return 1
+			}
+			continue
+		}
 
 		if p1 < p2 {
 			return -1

@@ -116,6 +116,32 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
+// Security triage finding 3: components must compare numerically so that
+// digit-width crossings rank correctly (0.1.10 > 0.1.9).
+func TestCompareVersionsDigitWidth(t *testing.T) {
+	tests := map[string]struct {
+		v1       string
+		v2       string
+		expected int
+	}{
+		"audit case 0.1.9 vs 0.1.10":        {v1: "0.1.9", v2: "0.1.10", expected: -1},
+		"audit case reversed":               {v1: "0.1.10", v2: "0.1.9", expected: 1},
+		"bug-audit case 0.9.0 vs 0.10.0":    {v1: "0.9.0", v2: "0.10.0", expected: -1},
+		"bare parts 99 vs 100":              {v1: "99", v2: "100", expected: -1},
+		"middle part crossing":              {v1: "1.99.0", v2: "1.100.0", expected: -1},
+		"leading zeros compare numerically": {v1: "0.1.09", v2: "0.1.10", expected: -1},
+		"equal wide versions":               {v1: "0.1.10", v2: "0.1.10", expected: 0},
+		"non-numeric keeps string order":    {v1: "1.0.x", v2: "1.0.2", expected: 1},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			result := compareVersions(tt.v1, tt.v2)
+			require.Equal(t, tt.expected, result, "compareVersions(%q, %q)", tt.v1, tt.v2)
+		})
+	}
+}
+
 func TestUpdateCommand(t *testing.T) {
 	// Test that commands are registered
 	if updateCmd == nil {
