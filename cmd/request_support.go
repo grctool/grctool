@@ -51,7 +51,6 @@ func loadRequestContext() (*config.Config, *storage.Storage, requests.Catalog, [
 		}
 		tasks = append(tasks, requests.Task{Reference: ref, ID: task.ID, ExternalIDs: task.ExternalIDs, Name: task.Name, Interval: task.CollectionInterval})
 	}
-	cat.Canonicalize(tasks)
 	return cfg, store, cat, tasks, nil
 }
 

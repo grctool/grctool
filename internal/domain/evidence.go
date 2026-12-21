@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -493,12 +492,12 @@ func NextDue(lastCollected *time.Time, interval string) *time.Time {
 		due = lastCollected.AddDate(0, 3, 0)
 	case "month", "monthly":
 		due = lastCollected.AddDate(0, 1, 0)
+	case "half", "six_month", "semi-annual", "semiannual":
+		due = lastCollected.AddDate(0, 6, 0)
 	case "week", "weekly":
 		due = lastCollected.AddDate(0, 0, 7)
 	case "day", "daily":
 		due = lastCollected.AddDate(0, 0, 1)
-	case "half", "six_month", "semi-annual", "semiannual":
-		due = lastCollected.AddDate(0, 6, 0)
 	default:
 		return nil
 	}
@@ -516,9 +515,9 @@ func (et *EvidenceTask) GetPriority() string {
 // AssignPriority derives priority from collection interval
 func (et *EvidenceTask) AssignPriority() string {
 	switch strings.ToLower(et.CollectionInterval) {
-	case "year", "annual", "annually":
+	case "year":
 		et.Priority = "low"
-	case "quarter", "quarterly":
+	case "quarter":
 		et.Priority = "medium"
 	case "month", "week":
 		et.Priority = "high"
@@ -593,50 +592,4 @@ func containsAny(text string, keywords []string) bool {
 		}
 	}
 	return false
-}
-
-// EvidenceWindowFor returns the shared current window label for a collection interval.
-func EvidenceWindowFor(interval string, now time.Time) (string, error) {
-	now = now.UTC()
-	switch strings.ToLower(strings.TrimSpace(interval)) {
-	case "quarter", "quarterly":
-		return fmt.Sprintf("%04d-Q%d", now.Year(), (int(now.Month())-1)/3+1), nil
-	case "year", "annual", "annually":
-		return fmt.Sprintf("%04d", now.Year()), nil
-	case "month", "monthly":
-		return fmt.Sprintf("%04d-%02d", now.Year(), now.Month()), nil
-	case "half", "six_month", "semi-annual", "semiannual":
-		half := 1
-		if now.Month() >= time.July {
-			half = 2
-		}
-		return fmt.Sprintf("%04d-H%d", now.Year(), half), nil
-	case "week", "weekly":
-		return "", fmt.Errorf("weekly collection has no window label")
-	default:
-		return "", fmt.Errorf("unrecognized collection interval %q", interval)
-	}
-}
-
-var evidenceWindowLabel = regexp.MustCompile(`^(\d{4})(?:-(?:Q([1-4])|H([12])|(0[1-9]|1[0-2])))?$`)
-
-// EvidenceWindowDates returns the first and last day of a window label, both at
-// midnight UTC.
-func EvidenceWindowDates(label string) (first, last time.Time, ok bool) {
-	m := evidenceWindowLabel.FindStringSubmatch(label)
-	if m == nil {
-		return time.Time{}, time.Time{}, false
-	}
-	number := func(s string) int { n, _ := strconv.Atoi(s); return n }
-	month, months := 1, 12
-	switch {
-	case m[2] != "":
-		month, months = 3*number(m[2])-2, 3
-	case m[3] != "":
-		month, months = 6*number(m[3])-5, 6
-	case m[4] != "":
-		month, months = number(m[4]), 1
-	}
-	first = time.Date(number(m[1]), time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	return first, first.AddDate(0, months, -1), true
 }

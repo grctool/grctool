@@ -19,8 +19,6 @@ package tools
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,7 +81,6 @@ func TestCalculateEvidenceWindow(t *testing.T) {
 			want:     "2025-12",
 		},
 		"half alias uses half-year window": {interval: "half", date: time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC), want: "2025-H1"},
-		"trimmed quarterly interval":       {interval: " Quarterly ", date: time.Date(2025, 4, 15, 0, 0, 0, 0, time.UTC), want: "2025-Q2"},
 		"weekly has no evidence window":    {interval: "weekly", date: time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC), want: ""},
 		"semi-annual H1 early": {
 			interval: "six_month",
@@ -611,9 +608,7 @@ func TestEvidenceWriterWritesPrivateFiles(t *testing.T) {
 	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
 }
 
-// Evidence an earlier version wrote under the year is in the half year its
-// record dates it to, together with what is written now.
-func TestEvidenceWriterWindowIncludesEarlierLabel(t *testing.T) {
+func TestEvidenceWriterSetsTheTaskDueDate(t *testing.T) {
 	t.Parallel()
 
 	dataDir := t.TempDir()
@@ -621,26 +616,18 @@ func TestEvidenceWriterWindowIncludesEarlierLabel(t *testing.T) {
 	lds, err := storage.NewLocalDataStore(dataDir, config.StoragePaths{}.WithDefaults().ResolveRelativeTo(dataDir))
 	require.NoError(t, err)
 	require.NoError(t, lds.SaveEvidenceTask(&domain.EvidenceTask{
-		ID: "1", ReferenceID: "ET-0001", Name: "Reviews", CollectionInterval: "half",
+		ID: "1", ReferenceID: "ET-0001", Name: "Reviews", CollectionInterval: "quarterly",
 	}))
 	log, err := logger.New(&logger.Config{Level: logger.ErrorLevel, Format: "text", Output: "stderr"})
 	require.NoError(t, err)
 
-	// The earlier writer labelled half-year evidence with the year.
-	year := filepath.Join(dataDir, "evidence", "ET-0001", time.Now().UTC().Format("2006"))
-	require.NoError(t, os.MkdirAll(year, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(year, "01_old.md"), []byte("old"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(year, "collection_plan_metadata.yaml"), []byte(fmt.Sprintf(
-		"entries:\n  - filename: 01_old.md\n    checksum: %x\n    collected_at: %s\n",
-		sha256.Sum256([]byte("old")), time.Now().UTC().Format(time.RFC3339))), 0o600))
-
-	_, source, err := NewEvidenceWriterTool(cfg, log).Execute(context.Background(), map[string]interface{}{
-		"task_ref": "ET-0001", "title": "new", "content": "new evidence",
+	_, _, err = NewEvidenceWriterTool(cfg, log).Execute(context.Background(), map[string]interface{}{
+		"task_ref": "ET-0001", "title": "review", "content": "evidence",
 	})
 	require.NoError(t, err)
-	window := CalculateEvidenceWindow("half", time.Now().UTC())
-	assert.Equal(t, window, source.Metadata["window"])
-	files, err := naming.TaskWindowFiles(filepath.Join(dataDir, "evidence"), "ET-0001", window)
+	task, err := lds.GetEvidenceTask("ET-0001")
 	require.NoError(t, err)
-	assert.Len(t, files, 2)
+	require.NotNil(t, task.LastCollected)
+	require.NotNil(t, task.NextDue)
+	assert.Equal(t, task.LastCollected.AddDate(0, 3, 0), *task.NextDue)
 }

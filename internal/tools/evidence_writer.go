@@ -35,6 +35,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/storage"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -267,7 +268,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 
 	// Calculate evidence window
-	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now().UTC())
+	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now())
 	if window == "" {
 		return "", nil, fmt.Errorf("unsupported collection interval %q", task.CollectionInterval)
 	}
@@ -448,14 +449,14 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		FormatCompleteness(plan.Completeness)+" complete")
 
 	collectedAt := time.Now().UTC()
-	latest, scheduleErr := ewt.dataStore.GetEvidenceTask(task.ReferenceID)
-	if scheduleErr == nil {
+	latest, err := ewt.dataStore.GetEvidenceTask(task.ReferenceID)
+	if err == nil {
 		latest.LastCollected = &collectedAt
 		latest.NextDue = domain.NextDue(&collectedAt, latest.CollectionInterval)
-		scheduleErr = ewt.dataStore.SaveEvidenceTask(latest)
+		err = ewt.dataStore.SaveEvidenceTask(latest)
 	}
-	if scheduleErr != nil {
-		return "", nil, fmt.Errorf("evidence was written but task schedule could not be updated: %w", scheduleErr)
+	if err != nil {
+		return "", nil, fmt.Errorf("evidence was written but task schedule could not be updated: %w", err)
 	}
 
 	ewt.logger.Info("Evidence written successfully",
@@ -569,7 +570,7 @@ func (ewt *EvidenceWriterTool) formatSource(sourceType, sourceLocation string) s
 // CalculateEvidenceWindow determines the window for a given interval and date
 // Pure function - no side effects, easily testable
 func CalculateEvidenceWindow(interval string, date time.Time) string {
-	window, _ := domain.EvidenceWindowFor(interval, date)
+	window, _ := requests.WindowFor(interval, date)
 	return window
 }
 

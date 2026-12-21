@@ -18,8 +18,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/grctool/grctool/internal/domain"
 )
 
 // Where a window file is.
@@ -37,8 +35,6 @@ type WindowFile struct {
 	Path string
 	// Folder is the task folder that holds the file.
 	Folder string
-	// Window is the window folder that holds the file.
-	Window string
 	State  string
 	// Err says why the file cannot be read. Its content is unknown.
 	Err     error
@@ -62,9 +58,6 @@ type FileSum struct {
 // .submitted/ that was interrupted, or what retrieval writes into archive/ about
 // its files. A file that cannot be read is returned with its Err set; the caller
 // decides what that stops. This is the one rule for what is evidence.
-//
-// A file with a recorded collection time belongs to the window that time falls
-// in, whatever window folder holds it. A file without one belongs to its folder.
 func TaskWindowFiles(evidenceRoot, taskRef, window string) ([]WindowFile, error) {
 	if err := checkComponents(taskRef, window); err != nil {
 		return nil, err
@@ -90,37 +83,6 @@ func (f Folders) WindowFiles(taskRef, window string) (_ []WindowFile, err error)
 		return nil, fmt.Errorf("cannot read evidence folder %s: %w", f.root, err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	records := f.toolRecords(taskRef)
-	first, last, dated := domain.EvidenceWindowDates(window)
-	var files []WindowFile
-	for _, other := range f.windowNames(dirs, records, window, dated) {
-		found, listErr := f.listTaskWindow(root, dirs, other)
-		if listErr != nil {
-			// Another window's folder that cannot be listed adds nothing here.
-			if other != window {
-				continue
-			}
-			return nil, listErr
-		}
-		times := CollectedTimes{files: f.recorded(records, taskRef, other)}
-		for _, file := range found {
-			at, recorded := fileTime(times, file)
-			switch {
-			case recorded && dated:
-				if at.Before(first) || !at.Before(last.AddDate(0, 0, 1)) {
-					continue
-				}
-			case other != window:
-				continue
-			}
-			files = append(files, file)
-		}
-	}
-	return files, nil
-}
-
-// listTaskWindow lists one window folder in every folder of a task.
-func (f Folders) listTaskWindow(root *os.Root, dirs []string, window string) ([]WindowFile, error) {
 	var files []WindowFile
 	for _, dir := range dirs {
 		folder := filepath.Base(dir)
@@ -146,7 +108,7 @@ func (f Folders) listTaskWindow(root *os.Root, dirs []string, window string) ([]
 			return nil, listErr
 		}
 		for i := start; i < len(files); i++ {
-			files[i].Folder, files[i].Window = folder, window
+			files[i].Folder = folder
 		}
 	}
 	return files, nil

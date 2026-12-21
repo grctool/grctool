@@ -11,13 +11,11 @@ import (
 
 // Task is the slice of an evidence task the request list needs.
 type Task struct {
-	Reference     string
-	ID            string
-	ExternalIDs   map[string]string
-	Name          string
-	Interval      string
-	LastCollected *time.Time
-	NextDue       *time.Time
+	Reference   string
+	ID          string
+	ExternalIDs map[string]string
+	Name        string
+	Interval    string
 }
 
 // CoverageStatus says how much of a mapped request has evidence.

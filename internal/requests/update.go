@@ -32,8 +32,9 @@ const (
 
 // UpdateRow is one task in an evidence update run.
 type UpdateRow struct {
-	TaskRef     string
-	Window      string
+	TaskRef string
+	Window  string
+	// CollectedAt is set when this run collected into the task's current window.
 	CollectedAt *time.Time
 	Action      UpdateAction
 	Tools       []string
@@ -185,24 +186,20 @@ func selectTasks(req UpdateRequest) ([]Task, error) {
 }
 
 func findTask(tasks []Task, ref string) (Task, bool) {
-	domainTasks := make([]domain.EvidenceTask, len(tasks))
+	known := make([]domain.EvidenceTask, len(tasks))
 	for i, task := range tasks {
-		domainTasks[i] = domain.EvidenceTask{ID: task.ID, ReferenceID: task.Reference, ExternalIDs: task.ExternalIDs}
+		known[i] = domain.EvidenceTask{ID: task.ID, ReferenceID: task.Reference, ExternalIDs: task.ExternalIDs}
 	}
-	resolved, err := taskref.Resolve(domainTasks, ref)
+	found, err := taskref.Resolve(known, ref)
 	if err != nil {
 		return Task{}, false
 	}
-	return tasks[resolvedIndex(domainTasks, resolved)], true
-}
-
-func resolvedIndex(tasks []domain.EvidenceTask, target *domain.EvidenceTask) int {
-	for i := range tasks {
-		if &tasks[i] == target {
-			return i
+	for _, task := range tasks {
+		if task.Reference == found.ReferenceID {
+			return task, true
 		}
 	}
-	return -1
+	return Task{}, false
 }
 
 func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task Task) (UpdateRow, error) {
@@ -227,29 +224,11 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Error = state.Unreadable.Error()
 		return row, nil
 	}
-	// Only evidence that is there now, with a recorded time, dates the task.
-	if state.HasEvidence && state.Rejected == "" {
-		at, ok, err := recordedCollection(req.DataDir, task.Reference, window)
-		if err != nil {
-			row.Action = ActionFailed
-			row.Error = err.Error()
-			return row, nil
-		}
-		if ok {
-			row.CollectedAt = &at
-		}
-	}
 	// A record whose files are gone is a gap, like a window never collected.
 	hasEvidence := state.HasEvidence
 	if hasEvidence && stored.Evaluated && !state.OutOfDate && state.Rejected == "" {
 		row.Action = ActionSkipped
 		row.Score = stored.Score
-		return row, nil
-	}
-	if first, last, ok := WindowDates(window); !hasEvidence && ok &&
-		(req.Now.Before(first) || !req.Now.Before(last.AddDate(0, 0, 1))) {
-		row.Action = ActionBlocked
-		row.Error = fmt.Sprintf("window %s is not current: evidence collected now would be dated outside it", window)
 		return row, nil
 	}
 	if req.DryRun {
@@ -286,7 +265,9 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			return row, nil
 		}
 		collectedAt := req.Now.UTC()
-		row.CollectedAt = &collectedAt
+		if current, err := WindowFor(task.Interval, req.Now); err == nil && current == window {
+			row.CollectedAt = &collectedAt
+		}
 		cols.Put(Collection{
 			TaskRef:     task.Reference,
 			Window:      window,
@@ -338,30 +319,4 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Action, row.Error = ActionFailed, state.Rejected
 	}
 	return row, nil
-}
-
-// recordedCollection is the latest recorded collection time of the files now in
-// the window. A file's own date says nothing: a copy changes it.
-func recordedCollection(dataDir, taskRef, window string) (time.Time, bool, error) {
-	times, err := ReadCollectedTimes(dataDir, taskRef, window)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	files, err := WindowFiles(dataDir, taskRef, window)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	sums, err := naming.SumFiles(files)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	latest, ok := times.Window(sums)
-	return latest.UTC(), ok, nil
-}
-
-// MarkCollected records a successful local collection and computes its due date.
-func MarkCollected(task *Task, at time.Time) {
-	collected := at
-	task.LastCollected = &collected
-	task.NextDue = domain.NextDue(&collected, task.Interval)
 }

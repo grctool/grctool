@@ -417,8 +417,6 @@ func processEvidenceGeneration(cmd *cobra.Command, evidenceService interface{}, 
 	window, _ := cmd.Flags().GetString("window")
 	contextOnly, _ := cmd.Flags().GetBool("context-only")
 
-	// The task interval selects its own current collection window.
-
 	// Process single task
 	return processSingleTaskGeneration(cmd, taskRef, window, contextOnly, options)
 }
@@ -474,10 +472,11 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 	if err != nil {
 		return fmt.Errorf("evidence task not found: %s", taskRef)
 	}
+
 	if window == "" {
-		window, err = requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+		window, err = requests.WindowFor(task.CollectionInterval, time.Now())
 		if err != nil {
-			return fmt.Errorf("select evidence window for %s: %w", task.ReferenceID, err)
+			return fmt.Errorf("select evidence window for %s (or pass --window): %w", task.ReferenceID, err)
 		}
 	}
 
@@ -584,7 +583,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 
 		taskWindow := window
 		if taskWindow == "" {
-			taskWindow, err = requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+			taskWindow, err = requests.WindowFor(task.CollectionInterval, time.Now())
 			if err != nil {
 				failureCount++
 				failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))

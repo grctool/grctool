@@ -22,6 +22,17 @@ type ToolRun struct {
 	Source map[string]string `json:"source,omitempty"`
 	// SHA256 is the digest of the output saved in the window.
 	SHA256 string `json:"sha256,omitempty"`
+	// File is the name the output was saved under, when the usual name of the
+	// tool's file was taken.
+	File string `json:"file,omitempty"`
+}
+
+// FileName is the window file that holds this run's output.
+func (r ToolRun) FileName() string {
+	if r.File != "" {
+		return r.File
+	}
+	return ToolFileName(r.Name)
 }
 
 // Collection is one captured window for one evidence task. Later windows are

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/grctool/grctool/internal/config"
@@ -178,24 +177,6 @@ func (c *Catalog) Unmap(id, taskRef string) (Request, error) {
 	}
 	req.TaskRefs = next
 	return *req, nil
-}
-
-// Canonicalize replaces a saved short or external form of a task reference with
-// the reference of the task, which earlier versions did not do when mapping. A
-// link to a task that is not known is kept.
-func (c *Catalog) Canonicalize(tasks []Task) {
-	for i := range c.Requests {
-		var refs []string
-		for _, ref := range c.Requests[i].TaskRefs {
-			if task, ok := findTask(tasks, ref); ok {
-				ref = task.Reference
-			}
-			if !slices.Contains(refs, ref) {
-				refs = append(refs, ref)
-			}
-		}
-		c.Requests[i].TaskRefs = refs
-	}
 }
 
 // InPeriod returns requests for period in list order.

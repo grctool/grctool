@@ -32,7 +32,7 @@ const (
 
 // reviewWindow is the window reviewed when --window is not given.
 func reviewWindow(task *domain.EvidenceTask) (string, error) {
-	window, err := requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+	window, err := requests.WindowFor(task.CollectionInterval, time.Now())
 	if err != nil {
 		return "", fmt.Errorf("select evidence window for %s (or pass --window): %w", task.ReferenceID, err)
 	}
@@ -172,7 +172,6 @@ func packageSuggestion(dataDir, taskRef, window string) (string, error) {
 		return "", err
 	}
 	period := "<period>"
-	catalog.Canonicalize([]requests.Task{{Reference: taskRef}})
 	for _, request := range catalog.Requests {
 		if slices.Contains(request.TaskRefs, taskRef) && period != window {
 			period = request.Period

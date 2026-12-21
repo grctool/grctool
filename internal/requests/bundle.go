@@ -25,7 +25,9 @@ import (
 )
 
 // ToolFileName is the window file that holds one tool's captured output.
-func ToolFileName(tool string) string { return naming.ToolFileName(tool) }
+func ToolFileName(tool string) string {
+	return strings.NewReplacer("/", "-", " ", "-").Replace(tool) + ".txt"
+}
 
 // PackageInput is one evidence-package build. It does not collect or evaluate.
 type PackageInput struct {
@@ -239,8 +241,7 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 			warning = "Not verified: " + state.Unreadable.Error() + "."
 			fmt.Fprintf(&b, "Evaluation: not verified. %s\n", state.Unreadable)
 		}
-		windows := naming.WindowsOf(window, found)
-		times := in.folders.CollectedTimes(ref, windows...)
+		times := collectedTimes(cols, in.folders, ref, window)
 		if ok || state.HasEvidence {
 			fmt.Fprintf(&b, "Collected: %s\n", times.WindowText(current))
 		}
@@ -267,7 +268,7 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 				}
 			}
 		}
-		accepted, err := acceptedFiles(in.folders, ref, windows...)
+		accepted, err := acceptedFiles(in.folders, ref, window)
 		if err != nil {
 			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
 		}
@@ -389,9 +390,14 @@ func shortenedNote(rawInPackage bool) string {
 // tool the record ran. A tool's output is the file of its name that grctool
 // wrote directly in the window; one of that name elsewhere is not known to be.
 func holdsToolOutput(rec Collection, files []naming.WindowFile) bool {
-	tools := append([]string(nil), rec.Tools...)
+	var wanted []string
 	for _, run := range rec.ToolRuns {
-		tools = append(tools, run.Name)
+		wanted = append(wanted, run.FileName())
+	}
+	for _, tool := range rec.Tools {
+		if !slices.ContainsFunc(rec.ToolRuns, func(run ToolRun) bool { return run.Name == tool }) {
+			wanted = append(wanted, ToolFileName(tool))
+		}
 	}
 	captured := map[string]bool{}
 	for _, file := range files {
@@ -399,12 +405,12 @@ func holdsToolOutput(rec Collection, files []naming.WindowFile) bool {
 			captured[file.Name] = true
 		}
 	}
-	for _, tool := range tools {
-		if !captured[ToolFileName(tool)] {
+	for _, name := range wanted {
+		if !captured[name] {
 			return false
 		}
 	}
-	return len(tools) > 0
+	return len(wanted) > 0
 }
 
 // rawFiles lists the files chosen by packaged and records the copy each is

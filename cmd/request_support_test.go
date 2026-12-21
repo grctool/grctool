@@ -1,9 +1,18 @@
 package cmd
 
 import (
-	"github.com/grctool/grctool/internal/domain"
-	"github.com/stretchr/testify/require"
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/models"
+	"github.com/grctool/grctool/internal/requests"
+	"github.com/grctool/grctool/internal/tools"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFindEvidenceTaskResolvesAliases(t *testing.T) {
@@ -26,4 +35,47 @@ func TestCanonicalEvidenceTaskRef(t *testing.T) {
 func TestReviewWindowNamesUnsupportedInterval(t *testing.T) {
 	_, err := reviewWindow(&domain.EvidenceTask{ReferenceID: "ET-0001", CollectionInterval: "weekly"})
 	require.ErrorContains(t, err, "weekly collection has no window label")
+}
+
+// What is already in a window may be the only copy of it, so collecting writes
+// a new file beside it.
+func TestToolCollectorNeverOverwritesEvidence(t *testing.T) {
+	require.NoError(t, tools.RegisterTool(fixedTool{}))
+	dir := t.TempDir()
+	window := filepath.Join(dir, "evidence", "ET-0001", "2026-Q1")
+	require.NoError(t, os.MkdirAll(window, 0o750))
+	existing := filepath.Join(window, requests.ToolFileName(fixedTool{}.Name()))
+	require.NoError(t, os.WriteFile(existing, []byte("earlier"), 0o600))
+
+	_, runs, err := toolCollector{dataDir: dir}.Collect(context.Background(), "ET-0001", "2026-Q1", []string{fixedTool{}.Name()})
+	require.NoError(t, err)
+	kept, err := os.ReadFile(existing)
+	require.NoError(t, err)
+	assert.Equal(t, "earlier", string(kept))
+	require.Len(t, runs, 1)
+	require.NotEqual(t, filepath.Base(existing), runs[0].FileName())
+	written, err := os.ReadFile(filepath.Join(window, runs[0].FileName()))
+	require.NoError(t, err)
+	assert.Equal(t, "new output", string(written))
+
+	// The record dates the file it wrote, not the one that was there.
+	at := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, requests.SaveCollections(dir, requests.Collections{Records: []requests.Collection{
+		{TaskRef: "ET-0001", Window: "2026-Q1", CollectedAt: at, Tools: []string{fixedTool{}.Name()}, ToolRuns: runs},
+	}}))
+	times, err := requests.ReadCollectedTimes(dir, "ET-0001", "2026-Q1")
+	require.NoError(t, err)
+	_, dated := times.File(runs[0].FileName(), runs[0].SHA256)
+	assert.True(t, dated)
+	_, dated = times.File(filepath.Base(existing), runs[0].SHA256)
+	assert.False(t, dated)
+}
+
+type fixedTool struct{}
+
+func (fixedTool) Name() string                               { return "fixed-output-test-tool" }
+func (fixedTool) Description() string                        { return "returns fixed output" }
+func (fixedTool) GetClaudeToolDefinition() models.ClaudeTool { return models.ClaudeTool{} }
+func (fixedTool) Execute(context.Context, map[string]interface{}) (string, *models.EvidenceSource, error) {
+	return "new output", nil, nil
 }
