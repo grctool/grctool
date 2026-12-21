@@ -341,3 +341,27 @@ func TestInstallCommandFlags(t *testing.T) {
 		t.Error("install command missing --system flag")
 	}
 }
+
+func TestInstallBinaryReplacesDestinationAtomically(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(t.TempDir(), "grctool-verified")
+	require.NoError(t, os.WriteFile(src, []byte("new-binary"), 0o755))
+
+	// A previously installed binary sits at the destination; replacing it must
+	// stage beside it and rename, never open the live target for writing.
+	dest := filepath.Join(dir, "grctool")
+	require.NoError(t, os.WriteFile(dest, []byte("old-binary"), 0o755))
+
+	require.NoError(t, installBinary(src, dir, false))
+
+	got, err := os.ReadFile(dest)
+	require.NoError(t, err)
+	require.Equal(t, "new-binary", string(got))
+	info, err := os.Stat(dest)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+
+	leftovers, err := filepath.Glob(filepath.Join(dir, ".grctool-replace-*"))
+	require.NoError(t, err)
+	require.Empty(t, leftovers, "temporary staging files must not survive")
+}

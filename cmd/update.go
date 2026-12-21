@@ -488,44 +488,74 @@ func writeExtractedBinary(dest string, src io.Reader, size int64) error {
 	return os.Chmod(dest, 0o755)
 }
 
-// installBinary places the verified binary into the target directory, using sudo
-// only for an explicit system-wide install.
+// installBinary places the verified binary into the target directory. The
+// replacement is staged as a temporary file beside the destination and renamed
+// into place, so overwriting a currently running grctool never hits "text file
+// busy"; sudo is used only for an explicit system-wide install.
 func installBinary(src, dir string, systemWide bool) error {
 	dest := filepath.Join(dir, releaseProjectName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+
+	tmpPath := fmt.Sprintf("%s/.%s-replace-%d.tmp", dir, releaseProjectName, os.Getpid())
 	if systemWide {
-		copyCmd := exec.Command("sudo", "cp", src, dest) // #nosec G204 -- fixed source staged from the verified archive; fixed /usr/local/bin destination
+		copyCmd := exec.Command("sudo", "cp", src, tmpPath) // #nosec G204 -- fixed source staged from the verified archive; fixed staging path beside /usr/local/bin destination
 		copyCmd.Stdin, copyCmd.Stdout, copyCmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := copyCmd.Run(); err != nil {
-			return fmt.Errorf("copy to %s failed: %w (retry without --system for a user install)", dest, err)
+			return fmt.Errorf("stage %s failed: %w (retry without --system for a user install)", tmpPath, err)
 		}
-		chmodCmd := exec.Command("sudo", "chmod", "0755", dest) // #nosec G204 -- fixed destination from the verified copy above
+		chmodCmd := exec.Command("sudo", "chmod", "0755", tmpPath) // #nosec G204 -- fixed staging path created above
 		chmodCmd.Stdin, chmodCmd.Stdout, chmodCmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := chmodCmd.Run(); err != nil {
-			return fmt.Errorf("set permissions on %s: %w", dest, err)
+			_ = removeStaged(tmpPath)
+			return fmt.Errorf("set permissions on %s: %w", tmpPath, err)
+		}
+		// Rename atomically replaces the destination, even while it runs.
+		moveCmd := exec.Command("sudo", "mv", tmpPath, dest) // #nosec G204 -- fixed staging path and destination in the same directory
+		moveCmd.Stdin, moveCmd.Stdout, moveCmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := moveCmd.Run(); err != nil {
+			_ = removeStaged(tmpPath)
+			return fmt.Errorf("replace %s failed: %w", dest, err)
 		}
 		return nil
 	}
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
-	}
 	in, err := os.Open(src)
 	if err != nil {
 		return fmt.Errorf("open staged binary: %w", err)
 	}
 	defer in.Close() // #nosec G104 -- read-only handle
-	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	out, err := os.CreateTemp(dir, "."+releaseProjectName+"-replace-*")
 	if err != nil {
-		return fmt.Errorf("create %s: %w", dest, err)
+		return fmt.Errorf("stage replacement in %s: %w", dir, err)
 	}
+	tmpPath = out.Name()
 	if _, err := io.Copy(out, in); err != nil {
 		_ = out.Close()
-		return fmt.Errorf("write %s: %w", dest, err)
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("write %s: %w", tmpPath, err)
 	}
 	if err := out.Close(); err != nil {
-		return fmt.Errorf("close %s: %w", dest, err)
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("close %s: %w", tmpPath, err)
 	}
-	return os.Chmod(dest, 0o755)
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("set permissions on %s: %w", tmpPath, err)
+	}
+	// Same-directory rename: atomic, and safe over a running binary.
+	if err := os.Rename(tmpPath, dest); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("replace %s: %w", dest, err)
+	}
+	return nil
+}
+
+func removeStaged(path string) error {
+	cmd := exec.Command("sudo", "rm", "-f", path) // #nosec G204 -- removes only the staging path this function created
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
 }
 
 // compareVersions compares two semantic version strings
