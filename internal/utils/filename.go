@@ -17,6 +17,7 @@ package utils
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -33,12 +34,36 @@ func NewFilenameGenerator() *FilenameGenerator {
 	}
 }
 
+// ValidateFilenameComponent reports whether component is safe to interpolate
+// into a generated filename: a single local path element with no traversal,
+// separators, absolute-path forms, volume names, or emptiness markers. An empty
+// component is tolerated so records without a reference ID keep their historical
+// "_778806_Name.json" stem; every non-empty component must otherwise be exactly
+// one local path element.
+func ValidateFilenameComponent(component string) error {
+	switch {
+	case component == "":
+		return nil
+	case component == "." || component == "..":
+		return fmt.Errorf("filename component %q is not a plain path element", component)
+	case !filepath.IsLocal(component) || filepath.Clean(component) != component:
+		return fmt.Errorf("filename component %q is not a local path element", component)
+	case strings.ContainsAny(component, `/\`):
+		return fmt.Errorf("filename component %q contains path separators", component)
+	}
+	return nil
+}
+
 // GenerateFilename creates a unified filename pattern:
 // {ReferenceID}_{NumericID}_{SanitizedName}.{extension}
 // Examples:
 // - P136_94623_Data_Retention_and_Disposal.json
 // - AC1_778771_Access_Provisioning_and_Approval.json
 // - ET1_327992_Access_Control_Registration_and_Deregistration_Process_Document.json
+//
+// referenceID and numericID are interpolated unchanged, so callers must pass them
+// through ValidateFilenameComponent first; save paths in internal/storage and
+// internal/tools do so before calling this function.
 func (fg *FilenameGenerator) GenerateFilename(referenceID string, numericID string, name string, extension string) string {
 	sanitizedName := fg.SanitizeName(name)
 

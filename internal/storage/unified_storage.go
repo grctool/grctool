@@ -96,11 +96,27 @@ func (us *Storage) SavePolicy(policy *domain.Policy) error {
 	return us.savePolicy(policy, false)
 }
 
+// validateEntityIDs rejects IDs that would escape the collection directory when
+// interpolated into a generated filename (for example provider sheet IDs glued
+// with ".." segments or claimed reference IDs from failed native loads).
+func validateEntityIDs(kind, referenceID, id string) error {
+	if err := utils.ValidateFilenameComponent(referenceID); err != nil {
+		return fmt.Errorf("%s reference_id: %w", kind, err)
+	}
+	if err := utils.ValidateFilenameComponent(id); err != nil {
+		return fmt.Errorf("%s id: %w", kind, err)
+	}
+	return nil
+}
+
 func (us *Storage) savePolicy(policy *domain.Policy, isNew bool) error {
 	if policy == nil {
 		return fmt.Errorf("policy cannot be nil")
 	}
 	if err := us.applyPolicyLinkEdits(policy); err != nil {
+		return err
+	}
+	if err := validateEntityIDs("policy", policy.ReferenceID, policy.ID); err != nil {
 		return err
 	}
 
@@ -128,6 +144,9 @@ func (us *Storage) saveControl(control *domain.Control, isNew bool) error {
 	if err := us.applyControlLinkEdits(control); err != nil {
 		return err
 	}
+	if err := validateEntityIDs("control", control.ReferenceID, control.ID); err != nil {
+		return err
+	}
 
 	// Generate unified filename
 	filename := us.filenameGenerator.GenerateFilename(
@@ -151,6 +170,9 @@ func (us *Storage) saveEvidenceTask(task *domain.EvidenceTask, isNew bool) error
 		return fmt.Errorf("evidence task cannot be nil")
 	}
 	if err := us.applyTaskLinkEdits(task); err != nil {
+		return err
+	}
+	if err := validateEntityIDs("evidence task", task.ReferenceID, task.ID); err != nil {
 		return err
 	}
 
