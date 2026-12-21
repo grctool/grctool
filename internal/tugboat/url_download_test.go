@@ -820,3 +820,89 @@ func TestProtectedDownloadClientRejectsPrivateTargetThroughProxy(t *testing.T) {
 	require.ErrorIs(t, err, errUntrustedDownloadTarget)
 	require.Zero(t, atomic.LoadInt32(&proxyHits), "private target must be rejected before the proxy is contacted")
 }
+
+// streamChunked writes total bytes without declaring Content-Length, so the
+// response arrives chunked and no length check can apply to it.
+func streamChunked(w http.ResponseWriter, total int64) {
+	chunk := make([]byte, 64*1024)
+	var written int64
+	for written < total {
+		n := len(chunk)
+		if remaining := total - written; int64(n) > remaining {
+			n = int(remaining)
+		}
+		if _, err := w.Write(chunk[:n]); err != nil {
+			return // client stopped reading once the cap tripped; expected
+		}
+		written += int64(n)
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+}
+
+func TestDownloadDirectURLEnforcesSizeCap(t *testing.T) {
+	total := int64(MaxFileSize + 4*1024*1024)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		streamChunked(w, total)
+	}))
+	t.Cleanup(server.Close)
+
+	testLogger, _ := logger.NewTestLogger()
+	client := &Client{baseURL: server.URL, logger: testLogger}
+
+	t.Run("chunked oversize body is rejected and removed", func(t *testing.T) {
+		destDir := t.TempDir()
+		result, err := client.downloadDirectURL(t.Context(), server.URL+"/big.bin", destDir, "big.bin")
+		require.ErrorIs(t, err, ErrDownloadTooLarge)
+		require.Nil(t, result)
+		entries, readErr := os.ReadDir(destDir)
+		require.NoError(t, readErr)
+		require.Empty(t, entries, "partial download must be removed when the cap trips")
+	})
+
+	t.Run("body exactly at the cap still succeeds", func(t *testing.T) {
+		payload := make([]byte, MaxFileSize)
+		exact := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(payload)
+		}))
+		t.Cleanup(exact.Close)
+		exactClient := &Client{baseURL: exact.URL, logger: testLogger}
+		destDir := t.TempDir()
+		result, err := exactClient.downloadDirectURL(t.Context(), exact.URL+"/exact.bin", destDir, "exact.bin")
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, int64(MaxFileSize), result.BytesWritten)
+	})
+}
+
+func TestDownloadAttachmentEnforcesSizeCap(t *testing.T) {
+	var signedURL string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/org_evidence_attachment/42/download/":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"url": %q, "original_filename": "big.bin"}`, signedURL)
+		case "/signed/big.bin":
+			streamChunked(w, int64(MaxFileSize)+4*1024*1024)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	signedURL = server.URL + "/signed/big.bin"
+
+	testLogger, _ := logger.NewTestLogger()
+	client := &Client{
+		baseURL:    server.URL,
+		logger:     testLogger,
+		httpClient: &http.Client{},
+	}
+
+	destPath := filepath.Join(t.TempDir(), "big.bin")
+	err := client.DownloadAttachment(t.Context(), 42, destPath)
+	require.ErrorIs(t, err, ErrDownloadTooLarge)
+	_, statErr := os.Stat(destPath)
+	require.True(t, os.IsNotExist(statErr), "partial attachment must be removed when the cap trips")
+}

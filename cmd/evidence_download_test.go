@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -959,4 +960,35 @@ func TestDownloadAttachmentsBackfillsMissingProvenance(t *testing.T) {
 	if prov != want {
 		t.Errorf("backfilled provenance = %+v, want %+v", prov, want)
 	}
+}
+
+// oversizeStream yields limit bytes from a repeated byte, standing in for a
+// provider stream that never ends on its own.
+type oversizeStream struct {
+	limit int64
+	pos   int64
+}
+
+func (s *oversizeStream) Read(p []byte) (int, error) {
+	if s.pos >= s.limit {
+		return 0, io.EOF
+	}
+	for i := range p {
+		if s.pos >= s.limit {
+			return i, nil
+		}
+		p[i] = 'x'
+		s.pos++
+	}
+	return len(p), nil
+}
+
+func TestStageEvidenceFileEnforcesSizeCap(t *testing.T) {
+	dir := t.TempDir()
+	stream := &oversizeStream{limit: tugboat.MaxFileSize + 4*1024*1024}
+	_, _, _, err := stageEvidenceFile(dir, io.NopCloser(stream), -1)
+	require.ErrorIs(t, err, tugboat.ErrDownloadTooLarge)
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	require.Empty(t, entries, "staging directory must be cleaned up when the cap trips")
 }

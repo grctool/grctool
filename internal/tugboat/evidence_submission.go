@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -174,12 +175,17 @@ func (c *Client) cleanAnswer(text, collectorURL string) string {
 	return text
 }
 
-// maxFileSize is the most the Tugboat API takes, by its documentation.
-const maxFileSize = 20 * 1024 * 1024
+// MaxFileSize is the most the Tugboat API takes, by its documentation.
+// Uploads, downloads, and evidence validation share this limit so they
+// cannot drift apart.
+const MaxFileSize = 20 * 1024 * 1024
+
+// ErrDownloadTooLarge reports that a provider response exceeded MaxFileSize.
+var ErrDownloadTooLarge = errors.New("response exceeds maximum allowed size")
 
 func validateFileSize(size int64) error {
-	if size > maxFileSize {
-		return fmt.Errorf("file size %d bytes exceeds maximum allowed size of %d bytes (20MB)", size, maxFileSize)
+	if size > MaxFileSize {
+		return fmt.Errorf("file size %d bytes exceeds maximum allowed size of %d bytes (20MB)", size, MaxFileSize)
 	}
 	return nil
 }

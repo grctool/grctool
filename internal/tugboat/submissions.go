@@ -218,14 +218,18 @@ func (c *Client) DownloadAttachment(ctx context.Context, attachmentID int, destP
 	// Create destination file with path validation
 	destDir := filepath.Dir(destPath)
 	destFilename := filepath.Base(destPath)
-	outFile, _, err := safeCreateFile(destDir, destFilename)
+	outFile, savedPath, err := safeCreateFile(destDir, destFilename)
 	if err != nil {
 		return fmt.Errorf("failed to create destination file: %w", err)
 	}
-	// Copy file content
-	written, copyErr := io.Copy(outFile, resp.Body)
+	// Copy file content under the shared size cap. A chunked body without a
+	// Content-Length must not bypass the limit and fill the disk.
+	written, copyErr := io.Copy(outFile, io.LimitReader(resp.Body, MaxFileSize+1))
 	if err := errors.Join(copyErr, outFile.Close()); err != nil {
 		return fmt.Errorf("failed to write file content: %w", err)
+	}
+	if written > MaxFileSize {
+		return errors.Join(fmt.Errorf("failed to write file content: %w", ErrDownloadTooLarge), os.Remove(savedPath))
 	}
 
 	c.logger.Debug("Attachment downloaded successfully",
@@ -440,13 +444,17 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 	if err != nil {
 		return nil, fmt.Errorf("failed to create file: %w", err)
 	}
-	// Copy content and check the response length when known.
-	written, err := io.Copy(outFile, resp.Body)
+	// Copy content under the shared size cap; an unknown Content-Length no
+	// longer skips enforcement, and the declared length is still checked.
+	written, copyErr := io.Copy(outFile, io.LimitReader(resp.Body, MaxFileSize+1))
 	closeErr := outFile.Close()
-	if err != nil || closeErr != nil || (resp.ContentLength >= 0 && written != resp.ContentLength) {
-		if joinErr := errors.Join(err, closeErr); joinErr != nil {
-			return nil, errors.Join(fmt.Errorf("failed to write content: %w", joinErr), os.Remove(safePath))
-		}
+	if written > MaxFileSize {
+		return nil, errors.Join(fmt.Errorf("failed to write content: %w", ErrDownloadTooLarge), os.Remove(safePath))
+	}
+	if err := errors.Join(copyErr, closeErr); err != nil {
+		return nil, errors.Join(fmt.Errorf("failed to write content: %w", err), os.Remove(safePath))
+	}
+	if resp.ContentLength >= 0 && written != resp.ContentLength {
 		return nil, errors.Join(fmt.Errorf("incomplete URL download: got %d bytes, expected %d", written, resp.ContentLength), os.Remove(safePath))
 	}
 

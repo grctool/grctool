@@ -24,6 +24,7 @@ import (
 
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/tugboat"
 )
 
 // EvidenceValidationMode defines how strict validation should be
@@ -308,7 +309,9 @@ func (r *ValidFileExtensionsRule) Validate(taskRef, window string, files []model
 // FileSizeLimitsRule checks file size limits
 type FileSizeLimitsRule struct{}
 
-const maxFileSize = 50 * 1024 * 1024 // 50 MB
+// maxFileSize is shared with upload and download enforcement in internal/tugboat
+// so validation cannot disagree with what the client will actually accept.
+const maxFileSize = tugboat.MaxFileSize
 
 func (r *FileSizeLimitsRule) Validate(taskRef, window string, files []models.EvidenceFileRef, _ *storage.Storage) EvidenceValidationRuleResult {
 	result := EvidenceValidationRuleResult{
@@ -333,7 +336,7 @@ func (r *FileSizeLimitsRule) Validate(taskRef, window string, files []models.Evi
 			result.Errors = append(result.Errors, models.ValidationError{
 				Code:       "FILE_SIZE_LIMITS",
 				Severity:   "error",
-				Message:    fmt.Sprintf("File exceeds 50MB limit: %s", filename),
+				Message:    fmt.Sprintf("File exceeds %dMB limit: %s", maxFileSize/(1024*1024), filename),
 				Suggestion: "Compress the file or split into smaller files",
 			})
 		}
