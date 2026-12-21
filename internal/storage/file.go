@@ -54,21 +54,40 @@ func NewFileStorage(baseDir string) (*FileStorage, error) {
 	}, nil
 }
 
+// resolvePath joins baseDir, collection, and id into the final entity file path
+// and rejects any result that escapes the collection directory after cleaning.
+// Collections carry configuration-supplied data and may legitimately point
+// outside baseDir (for example a custom policies_json next to data_dir), so the
+// collection directory—not baseDir—is the containment boundary. IDs carry
+// provider- and user-supplied data and must never traverse out of it even if a
+// caller skips ID validation.
+func (fs *FileStorage) resolvePath(collection, id string) (string, error) {
+	collectionDir := filepath.Clean(filepath.Join(fs.baseDir, collection))
+	path := filepath.Clean(filepath.Join(collectionDir, id+".json"))
+	rel, err := filepath.Rel(collectionDir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("storage path %q escapes collection directory %q", path, collectionDir)
+	}
+	return path, nil
+}
+
 // Save stores an object as a JSON file
 // The filename will be: {collection}/{id}.json
 func (fs *FileStorage) Save(collection, id string, data interface{}) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
+	path, err := fs.resolvePath(collection, id)
+	if err != nil {
+		return err
+	}
+
 	// Create collection directory if it doesn't exist
-	collectionDir := filepath.Join(fs.baseDir, collection)
-	if err := os.MkdirAll(collectionDir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("failed to create collection directory: %w", err)
 	}
 
 	// Save as JSON file
-	filename := fmt.Sprintf("%s.json", id)
-	path := filepath.Join(collectionDir, filename)
 	return fs.saveJSONFile(path, data)
 }
 
@@ -77,8 +96,10 @@ func (fs *FileStorage) Load(collection, id string, target interface{}) error {
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
 
-	filename := fmt.Sprintf("%s.json", id)
-	path := filepath.Join(fs.baseDir, collection, filename)
+	path, err := fs.resolvePath(collection, id)
+	if err != nil {
+		return err
+	}
 	return fs.loadJSONFile(path, target)
 }
 
@@ -127,8 +148,10 @@ func (fs *FileStorage) Delete(collection, id string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 
-	filename := fmt.Sprintf("%s.json", id)
-	path := filepath.Join(fs.baseDir, collection, filename)
+	path, err := fs.resolvePath(collection, id)
+	if err != nil {
+		return err
+	}
 
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("failed to delete %s/%s: %w", collection, id, err)
@@ -142,10 +165,12 @@ func (fs *FileStorage) Exists(collection, id string) bool {
 	fs.mu.RLock()
 	defer fs.mu.RUnlock()
 
-	filename := fmt.Sprintf("%s.json", id)
-	path := filepath.Join(fs.baseDir, collection, filename)
+	path, err := fs.resolvePath(collection, id)
+	if err != nil {
+		return false
+	}
 
-	_, err := os.Stat(path)
+	_, err = os.Stat(path)
 	return err == nil
 }
 

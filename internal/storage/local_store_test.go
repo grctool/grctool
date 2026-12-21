@@ -561,3 +561,54 @@ func TestCopyFile_RefusesSymlinksOutsideSelectedRoots(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "outside", string(content))
 }
+
+func TestLocalDataStore_SaveRejectsUnsafeIDs(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		save    func(*LocalDataStore) error
+		wantErr bool
+	}{
+		"policy reference traversal": {
+			save: func(lds *LocalDataStore) error {
+				return lds.SavePolicy(&domain.Policy{ReferenceID: "../../escape", ID: "94623", Name: "P"})
+			},
+			wantErr: true,
+		},
+		"control id traversal": {
+			save: func(lds *LocalDataStore) error {
+				return lds.SaveControl(&domain.Control{ReferenceID: "AC-0001", ID: "../../../../out", Name: "C"})
+			},
+			wantErr: true,
+		},
+		"evidence task id traversal": {
+			save: func(lds *LocalDataStore) error {
+				return lds.SaveEvidenceTask(&domain.EvidenceTask{ReferenceID: "ET-0001", ID: "x/../../../../out", Name: "E"})
+			},
+			wantErr: true,
+		},
+		"valid ids still save": {
+			save: func(lds *LocalDataStore) error {
+				return lds.SavePolicy(&domain.Policy{ReferenceID: "P136", ID: "94623", Name: "Data Retention"})
+			},
+			wantErr: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lds := newTestLocalDataStore(t)
+
+			err := tt.save(lds)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Empty(t, filesUnder(t, lds.baseDir), "rejected saves must not write any file")
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, filesUnder(t, lds.baseDir), 1)
+		})
+	}
+}

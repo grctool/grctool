@@ -94,6 +94,44 @@ func TestTaskAddMappingAndRemoveKeepsTask(t *testing.T) {
 	assert.Empty(t, cat.Requests)
 }
 
+func TestSelectTasksResolvesShortReferenceAndExternalID(t *testing.T) {
+	tasks := []Task{{Reference: "ET-0001", ID: "327992", ExternalIDs: map[string]string{"tugboat": "327992"}}}
+	for _, ref := range []string{"ET-1", "327992"} {
+		got, err := selectTasks(UpdateRequest{TaskRef: ref, Tasks: tasks})
+		require.NoError(t, err, ref)
+		require.Len(t, got, 1, ref)
+		assert.Equal(t, "ET-0001", got[0].Reference)
+	}
+}
+
+// Only a capture into the task's current window dates the task, also when its
+// evaluation fails. Backfilling another window does not move the schedule.
+func TestRunUpdateDatesOnlyCurrentWindowCaptures(t *testing.T) {
+	at := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		window string
+		dated  bool
+	}{"current": {"", true}, "backfill": {"2026-Q1", false}} {
+		t.Run(name, func(t *testing.T) {
+			rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+				DataDir: t.TempDir(), Now: at, Window: test.window, TaskRef: "ET-0001",
+				Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+				Mappings: map[string][]string{"ET-0001": {"tool"}},
+				Collect:  &scriptedCollector{},
+				Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 0, false, fmt.Errorf("evaluation failed") }),
+			})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			if test.dated {
+				require.NotNil(t, rows[0].CollectedAt)
+				assert.Equal(t, at, *rows[0].CollectedAt)
+			} else {
+				assert.Nil(t, rows[0].CollectedAt)
+			}
+		})
+	}
+}
+
 func TestWindowFor(t *testing.T) {
 	now := time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC)
 	got, err := WindowFor("quarterly", now)
@@ -101,6 +139,15 @@ func TestWindowFor(t *testing.T) {
 	assert.Equal(t, "2026-Q4", got)
 	_, err = WindowFor("weekly", now)
 	require.Error(t, err)
+	for interval, want := range map[string]string{"annually": "2026", "six_month": "2026-H2"} {
+		got, err := WindowFor(interval, now)
+		require.NoError(t, err, interval)
+		assert.Equal(t, want, got, interval)
+	}
+	boundary := time.Date(2026, time.April, 1, 2, 0, 0, 0, time.UTC).In(time.FixedZone("PDT", -7*60*60))
+	got, err = WindowFor("quarterly", boundary)
+	require.NoError(t, err)
+	assert.Equal(t, "2026-Q2", got)
 	assert.True(t, ValidWindow("2026-Q3"))
 	assert.False(t, ValidWindow("Q3-2026"))
 	start, ok := WindowStart("2026-Q3")
@@ -666,4 +713,19 @@ func TestRunUpdate_DecidesOwnershipAgainAfterACollection(t *testing.T) {
 	assert.Equal(t, []string{"ET-0001", "ET-0002"}, collected)
 	require.Len(t, rows, 2)
 	assert.Equal(t, ActionCaptured, rows[1].Action)
+}
+
+// The stored reference wins over every alias form, also one that is not a
+// native reference or that is another task's ID.
+func TestFindTaskPrefersExactStoredReference(t *testing.T) {
+	tasks := []Task{
+		{Reference: "ET-0001", ID: "CUSTOM-7", Interval: "annual"},
+		{Reference: "CUSTOM-7", ID: "2", Interval: "monthly"},
+		{Reference: "SOC-A", ID: "3"},
+	}
+	for _, ref := range []string{"CUSTOM-7", "SOC-A"} {
+		got, ok := findTask(tasks, ref)
+		require.True(t, ok, ref)
+		assert.Equal(t, ref, got.Reference)
+	}
 }

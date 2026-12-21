@@ -31,6 +31,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/grctool/grctool/internal/templates"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // PolicySummaryGeneratorTool provides policy summary generation capabilities
@@ -352,6 +353,15 @@ func (psgt *PolicySummaryGeneratorTool) structuredSummary(task *domain.EvidenceT
 
 // saveSummaryToFile saves the generated summary to a file
 func (psgt *PolicySummaryGeneratorTool) saveSummaryToFile(summaryText string, task *domain.EvidenceTask, policy *domain.Policy) (string, error) {
+	// Reference ID and policy ID are interpolated into the filename unchanged;
+	// reject anything that is not a single local path element.
+	if err := utils.ValidateFilenameComponent(task.ReferenceID); err != nil {
+		return "", fmt.Errorf("evidence task reference_id: %w", err)
+	}
+	if err := utils.ValidateFilenameComponent(policy.ID); err != nil {
+		return "", fmt.Errorf("policy id: %w", err)
+	}
+
 	// Create filename with task reference, policy ID, and sanitized names
 	interpolatorConfig := interpolation.InterpolatorConfig{
 		Variables:         psgt.config.Interpolation.GetFlatVariables(),

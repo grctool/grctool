@@ -17,6 +17,7 @@ package storage
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -556,4 +557,31 @@ func TestStorage_GetStatistics(t *testing.T) {
 	assert.NotNil(t, stats)
 	assert.Contains(t, stats, "policies")
 	assert.Contains(t, stats, "controls")
+}
+
+func TestStorage_SavePolicyWithCollectionOutsideDocsDir(t *testing.T) {
+	// Regression guard: a data_dir relative to the working directory combined
+	// with a custom policies_json that resolves next to (not under) docs must
+	// keep saving where it saved before containment checks existed. Not run in
+	// parallel because the test changes the working directory.
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	require.NoError(t, os.MkdirAll(work, 0700))
+	t.Chdir(work)
+
+	cfg := config.StorageConfig{DataDir: "../d"}
+	cfg.Paths.PoliciesJSON = "pol"
+
+	st, err := NewStorage(cfg)
+	require.NoError(t, err)
+
+	policy := &domain.Policy{ReferenceID: "P136", ID: "94623", Name: "Data Retention"}
+	require.NoError(t, st.SavePolicy(policy))
+
+	// Historical layout: joining the docs-based FileStorage root with a
+	// collection that starts at the data_dir level makes Clean pop "docs"
+	// against the leading "..", so the collection lands doubled under the
+	// data dir. Containment must reproduce exactly that location.
+	saved := filepath.Join(root, "d", "d", "pol", "P136_94623_Data_Retention.json")
+	assert.FileExists(t, saved)
 }

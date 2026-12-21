@@ -485,16 +485,18 @@ func NextDue(lastCollected *time.Time, interval string) *time.Time {
 		return nil
 	}
 	var due time.Time
-	switch interval {
-	case "year":
+	switch strings.ToLower(strings.TrimSpace(interval)) {
+	case "year", "annual", "annually":
 		due = lastCollected.AddDate(1, 0, 0)
-	case "quarter":
+	case "quarter", "quarterly":
 		due = lastCollected.AddDate(0, 3, 0)
-	case "month":
+	case "month", "monthly":
 		due = lastCollected.AddDate(0, 1, 0)
-	case "week":
+	case "half", "six_month", "semi-annual", "semiannual":
+		due = lastCollected.AddDate(0, 6, 0)
+	case "week", "weekly":
 		due = lastCollected.AddDate(0, 0, 7)
-	case "day":
+	case "day", "daily":
 		due = lastCollected.AddDate(0, 0, 1)
 	default:
 		return nil

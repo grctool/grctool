@@ -198,8 +198,10 @@ func (c *Client) DownloadAttachment(ctx context.Context, attachmentID int, destP
 		return fmt.Errorf("failed to create download request for attachment %d", attachmentID)
 	}
 
-	// Use standard HTTP client for S3 download (no auth needed, URL is signed)
-	resp, err := http.DefaultClient.Do(req)
+	// Fetch from the signed URL through the guarded client: HTTPS to a public
+	// host (or the configured Tugboat origin), with a timeout and per-hop checks.
+	client := c.ProtectedDownloadClient(providerDownloadTimeout)
+	resp, err := client.Do(req)
 	if err != nil {
 		var requestErr *url.Error
 		if errors.As(err, &requestErr) {
@@ -401,18 +403,18 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 		return nil, fmt.Errorf("invalid document URL")
 	}
 
-	// Use authenticated client for Tugboat URLs, standard client for external URLs
-	var resp *http.Response
-	if isTugboatDownloadHost(req.URL.Hostname()) {
-		// Add authentication for Tugboat URLs
-		if c.cookieHeader != "" {
-			req.Header.Set("Cookie", c.cookieHeader)
-		}
-		resp, err = c.httpClient.Do(req)
-	} else {
-		resp, err = (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	// Both branches go through the guarded client; Tugboat hosts additionally
+	// receive the session cookie. The guard rejects non-HTTPS targets and hosts
+	// resolving to loopback, link-local, or private addresses on every redirect
+	// hop, so a substituted attachment URL cannot reach internal services.
+	if isTugboatDownloadHost(req.URL.Hostname()) && c.cookieHeader != "" {
+		req.Header.Set("Cookie", c.cookieHeader)
 	}
+	resp, err := c.ProtectedDownloadClient(providerDownloadTimeout).Do(req)
 	if err != nil {
+		if errors.Is(err, errUntrustedDownloadTarget) {
+			return nil, fmt.Errorf("document download rejected: %w", err)
+		}
 		var opErr *net.OpError
 		switch {
 		case errors.As(err, &opErr):
@@ -467,6 +469,235 @@ func (c *Client) downloadDirectURL(ctx context.Context, sourceURL string, destDi
 func isTugboatDownloadHost(host string) bool {
 	host = strings.ToLower(host)
 	return host == "tugboatlogic.com" || strings.HasSuffix(host, ".tugboatlogic.com")
+}
+
+// --- Guarded provider downloads ---
+//
+// Attachment and document URLs come from provider responses, so they are treated
+// as untrusted input: only HTTPS targets whose host resolves to a public unicast
+// address may be fetched, plus an exact match on the operator-configured Tugboat
+// origin so local development setups keep working. Every redirect hop is checked
+// again: scheme/origin rules and, when a proxy carries the connection, the target
+// address class in RoundTrip; the dialed address class in the dialer for direct
+// connections (proxies themselves may live on private or loopback addresses).
+
+const (
+	providerDownloadTimeout = 2 * time.Minute
+	maxDownloadRedirects    = 10
+	downloadDialTimeout     = 30 * time.Second
+)
+
+// errUntrustedDownloadTarget marks a download target rejected by the guard.
+var errUntrustedDownloadTarget = errors.New("untrusted download target")
+
+// ipResolver resolves download hosts; swapped in tests to avoid live DNS.
+type ipResolver interface {
+	LookupIPAddr(ctx context.Context, host string) ([]net.IPAddr, error)
+}
+
+// downloadPolicy decides which provider-supplied download targets are reachable.
+type downloadPolicy struct {
+	baseScheme string // scheme of the configured Tugboat API origin
+	baseOrigin string // normalized "host:port" of the configured origin; empty when unset
+	resolver   ipResolver
+}
+
+func newDownloadPolicy(baseURL string) downloadPolicy {
+	policy := downloadPolicy{resolver: net.DefaultResolver}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return policy // no usable origin: strict HTTPS-to-public-hosts only
+	}
+	policy.baseScheme = u.Scheme
+	policy.baseOrigin = canonicalOrigin(u)
+	return policy
+}
+
+// canonicalOrigin normalizes a URL to "host:port", filling in default scheme ports.
+func canonicalOrigin(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		switch u.Scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// matchesOrigin reports whether host:port is exactly the configured origin.
+func (p downloadPolicy) matchesOrigin(host, port string) bool {
+	return p.baseOrigin != "" && net.JoinHostPort(strings.ToLower(host), port) == p.baseOrigin
+}
+
+// validate checks a request target before it goes out, and again for every
+// redirect hop, because http.Client re-enters RoundTrip per hop.
+func (p downloadPolicy) validate(u *url.URL) error {
+	if u == nil || u.Hostname() == "" {
+		return fmt.Errorf("%w: missing host", errUntrustedDownloadTarget)
+	}
+	if u.User != nil {
+		return fmt.Errorf("%w: %q carries userinfo", errUntrustedDownloadTarget, u.Hostname())
+	}
+	switch u.Scheme {
+	case "https":
+		return nil // address class is enforced at dial time
+	case "http":
+		// Plaintext is only tolerated for the exact configured origin (local dev
+		// setups); an https-configured API never downgrades to http targets.
+		if p.baseScheme == "http" && p.matchesOrigin(u.Hostname(), portOf(u)) {
+			return nil
+		}
+		return fmt.Errorf("%w: plaintext HTTP is only allowed for the configured Tugboat origin", errUntrustedDownloadTarget)
+	default:
+		return fmt.Errorf("%w: scheme %q is not allowed", errUntrustedDownloadTarget, u.Scheme)
+	}
+}
+
+func portOf(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+// isPublicUnicast reports whether ip may be contacted as a provider download host.
+func isPublicUnicast(ip net.IP) bool {
+	switch {
+	case ip == nil, ip.IsUnspecified(), ip.IsLoopback(), ip.IsPrivate(),
+		ip.IsLinkLocalUnicast(), ip.IsMulticast(), ip.IsLinkLocalMulticast(),
+		isSharedAddressSpace(ip):
+		return false
+	}
+	return ip.IsGlobalUnicast()
+}
+
+// isSharedAddressSpace reports whether ip falls in RFC 6598 carrier-grade NAT
+// space (100.64.0.0/10), which is not routable public internet addressing.
+func isSharedAddressSpace(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && v4[0] == 100 && v4[1]&0xC0 == 0x40
+}
+
+// checkDialAddress rejects direct connections that are not to the configured
+// origin or to a host resolving exclusively to public unicast addresses.
+func (p downloadPolicy) checkDialAddress(ctx context.Context, address string) error {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return fmt.Errorf("%w: invalid dial address", errUntrustedDownloadTarget)
+	}
+	if p.matchesOrigin(host, port) {
+		return nil
+	}
+	return p.checkHostAddresses(ctx, host)
+}
+
+// checkTargetAddress applies the same address-class rule to a request target,
+// used when a proxy carries the connection and the dialed address is the proxy's.
+func (p downloadPolicy) checkTargetAddress(ctx context.Context, u *url.URL) error {
+	if p.matchesOrigin(u.Hostname(), portOf(u)) {
+		return nil
+	}
+	return p.checkHostAddresses(ctx, u.Hostname())
+}
+
+func (p downloadPolicy) checkHostAddresses(ctx context.Context, host string) error {
+	if ip := net.ParseIP(host); ip != nil {
+		if !isPublicUnicast(ip) {
+			return fmt.Errorf("%w: %s is not a public address", errUntrustedDownloadTarget, host)
+		}
+		return nil
+	}
+	addrs, err := p.resolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return fmt.Errorf("%w: cannot resolve %q: %w", errUntrustedDownloadTarget, host, err)
+	}
+	if len(addrs) == 0 {
+		return fmt.Errorf("%w: %q resolved to no addresses", errUntrustedDownloadTarget, host)
+	}
+	for _, addr := range addrs {
+		if !isPublicUnicast(addr.IP) {
+			return fmt.Errorf("%w: %s does not resolve to a public address", errUntrustedDownloadTarget, host)
+		}
+	}
+	return nil
+}
+
+// dialProxiedKey marks a dial whose connection goes to a proxy: the request
+// target was already address-checked in RoundTrip, so the dialed address is the
+// proxy endpoint and must not be held to the target policy (proxies commonly
+// live on loopback or private addresses).
+type dialProxiedKey struct{}
+
+// guardedTransport re-validates each request target, including redirect hops.
+type guardedTransport struct {
+	base     http.RoundTripper
+	policy   downloadPolicy
+	proxyFor func(req *http.Request) (*url.URL, error)
+}
+
+func (g *guardedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := g.policy.validate(req.URL); err != nil {
+		return nil, err
+	}
+	proxyURL, err := g.proxyFor(req)
+	if err == nil && proxyURL != nil {
+		// The connection goes to the proxy, so the target's address class must
+		// be enforced here rather than at dial time, on every hop.
+		if err := g.policy.checkTargetAddress(req.Context(), req.URL); err != nil {
+			return nil, err
+		}
+		req = req.Clone(context.WithValue(req.Context(), dialProxiedKey{}, true))
+	}
+	return g.base.RoundTrip(req)
+}
+
+// ProtectedDownloadClient returns an HTTP client for fetching provider-supplied
+// download URLs. It requires HTTPS to a host resolving to public unicast
+// addresses (the configured Tugboat origin excepted), bounds the total duration,
+// caps redirects, and re-checks both the target rules and the dialed address on
+// every redirect hop. Cookies are never attached by this client.
+func (c *Client) ProtectedDownloadClient(timeout time.Duration) *http.Client {
+	return newProtectedDownloadClient(newDownloadPolicy(c.baseURL), http.ProxyFromEnvironment, timeout)
+}
+
+// newProtectedDownloadClient builds the guarded download client. proxyFor selects
+// the proxy for a request (normally http.ProxyFromEnvironment); injecting it keeps
+// proxy behavior testable without mutating process environment.
+func newProtectedDownloadClient(policy downloadPolicy, proxyFor func(req *http.Request) (*url.URL, error), timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: downloadDialTimeout, KeepAlive: 30 * time.Second}
+	transport := &http.Transport{
+		Proxy:               proxyFor,
+		TLSHandshakeTimeout: 15 * time.Second,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			// Proxied dials connect to the proxy endpoint, which RoundTrip has
+			// already validated against the request target; allow any proxy address.
+			if proxied, _ := ctx.Value(dialProxiedKey{}).(bool); !proxied {
+				if err := policy.checkDialAddress(ctx, address); err != nil {
+					return nil, err
+				}
+			}
+			return dialer.DialContext(ctx, network, address)
+		},
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: &guardedTransport{base: transport, policy: policy, proxyFor: proxyFor},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxDownloadRedirects {
+				return fmt.Errorf("stopped after %d redirects", maxDownloadRedirects)
+			}
+			if req.URL.User != nil {
+				return fmt.Errorf("%w: redirect carries userinfo", errUntrustedDownloadTarget)
+			}
+			return nil
+		},
+	}
 }
 
 // buildPolicyMarkdownFromDetails creates markdown content from a PolicyDetails struct

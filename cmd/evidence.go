@@ -417,11 +417,6 @@ func processEvidenceGeneration(cmd *cobra.Command, evidenceService interface{}, 
 	window, _ := cmd.Flags().GetString("window")
 	contextOnly, _ := cmd.Flags().GetBool("context-only")
 
-	// Default window to current quarter if not specified
-	if window == "" {
-		window = getCurrentQuarter()
-	}
-
 	// Process single task
 	return processSingleTaskGeneration(cmd, taskRef, window, contextOnly, options)
 }
@@ -478,6 +473,13 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 		return fmt.Errorf("evidence task not found: %s", taskRef)
 	}
 
+	if window == "" {
+		window, err = requests.WindowFor(task.CollectionInterval, time.Now())
+		if err != nil {
+			return fmt.Errorf("select evidence window for %s (or pass --window): %w", task.ReferenceID, err)
+		}
+	}
+
 	// Check if this is a Tugboat-managed task (AEC enabled + Hybrid collection)
 	if isTugboatManagedTask(task) {
 		displayTugboatManagedMessage(cmd, task)
@@ -516,11 +518,6 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface{}, options evidence.BulkGenerationOptions, ctx context.Context) error {
 	window, _ := cmd.Flags().GetString("window")
 	contextOnly, _ := cmd.Flags().GetBool("context-only")
-
-	// Default window to current quarter if not specified
-	if window == "" {
-		window = getCurrentQuarter()
-	}
 
 	// Load configuration
 	cfg, err := config.Load()
@@ -584,7 +581,17 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 		taskNum := i + 1
 		cmd.Printf("  [%d/%d] %s - %s", taskNum, len(pendingTasks), task.ReferenceID, task.Name)
 
-		assemblyPaths, err := assembleTaskContext(&task, window, options, cfg, storage)
+		taskWindow := window
+		if taskWindow == "" {
+			taskWindow, err = requests.WindowFor(task.CollectionInterval, time.Now())
+			if err != nil {
+				failureCount++
+				failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))
+				cmd.Printf(" ⚠️  Failed: %v\n\n", err)
+				continue
+			}
+		}
+		assemblyPaths, err := assembleTaskContext(&task, taskWindow, options, cfg, storage)
 		if err != nil {
 			cmd.PrintErrf(" ⚠️  Failed: %v\n", err)
 			cmd.Println()
@@ -665,7 +672,9 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	}
 	window, _ := cmd.Flags().GetString("window")
 	if window == "" {
-		window = reviewWindow(cfg.Storage.DataDir, task, cols)
+		if window, err = reviewWindow(task); err != nil {
+			return err
+		}
 	}
 	windowDir, err := requests.EvidenceWindowDir(cfg.Storage.DataDir, task.ReferenceID, window)
 	if err != nil {

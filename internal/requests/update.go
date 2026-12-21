@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/taskref"
 )
 
 // UpdateAction is what evidence update did, or would do, for one task.
@@ -32,10 +34,12 @@ const (
 type UpdateRow struct {
 	TaskRef string
 	Window  string
-	Action  UpdateAction
-	Tools   []string
-	Score   float64
-	Error   string
+	// CollectedAt is set when this run collected into the task's current window.
+	CollectedAt *time.Time
+	Action      UpdateAction
+	Tools       []string
+	Score       float64
+	Error       string
 }
 
 // Collector runs the tools mapped to a task and writes their output into the
@@ -182,8 +186,22 @@ func selectTasks(req UpdateRequest) ([]Task, error) {
 }
 
 func findTask(tasks []Task, ref string) (Task, bool) {
+	// The stored reference wins over any alias of another task.
 	for _, task := range tasks {
 		if task.Reference == ref {
+			return task, true
+		}
+	}
+	known := make([]domain.EvidenceTask, len(tasks))
+	for i, task := range tasks {
+		known[i] = domain.EvidenceTask{ID: task.ID, ReferenceID: task.Reference, ExternalIDs: task.ExternalIDs}
+	}
+	found, err := taskref.Resolve(known, ref)
+	if err != nil {
+		return Task{}, false
+	}
+	for _, task := range tasks {
+		if task.Reference == found.ReferenceID {
 			return task, true
 		}
 	}
@@ -252,10 +270,14 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			row.Error = collectErr.Error()
 			return row, nil
 		}
+		collectedAt := req.Now.UTC()
+		if current, winErr := WindowFor(task.Interval, req.Now); winErr == nil && current == window {
+			row.CollectedAt = &collectedAt
+		}
 		cols.Put(Collection{
 			TaskRef:     task.Reference,
 			Window:      window,
-			CollectedAt: req.Now.UTC(),
+			CollectedAt: collectedAt,
 			Tools:       append([]string(nil), row.Tools...),
 			ToolRuns:    runs,
 			Summary:     summary,

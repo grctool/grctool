@@ -685,6 +685,12 @@ grctool evidence update --period first-audit --dry-run
 grctool evidence update --period first-audit
 ```
 
+The current window is named by the task's collection interval in UTC (`2026-Q2`, `2026-04`, `2026-H1`, `2026`). `evidence generate`, `evidence review` and the evidence writer use the same name. An existing evidence file is never overwritten; a taken name gets a number. A collection into the current window sets the task's last collection and next due dates.
+
+**Backfill.** With `--window` naming another window, what is collected now is stored in that window. The record keeps the real collection time, `grctool` does not check that the content is from that period, and the task's due date does not move.
+
+**Older folders.** Earlier versions could file evidence under local time, or a half-year task under the year. Those files are not moved or re-dated. Name their window with `--window`.
+
 | Flag | Meaning |
 |---|---|
 | `--all-tasks` | include tasks that are not mapped to a request |

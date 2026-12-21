@@ -18,6 +18,7 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
@@ -78,6 +80,8 @@ func TestCalculateEvidenceWindow(t *testing.T) {
 			date:     time.Date(2025, 12, 25, 0, 0, 0, 0, time.UTC),
 			want:     "2025-12",
 		},
+		"half alias uses half-year window": {interval: "half", date: time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC), want: "2025-H1"},
+		"weekly has no evidence window":    {interval: "weekly", date: time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC), want: ""},
 		"semi-annual H1 early": {
 			interval: "six_month",
 			date:     time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
@@ -98,15 +102,15 @@ func TestCalculateEvidenceWindow(t *testing.T) {
 			date:     time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC),
 			want:     "2025-H2",
 		},
-		"unknown interval defaults to annual": {
+		"unknown interval has no window": {
 			interval: "unknown",
 			date:     time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC),
-			want:     "2025",
+			want:     "",
 		},
-		"empty interval defaults to annual": {
+		"empty interval has no window": {
 			interval: "",
 			date:     time.Date(2025, 8, 1, 0, 0, 0, 0, time.UTC),
-			want:     "2025",
+			want:     "",
 		},
 		"case insensitive": {
 			interval: "QUARTER",
@@ -602,4 +606,28 @@ func TestEvidenceWriterWritesPrivateFiles(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+}
+
+func TestEvidenceWriterSetsTheTaskDueDate(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	lds, err := storage.NewLocalDataStore(dataDir, config.StoragePaths{}.WithDefaults().ResolveRelativeTo(dataDir))
+	require.NoError(t, err)
+	require.NoError(t, lds.SaveEvidenceTask(&domain.EvidenceTask{
+		ID: "1", ReferenceID: "ET-0001", Name: "Reviews", CollectionInterval: "quarterly",
+	}))
+	log, err := logger.New(&logger.Config{Level: logger.ErrorLevel, Format: "text", Output: "stderr"})
+	require.NoError(t, err)
+
+	_, _, err = NewEvidenceWriterTool(cfg, log).Execute(context.Background(), map[string]interface{}{
+		"task_ref": "ET-0001", "title": "review", "content": "evidence",
+	})
+	require.NoError(t, err)
+	task, err := lds.GetEvidenceTask("ET-0001")
+	require.NoError(t, err)
+	require.NotNil(t, task.LastCollected)
+	require.NotNil(t, task.NextDue)
+	assert.Equal(t, task.LastCollected.AddDate(0, 3, 0), *task.NextDue)
 }

@@ -129,10 +129,13 @@ func collectedTimes(cols Collections, folders naming.Folders, taskRef, window st
 	rec, _ := cols.Find(taskRef, window)
 	collected := collectedRecord{at: rec.CollectedAt}
 	for _, run := range rec.ToolRuns {
-		collected.files = append(collected.files, collectedFile{ToolFileName(run.Name), run.SHA256, rec.CollectedAt})
+		collected.files = append(collected.files, collectedFile{run.FileName(), run.SHA256, rec.CollectedAt})
 	}
 	for _, tool := range rec.Tools {
 		name := ToolFileName(tool)
+		if slices.ContainsFunc(rec.ToolRuns, func(run ToolRun) bool { return run.Name == tool }) {
+			continue
+		}
 		if !slices.ContainsFunc(collected.files, func(file collectedFile) bool { return file.name == name }) {
 			collected.files = append(collected.files, collectedFile{name, "", rec.CollectedAt})
 		}

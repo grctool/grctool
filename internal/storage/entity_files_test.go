@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/grctool/grctool/internal/config"
@@ -163,4 +165,93 @@ func TestSaveEvidenceTask_CaseOnlyRenameKeepsRecord(t *testing.T) {
 	got, err := st.GetEvidenceTask("ET-0001")
 	require.NoError(t, err)
 	assert.Equal(t, "logical access", got.Name)
+}
+
+// filesUnder lists every regular file under root as a cleaned relative path.
+func filesUnder(t *testing.T, root string) []string {
+	t.Helper()
+	var files []string
+	require.NoError(t, filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			rel, relErr := filepath.Rel(root, path)
+			if relErr != nil {
+				return relErr
+			}
+			files = append(files, rel)
+		}
+		return nil
+	}))
+	sort.Strings(files)
+	return files
+}
+
+// Security triage finding 1: an ID containing "..", a separator, or an absolute
+// path must not write JSON outside its collection (or the data directory), and
+// the collections must stay consistent. Valid IDs keep saving as before.
+func TestSaveRejectsUnsafeEntityIDs(t *testing.T) {
+	tests := map[string]struct {
+		kind        string // "policy", "control", or "task"
+		referenceID string
+		id          string
+		wantErr     bool
+	}{
+		"control ID traverses above the data dir": {kind: "control", referenceID: "AC-0001", id: "sheetABC#" + strings.Repeat("../", 6) + "outside", wantErr: true},
+		"task reference ID traverses":             {kind: "task", referenceID: strings.Repeat("../", 4) + "etref", id: "ET1", wantErr: true},
+		"single parent step in ID":                {kind: "policy", referenceID: "P-0001", id: "../sneak", wantErr: true},
+		"slash inside policy ID":                  {kind: "policy", referenceID: "P-0001", id: "nested/id", wantErr: true},
+		"absolute path as task ID":                {kind: "task", referenceID: "ET-0001", id: "/tmp/evil", wantErr: true},
+		"dot-dot as reference ID":                 {kind: "control", referenceID: "..", id: "AC1", wantErr: true},
+		"dot-prefixed reference ID":               {kind: "task", referenceID: "./ET-0001", id: "999", wantErr: true},
+		"valid IDs still save":                    {kind: "task", referenceID: "ET-0001", id: "999"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			dataDir := filepath.Join(root, "data")
+			st, err := NewStorage(config.StorageConfig{DataDir: dataDir})
+			require.NoError(t, err)
+			before := filesUnder(t, root)
+
+			var saveErr error
+			switch tt.kind {
+			case "policy":
+				saveErr = st.SavePolicy(&domain.Policy{ID: tt.id, ReferenceID: tt.referenceID, Name: "N"})
+			case "control":
+				saveErr = st.SaveControl(&domain.Control{ID: tt.id, ReferenceID: tt.referenceID, Name: "N"})
+			case "task":
+				saveErr = st.SaveEvidenceTask(&domain.EvidenceTask{ID: tt.id, ReferenceID: tt.referenceID, Name: "N"})
+			default:
+				t.Fatalf("unknown kind %q", tt.kind)
+			}
+
+			if tt.wantErr {
+				require.Error(t, saveErr)
+				assert.Equal(t, before, filesUnder(t, root), "no file may be written anywhere under the storage root")
+				switch tt.kind {
+				case "policy":
+					all, err := st.GetAllPolicies()
+					require.NoError(t, err)
+					assert.Empty(t, all)
+				case "control":
+					all, err := st.GetAllControls()
+					require.NoError(t, err)
+					assert.Empty(t, all)
+				case "task":
+					all, err := st.GetAllEvidenceTasks()
+					require.NoError(t, err)
+					assert.Empty(t, all)
+				}
+				return
+			}
+
+			require.NoError(t, saveErr)
+			after := filesUnder(t, root)
+			require.Len(t, after, len(before)+1)
+			assert.Contains(t, after, filepath.Join("data", "docs", "evidence_tasks", "json", "ET-0001_999_N.json"))
+		})
+	}
 }

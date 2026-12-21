@@ -26,11 +26,11 @@ func WindowFor(interval string, now time.Time) (string, error) {
 	case "quarter", "quarterly":
 		q := (int(now.Month())-1)/3 + 1
 		return fmt.Sprintf("%04d-Q%d", now.Year(), q), nil
-	case "year", "annual":
+	case "year", "annual", "annually":
 		return fmt.Sprintf("%04d", now.Year()), nil
 	case "month", "monthly":
 		return fmt.Sprintf("%04d-%02d", now.Year(), now.Month()), nil
-	case "half", "semi-annual", "semiannual":
+	case "half", "six_month", "semi-annual", "semiannual":
 		half := 1
 		if now.Month() >= time.July {
 			half = 2
