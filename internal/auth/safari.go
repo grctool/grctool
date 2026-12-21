@@ -82,6 +82,10 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 	if err != nil {
 		return nil, err
 	}
+	expectedHost, err := webHostFromURL(loginURL)
+	if err != nil {
+		return nil, fmt.Errorf("deriving expected web host: %w", err)
+	}
 
 	appcontext.Printf(ctx, "🦎 Starting automatic cookie capture with Safari...\n")
 	appcontext.Printf(ctx, "🍎 Safari will open automatically with your existing cookies and extensions!\n")
@@ -110,7 +114,7 @@ func (s *SafariAuth) Login(ctx context.Context) (*AuthCredentials, error) {
 	// Use AppleScript to extract cookies from Safari with retry logic
 	appcontext.Printf(ctx, "🔄 Attempting to extract cookies using AppleScript...\n")
 
-	cookies, err := s.extractCookiesFromSafariWithRetry(ctx)
+	cookies, err := s.extractCookiesFromSafariWithRetry(ctx, expectedHost)
 	if err != nil {
 		return nil, fmt.Errorf("automatic cookie extraction failed: %w", err)
 	}
@@ -132,6 +136,131 @@ func safariLoginCommand(ctx context.Context, loginURL string) (*exec.Cmd, error)
 	return exec.CommandContext(ctx, "/usr/bin/open", "-a", "Safari", loginURL), nil // #nosec G204 -- An absolute executable receives a validated HTTPS URL as a single argument.
 }
 
+// isValidHostName reports whether host is a syntactically plausible DNS host
+// name safe to embed in an AppleScript comparison (letters, digits, dots,
+// hyphens only). It rejects empty names, control characters, whitespace and
+// any percent-encoded or userinfo-bearing form.
+func isValidHostName(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, r := range host {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// webHostFromURL returns the lowercased hostname of rawURL. The URL must be
+// https with no credentials, query, fragment or explicit port, so the result
+// unambiguously identifies a single origin.
+func webHostFromURL(rawURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", fmt.Errorf("invalid URL %q", rawURL)
+	}
+	if parsed.Scheme != "https" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("URL %q is not a clean HTTPS URL", rawURL)
+	}
+	if p := parsed.Port(); p != "" && p != "443" {
+		return "", fmt.Errorf("URL %q has a non-standard port", rawURL)
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if !isValidHostName(host) {
+		return "", fmt.Errorf("URL %q has an invalid host", rawURL)
+	}
+	return host, nil
+}
+
+// urlMatchesExpectedHost is the host-equality predicate used to pin cookie
+// capture to a single tab origin. It accepts rawURL only when its parsed host
+// equals expectedHost exactly. Substring tricks such as
+// https://my.tugboatlogic.com.attacker.example/ or
+// https://attacker.example/?next=my.tugboatlogic.com are rejected, as are
+// userinfo-, query- or fragment-encoded variants and empty/invalid URLs.
+func urlMatchesExpectedHost(rawURL, expectedHost string) bool {
+	expectedHost = strings.ToLower(expectedHost)
+	if !isValidHostName(expectedHost) {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "https" || parsed.User != nil {
+		return false
+	}
+	if p := parsed.Port(); p != "" && p != "443" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host != "" && host == expectedHost
+}
+
+// safariTabRef identifies one Safari tab by its window and tab position.
+type safariTabRef struct {
+	Window int
+	Tab    int
+}
+
+// safariTabEntry pairs a tab position with its URL.
+type safariTabEntry struct {
+	ref safariTabRef
+	URL string
+}
+
+// parseSafariTabInventory parses AppleScript output of "window|tab|URL" lines
+// into tab references with their URLs.
+func parseSafariTabInventory(output string) []safariTabEntry {
+	var entries []safariTabEntry
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		var w, t int
+		if _, err := fmt.Sscanf(parts[0], "%d", &w); err != nil {
+			continue
+		}
+		if _, err := fmt.Sscanf(parts[1], "%d", &t); err != nil {
+			continue
+		}
+		entries = append(entries, safariTabEntry{ref: safariTabRef{Window: w, Tab: t}, URL: parts[2]})
+	}
+	return entries
+}
+
+// safariTabInventoryScript returns an AppleScript program that lists every
+// open tab as "windowIndex|tabIndex|URL", one per line.
+const safariTabInventoryScript = `tell application "Safari"
+	set outputLines to {}
+	set winIndex to 0
+	repeat with w in windows
+		set winIndex to winIndex + 1
+		set tabIndex to 0
+		repeat with t in tabs of w
+			set tabIndex to tabIndex + 1
+			set end of outputLines to (winIndex as text) & "|" & (tabIndex as text) & "|" & (URL of t)
+		end repeat
+	end repeat
+	set AppleScript's text item delimiters to linefeed
+	return outputLines as text
+end tell`
+
+// buildCookieCaptureScript returns an AppleScript program that reads
+// document.cookie from the pinned tab at the given window/tab positions.
+func buildCookieCaptureScript(window, tab int) string {
+	return fmt.Sprintf(
+		"tell application \"Safari\"\n\tdo JavaScript \"document.cookie\" in tab %d of window %d\nend tell", tab, window)
+}
+
 // checkSafariAutomation verifies if Safari JavaScript automation is enabled
 func (s *SafariAuth) checkSafariAutomation() error {
 	// Try a simple JavaScript test
@@ -146,13 +275,15 @@ func (s *SafariAuth) checkSafariAutomation() error {
 	return nil
 }
 
-// extractCookiesFromSafariWithRetry attempts to extract cookies with retry logic for token validation
-func (s *SafariAuth) extractCookiesFromSafariWithRetry(ctx context.Context) (*AuthCredentials, error) {
+// extractCookiesFromSafariWithRetry attempts to extract cookies with retry logic for token validation.
+// Each attempt re-scans Safari for a tab whose host equals expectedHost, so the captured
+// origin is re-validated after every sleep between retries.
+func (s *SafariAuth) extractCookiesFromSafariWithRetry(ctx context.Context, expectedHost string) (*AuthCredentials, error) {
 	maxRetries := 3
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		appcontext.Printf(ctx, "🔍 Extraction attempt %d/%d...\n", attempt, maxRetries)
 
-		cookies, err := s.extractCookiesFromSafari(ctx)
+		cookies, err := s.extractCookiesFromSafari(ctx, expectedHost)
 		if err != nil {
 			// If we can't extract cookies at all, return the error
 			return nil, err
@@ -188,26 +319,34 @@ func (s *SafariAuth) extractCookiesFromSafariWithRetry(ctx context.Context) (*Au
 	return nil, fmt.Errorf("failed to extract valid credentials after retries")
 }
 
-// extractCookiesFromSafari uses AppleScript to get cookies from Safari
-func (s *SafariAuth) extractCookiesFromSafari(ctx context.Context) (*AuthCredentials, error) {
-	// AppleScript to get cookies from Safari
-	// Note: document.cookie only returns non-httpOnly cookies
-	script := `
-tell application "Safari"
-	-- Get the current tab's URL to verify we're on the right site
-	set currentURL to URL of current tab of front window
+// extractCookiesFromSafari uses AppleScript to get cookies from Safari.
+//
+// It never trusts the front tab: the inventory script enumerates every open
+// tab, Go selects one whose parsed host equals expectedHost exactly via
+// urlMatchesExpectedHost, and document.cookie is then read from that pinned
+// tab. If no tab matches the expected host, extraction fails rather than
+// capturing cookies from an unrelated origin.
+func (s *SafariAuth) extractCookiesFromSafari(ctx context.Context, expectedHost string) (*AuthCredentials, error) {
+	invCmd := exec.Command("osascript", "-e", safariTabInventoryScript)
+	invOutput, invErr := invCmd.CombinedOutput()
+	if invErr != nil {
+		return nil, fmt.Errorf("failed to enumerate Safari tabs: %w (output: %s)", invErr, string(invOutput))
+	}
 
-	-- Check if we're on tugboatlogic.com
-	if currentURL contains "tugboatlogic.com" then
-		-- Use JavaScript to get document.cookie
-		set cookieString to do JavaScript "document.cookie" in current tab of front window
-		return cookieString
-	else
-		error "Not on tugboatlogic.com"
-	end if
-end tell`
+	var pinned *safariTabEntry
+	inventory := parseSafariTabInventory(string(invOutput))
+	for i := range inventory {
+		if urlMatchesExpectedHost(inventory[i].URL, expectedHost) {
+			pinned = &inventory[i]
+			break
+		}
+	}
+	if pinned == nil {
+		return nil, fmt.Errorf("no open Safari tab has host %q; complete the login on %s before retrying", expectedHost, expectedHost)
+	}
 
-	cmd := exec.Command("osascript", "-e", script)
+	script := buildCookieCaptureScript(pinned.ref.Window, pinned.ref.Tab)
+	cmd := exec.Command("osascript", "-e", script) // #nosec G204 -- script is built from integer tab positions only via buildCookieCaptureScript.
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		// Check if it's the JavaScript permission error
