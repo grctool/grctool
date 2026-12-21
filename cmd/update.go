@@ -16,13 +16,21 @@
 package cmd
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -32,18 +40,33 @@ import (
 )
 
 const (
-	githubAPIURL    = "https://api.github.com/repos/grctool/grctool/releases/latest"
-	installerURL    = "https://raw.githubusercontent.com/grctool/grctool/main/scripts/install.sh"
-	updateCheckFile = ".grctool_update_check"
+	githubAPIURL       = "https://api.github.com/repos/grctool/grctool/releases/latest"
+	updateCheckFile    = ".grctool_update_check"
+	releaseProjectName = "grctool"
+	checksumsAssetName = "checksums.txt"
+	// Bounds on release downloads so a hostile or corrupted response cannot
+	// exhaust memory or disk.
+	maxArchiveBytes   = 512 << 20 // 512 MiB
+	maxChecksumsBytes = 1 << 20   // 1 MiB
 )
+
+// errNoVerifiableInstaller marks a release that cannot be installed automatically.
+var errNoVerifiableInstaller = errors.New("release publishes no verifiable installer")
+
+// GitHubReleaseAsset represents one asset in the GitHub API release response
+type GitHubReleaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
 
 // GitHubRelease represents the GitHub API response for a release
 type GitHubRelease struct {
-	TagName     string    `json:"tag_name"`
-	Name        string    `json:"name"`
-	PublishedAt time.Time `json:"published_at"`
-	HTMLURL     string    `json:"html_url"`
-	Body        string    `json:"body"`
+	TagName     string               `json:"tag_name"`
+	Name        string               `json:"name"`
+	PublishedAt time.Time            `json:"published_at"`
+	HTMLURL     string               `json:"html_url"`
+	Body        string               `json:"body"`
+	Assets      []GitHubReleaseAsset `json:"assets"`
 }
 
 // updateCmd represents the update command
@@ -52,8 +75,8 @@ var updateCmd = &cobra.Command{
 	Short: "Check for and install grctool updates",
 	Long: `Check for the latest version of grctool and optionally install it.
 
-The update command can check for new versions and install them using the
-official installer script.`,
+The update command can check for new versions and install them from the
+verified release artifacts published with each tag.`,
 }
 
 // checkCmd represents the update check command
@@ -75,9 +98,12 @@ var installCmd = &cobra.Command{
 	Short: "Install the latest version",
 	Long: `Download and install the latest version of grctool.
 
-This command downloads the official installer script and executes it
-to install the latest version. By default, it will prompt for confirmation
-before installing. Use --yes to skip the confirmation.`,
+This command downloads the release archive and checksum manifest published
+for the latest release tag, verifies the SHA-256 checksum, and installs the
+verified binary. No remote script is executed. If the release does not
+publish a verifiable installer for this platform, the command stops and
+prints manual install instructions instead. By default, it will prompt for
+confirmation before installing. Use --yes to skip the confirmation.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		yes, _ := cmd.Flags().GetBool("yes")
 		systemWide, _ := cmd.Flags().GetBool("system")
@@ -186,37 +212,52 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 	}
 
 	fmt.Println()
-	fmt.Fprintln(os.Stderr, "Downloading installer...")
-
-	// Download installer script
-	installerPath, err := downloadInstaller()
+	installer, err := selectReleaseAssets(release, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
-		return fmt.Errorf("failed to download installer: %w", err)
+		// Fail closed: the error already carries the manual install path.
+		return err
 	}
-	defer func() {
-		if removeErr := os.Remove(installerPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("remove downloaded installer: %w", removeErr))
-		}
-	}()
 
-	// Run installer
-	fmt.Fprintln(os.Stderr, "Running installer...")
-	fmt.Fprintln(os.Stderr)
+	fmt.Fprintf(os.Stderr, "Downloading %s...\n", installer.archiveName)
+	archive, err := downloadVerifiedAsset(installer.archiveURL)
+	if err != nil {
+		return fmt.Errorf("failed to download release archive: %w", err)
+	}
 
-	args := []string{}
+	fmt.Fprintln(os.Stderr, "Downloading checksums...")
+	checksums, err := downloadVerifiedAsset(installer.checksumsURL)
+	if err != nil {
+		return fmt.Errorf("failed to download checksums: %w", err)
+	}
+
+	if err := verifyArchiveChecksum(archive, string(checksums), installer.archiveName); err != nil {
+		return fmt.Errorf("release archive failed verification: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "✅ Checksum verified")
+
+	binaryPath, cleanup, err := extractBinary(archive)
+	if err != nil {
+		return fmt.Errorf("failed to extract release archive: %w", err)
+	}
+	defer cleanup()
+
+	homeDir, homeErr := os.UserHomeDir()
+	if homeErr != nil {
+		return fmt.Errorf("resolve home directory: %w", homeErr)
+	}
+	installDir := filepath.Join(homeDir, ".local", "bin")
 	if systemWide {
-		args = append(args, "--system")
+		installDir = "/usr/local/bin"
 	}
 
-	cmd := exec.Command(installerPath, args...) // #nosec G204 -- This explicitly requested install executes the private temporary copy downloaded from the fixed project URL.
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Stdin = os.Stdin
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("installer failed: %w", err)
+	if err := installBinary(binaryPath, installDir, systemWide); err != nil {
+		return err
 	}
 
+	fmt.Printf("✅ Installed %s to %s\n", installer.tag, filepath.Join(installDir, releaseProjectName))
+	if !systemWide && !strings.Contains(os.Getenv("PATH"), installDir) {
+		fmt.Fprintf(os.Stderr, "Add %s to your PATH: export PATH=%s:$PATH\n", installDir, installDir)
+	}
 	return nil
 }
 
@@ -253,50 +294,238 @@ func fetchLatestRelease() (*GitHubRelease, error) {
 	return &release, nil
 }
 
-// downloadInstaller downloads the installer script to a temporary file
-func downloadInstaller() (string, error) {
-	client := &http.Client{
-		Timeout:       30 * time.Second,
-		CheckRedirect: checkInstallerRedirect,
-	}
-
-	resp, err := client.Get(installerURL)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to download installer: HTTP %d", resp.StatusCode)
-	}
-	return stageInstaller(resp.Body)
+// releaseInstaller names the published assets that make up a verifiable install.
+type releaseInstaller struct {
+	tag          string
+	archiveName  string
+	archiveURL   string
+	checksumsURL string
+	releasePage  string
 }
 
-func checkInstallerRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return fmt.Errorf("stopped after 10 redirects")
+// selectReleaseAssets picks the platform archive and its checksum manifest
+// from a release. It fails closed: a release without both assets, or a platform
+// without a published build, cannot be installed automatically, and the error
+// carries manual install instructions instead of any script to run.
+func selectReleaseAssets(release *GitHubRelease, goos, goarch string) (*releaseInstaller, error) {
+	if release == nil || release.TagName == "" {
+		return nil, errors.New("no release information available")
 	}
-	if req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host || req.URL.User != nil {
-		return fmt.Errorf("installer redirect left the project's HTTPS download origin")
+	if goos != "linux" && goos != "darwin" {
+		return nil, fmt.Errorf("no published grctool build for %s/%s; see %s for manual options", goos, goarch, release.HTMLURL)
+	}
+	installer := &releaseInstaller{
+		tag:         release.TagName,
+		archiveName: fmt.Sprintf("%s_%s_%s_%s.tar.gz", releaseProjectName, strings.TrimPrefix(release.TagName, "v"), goos, goarch),
+		releasePage: release.HTMLURL,
+	}
+	for _, asset := range release.Assets {
+		switch asset.Name {
+		case installer.archiveName:
+			installer.archiveURL = asset.BrowserDownloadURL
+		case checksumsAssetName:
+			installer.checksumsURL = asset.BrowserDownloadURL
+		}
+	}
+	if installer.archiveURL == "" || installer.checksumsURL == "" {
+		return nil, fmt.Errorf("%w: %s must publish %s and %s\n\n%s",
+			errNoVerifiableInstaller, release.TagName, installer.archiveName, checksumsAssetName, manualInstallHint(installer))
+	}
+	return installer, nil
+}
+
+// manualInstallHint returns concrete steps for installing by hand from the release page.
+func manualInstallHint(installer *releaseInstaller) string {
+	return fmt.Sprintf(
+		"Manual install:\n"+
+			"  1. Open %s\n"+
+			"  2. Download %s and %s\n"+
+			"  3. Verify the archive: grep %s %s | shasum -a 256 -c\n"+
+			"  4. Extract and move ./"+releaseProjectName+" into your PATH (for example ~/.local/bin)",
+		installer.releasePage, installer.archiveName, checksumsAssetName, installer.archiveName, checksumsAssetName)
+}
+
+// trustedReleaseHost limits release downloads to GitHub's own origins, even after redirects.
+func trustedReleaseHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "github.com" || strings.HasSuffix(host, ".github.com") ||
+		host == "githubusercontent.com" || strings.HasSuffix(host, ".githubusercontent.com")
+}
+
+// checkReleaseRedirect keeps asset downloads on GitHub's HTTPS origins across redirects.
+func checkReleaseRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if req.URL.Scheme != "https" || req.URL.User != nil || !trustedReleaseHost(req.URL.Hostname()) {
+		return errors.New("release download redirect left GitHub's HTTPS origins")
 	}
 	return nil
 }
 
-func stageInstaller(body io.Reader) (string, error) {
-	tmpFile, err := os.CreateTemp("", "grctool-install-*.sh")
+// downloadVerifiedAsset fetches a release asset from GitHub over HTTPS only.
+func downloadVerifiedAsset(assetURL string) ([]byte, error) {
+	u, err := url.Parse(assetURL)
 	if err != nil {
-		return "", err
+		return nil, fmt.Errorf("invalid asset URL: %w", err)
 	}
-	_, copyErr := io.Copy(tmpFile, body)
-	if err := errors.Join(copyErr, tmpFile.Close()); err != nil {
-		return "", errors.Join(err, os.Remove(tmpFile.Name()))
-	}
-	// The owner needs execute permission to run the downloaded installer.
-	if err := os.Chmod(tmpFile.Name(), 0700); err != nil { // #nosec G302 -- Only the owner can read, write or execute the staged installer.
-		return "", errors.Join(fmt.Errorf("failed to make installer executable: %w", err), os.Remove(tmpFile.Name()))
+	if u.Scheme != "https" || !trustedReleaseHost(u.Hostname()) {
+		return nil, fmt.Errorf("asset URL is not a GitHub HTTPS origin: %q", u.Hostname())
 	}
 
-	return tmpFile.Name(), nil
+	client := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: checkReleaseRedirect}
+	resp, err := client.Get(assetURL) // #nosec G107 -- validated against GitHub HTTPS origins above
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download failed: HTTP %d", resp.StatusCode)
+	}
+
+	limit := int64(maxArchiveBytes)
+	if strings.HasSuffix(u.Path, checksumsAssetName) {
+		limit = maxChecksumsBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("read asset: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("asset exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
+func mustHexSum(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// verifyArchiveChecksum confirms the downloaded archive against the release's checksums.txt.
+func verifyArchiveChecksum(archive []byte, checksums, archiveName string) error {
+	actual := mustHexSum(archive)
+	for _, line := range strings.Split(checksums, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		expected := strings.ToLower(strings.TrimSpace(fields[0]))
+		name := path.Base(filepath.ToSlash(strings.TrimSpace(fields[1])))
+		if name != archiveName {
+			continue
+		}
+		if len(expected) != sha256.Size*2 {
+			return fmt.Errorf("malformed checksum entry for %s", archiveName)
+		}
+		if expected != actual {
+			return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", archiveName, expected, actual)
+		}
+		return nil
+	}
+	return fmt.Errorf("no %s entry in release checksums", archiveName)
+}
+
+// extractBinary pulls the grctool executable out of the release archive into a
+// fresh private staging directory. Only a plain file member named grctool is
+// accepted; symlinks, hardlinks, and path-qualified names are ignored.
+func extractBinary(archive []byte) (binaryPath string, cleanup func(), err error) {
+	cleanup = func() {}
+	tmpDir, mkErr := os.MkdirTemp("", "grctool-release-*")
+	if mkErr != nil {
+		return "", cleanup, fmt.Errorf("create staging directory: %w", mkErr)
+	}
+	cleanup = func() { _ = os.RemoveAll(tmpDir) }
+
+	zr, gzipErr := gzip.NewReader(bytes.NewReader(archive))
+	if gzipErr != nil {
+		cleanup()
+		return "", cleanup, fmt.Errorf("decompress archive: %w", gzipErr)
+	}
+	defer zr.Close() // #nosec G104 -- read-only reader; close failure cannot affect the extracted binary
+
+	tr := tar.NewReader(zr)
+	for {
+		hdr, hdrErr := tr.Next()
+		if errors.Is(hdrErr, io.EOF) {
+			break
+		}
+		if hdrErr != nil {
+			cleanup()
+			return "", cleanup, fmt.Errorf("read archive: %w", hdrErr)
+		}
+		if hdr.Typeflag != tar.TypeReg || path.Base(filepath.ToSlash(hdr.Name)) != releaseProjectName {
+			continue
+		}
+		if hdr.Size > maxArchiveBytes {
+			cleanup()
+			return "", cleanup, fmt.Errorf("binary in archive exceeds %d bytes", maxArchiveBytes)
+		}
+		outPath := filepath.Join(tmpDir, releaseProjectName)
+		if writeErr := writeExtractedBinary(outPath, tr, hdr.Size); writeErr != nil {
+			cleanup()
+			return "", cleanup, writeErr
+		}
+		return outPath, cleanup, nil
+	}
+	cleanup()
+	return "", cleanup, errors.New("archive contains no grctool binary")
+}
+
+func writeExtractedBinary(dest string, src io.Reader, size int64) error {
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700) // #nosec G302 -- owner-only until the final chmod below
+	if err != nil {
+		return fmt.Errorf("create staged binary: %w", err)
+	}
+	if _, err := io.Copy(f, io.LimitReader(src, size)); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write staged binary: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close staged binary: %w", err)
+	}
+	return os.Chmod(dest, 0o755)
+}
+
+// installBinary places the verified binary into the target directory, using sudo
+// only for an explicit system-wide install.
+func installBinary(src, dir string, systemWide bool) error {
+	dest := filepath.Join(dir, releaseProjectName)
+	if systemWide {
+		copyCmd := exec.Command("sudo", "cp", src, dest) // #nosec G204 -- fixed source staged from the verified archive; fixed /usr/local/bin destination
+		copyCmd.Stdin, copyCmd.Stdout, copyCmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := copyCmd.Run(); err != nil {
+			return fmt.Errorf("copy to %s failed: %w (retry without --system for a user install)", dest, err)
+		}
+		chmodCmd := exec.Command("sudo", "chmod", "0755", dest) // #nosec G204 -- fixed destination from the verified copy above
+		chmodCmd.Stdin, chmodCmd.Stdout, chmodCmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := chmodCmd.Run(); err != nil {
+			return fmt.Errorf("set permissions on %s: %w", dest, err)
+		}
+		return nil
+	}
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return fmt.Errorf("open staged binary: %w", err)
+	}
+	defer in.Close() // #nosec G104 -- read-only handle
+	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", dest, err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return fmt.Errorf("write %s: %w", dest, err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", dest, err)
+	}
+	return os.Chmod(dest, 0o755)
 }
 
 // compareVersions compares two semantic version strings
