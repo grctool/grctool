@@ -11,10 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grctool/grctool/internal/domain"
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/taskref"
 )
 
 // UpdateAction is what evidence update did, or would do, for one task.
@@ -182,12 +184,24 @@ func selectTasks(req UpdateRequest) ([]Task, error) {
 }
 
 func findTask(tasks []Task, ref string) (Task, bool) {
-	for _, task := range tasks {
-		if task.Reference == ref {
-			return task, true
+	domainTasks := make([]domain.EvidenceTask, len(tasks))
+	for i, task := range tasks {
+		domainTasks[i] = domain.EvidenceTask{ID: task.ID, ReferenceID: task.Reference, ExternalIDs: task.ExternalIDs}
+	}
+	resolved, err := taskref.Resolve(domainTasks, ref)
+	if err != nil {
+		return Task{}, false
+	}
+	return tasks[resolvedIndex(domainTasks, resolved)], true
+}
+
+func resolvedIndex(tasks []domain.EvidenceTask, target *domain.EvidenceTask) int {
+	for i := range tasks {
+		if &tasks[i] == target {
+			return i
 		}
 	}
-	return Task{}, false
+	return -1
 }
 
 func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task Task) (UpdateRow, error) {

@@ -94,6 +94,16 @@ func TestTaskAddMappingAndRemoveKeepsTask(t *testing.T) {
 	assert.Empty(t, cat.Requests)
 }
 
+func TestSelectTasksResolvesShortReferenceAndExternalID(t *testing.T) {
+	tasks := []Task{{Reference: "ET-0001", ID: "327992", ExternalIDs: map[string]string{"tugboat": "327992"}, Name: "task"}}
+	for _, ref := range []string{"ET-1", "327992"} {
+		got, err := selectTasks(UpdateRequest{TaskRef: ref, Tasks: tasks})
+		require.NoError(t, err, ref)
+		require.Len(t, got, 1, ref)
+		assert.Equal(t, "ET-0001", got[0].Reference)
+	}
+}
+
 func TestWindowFor(t *testing.T) {
 	now := time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC)
 	got, err := WindowFor("quarterly", now)

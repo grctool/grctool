@@ -19,6 +19,7 @@ import (
 	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/scheduler"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/taskref"
 	"github.com/spf13/cobra"
 )
 
@@ -48,7 +49,7 @@ func loadRequestContext() (*config.Config, *storage.Storage, requests.Catalog, [
 		if ref == "" {
 			continue
 		}
-		tasks = append(tasks, requests.Task{Reference: ref, Name: task.Name, Interval: task.CollectionInterval})
+		tasks = append(tasks, requests.Task{Reference: ref, ID: task.ID, ExternalIDs: task.ExternalIDs, Name: task.Name, Interval: task.CollectionInterval})
 	}
 	return cfg, store, cat, tasks, nil
 }
@@ -155,10 +156,9 @@ func exitCoded(cmd *cobra.Command, code int, err error) error {
 }
 
 func findEvidenceTask(tasks []domain.EvidenceTask, ref string) *domain.EvidenceTask {
-	for i := range tasks {
-		if tasks[i].ReferenceID == ref {
-			return &tasks[i]
-		}
+	task, err := taskref.Resolve(tasks, ref)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return task
 }
