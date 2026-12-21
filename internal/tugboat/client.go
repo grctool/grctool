@@ -36,8 +36,14 @@ import (
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/transport"
+	"github.com/grctool/grctool/internal/utils"
 	"github.com/grctool/grctool/internal/vcr"
 )
+
+// MaxResponseBody caps how many bytes of a provider answer are read into
+// memory, matching the GitHub tool's cap so an oversized response cannot
+// exhaust the process.
+const MaxResponseBody = 64 << 20
 
 // Client represents the Tugboat Logic API client
 type Client struct {
@@ -241,7 +247,7 @@ func (c *Client) makeRequest(ctx context.Context, method, endpoint string, body 
 func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}

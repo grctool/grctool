@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/logger"
+	"github.com/grctool/grctool/internal/utils"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/drive/v3"
@@ -40,6 +40,10 @@ const (
 	mimeMarkdown = "text/markdown"
 	// sheetReadRange covers the managed sheet tab; Sheets trims trailing empties.
 	sheetReadRange = "A1:ZZ"
+	// MaxResponseBody caps how many bytes of downloaded content are read into
+	// memory, matching the GitHub tool's cap so an oversized response cannot
+	// exhaust the process.
+	MaxResponseBody = 64 << 20
 )
 
 // APIClient implements DriveClient against the Google Drive and Sheets APIs
@@ -240,7 +244,7 @@ func (c *APIClient) getRevisionContent(ctx context.Context, id, revisionID strin
 	if responseErr := googleapi.CheckResponse(response); responseErr != nil {
 		return "", responseErr
 	}
-	content, err := io.ReadAll(response.Body)
+	content, err := utils.ReadLimited(response.Body, MaxResponseBody)
 	return string(content), err
 }
 
@@ -333,7 +337,7 @@ func (c *APIClient) export(ctx context.Context, fileID, mimeType string) (string
 		return "", fmt.Errorf("export returned status %d", resp.StatusCode)
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return "", fmt.Errorf("failed to read exported content: %w", err)
 	}

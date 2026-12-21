@@ -15,7 +15,13 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/httpretry"
+	"github.com/grctool/grctool/internal/utils"
 )
+
+// MaxResponseBody caps how many bytes of an API answer are read into memory,
+// matching the GitHub tool's cap so an oversized response cannot exhaust the
+// process.
+const MaxResponseBody = 64 << 20
 
 // Compile-time interface assertion.
 var _ AccountableHQClient = (*HTTPClient)(nil)
@@ -216,7 +222,7 @@ func (c *HTTPClient) send(ctx context.Context, method, collection, id, verb, wha
 	}
 	// An answer with a body must be about the record that was written. Without
 	// one, the read that follows the write says what became of it.
-	answer, err := io.ReadAll(resp.Body)
+	answer, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return fmt.Errorf("%s %s %s: read the answer: %w", verb, what, id, err)
 	}
@@ -487,7 +493,7 @@ func (c *HTTPClient) doGet(ctx context.Context, url string) (json.RawMessage, *a
 	}
 	c.noteETag(url, resp.Header.Get("ETag"))
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read response: %w", err)
 	}

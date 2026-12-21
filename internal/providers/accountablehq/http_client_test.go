@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/grctool/grctool/internal/httpretry"
+	"github.com/grctool/grctool/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -475,4 +476,36 @@ func TestHTTPClient_DeleteEvidenceTask_Error(t *testing.T) {
 
 	err := client.DeleteEvidenceTask(context.Background(), "nonexistent")
 	assert.Error(t, err)
+}
+
+// oversizedAnswerBytes sits just past the 64 MiB cap the client enforces.
+const oversizedAnswerBytes = int64(65 << 20)
+
+func serveOversizedAnswer(w http.ResponseWriter) {
+	chunk := make([]byte, 64<<10)
+	for written := int64(0); written < oversizedAnswerBytes; {
+		n := min(int(oversizedAnswerBytes-written), len(chunk))
+		if _, writeErr := w.Write(chunk[:n]); writeErr != nil {
+			return
+		}
+		written += int64(n)
+	}
+}
+
+func TestHTTPClient_OversizedResponseRejected(t *testing.T) {
+	server, client := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		serveOversizedAnswer(w)
+	})
+	defer server.Close()
+
+	t.Run("doGet", func(t *testing.T) {
+		_, _, err := client.doGet(context.Background(), server.URL+"/api/v1/policies")
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+	})
+
+	t.Run("send", func(t *testing.T) {
+		err := client.send(context.Background(), http.MethodPost, "policies", "pol_1", "POST", "policy", nil)
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+	})
 }

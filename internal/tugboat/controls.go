@@ -19,11 +19,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // ControlListOptions represents options for listing controls
@@ -152,7 +152,7 @@ func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*mode
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body for control details %s: %w", controlID, err)
 	}
@@ -193,7 +193,7 @@ func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, contro
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body for control details with evidence embeds %s: %w", controlID, err)
 	}
