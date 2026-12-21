@@ -75,7 +75,7 @@ data_dir/
 1. **MINIMUM_FILE_COUNT** - At least one evidence file
 2. **REQUIRED_FILES_PRESENT** - All referenced files exist
 3. **VALID_FILE_EXTENSIONS** - Allowed file types (.md, .csv, .json, .pdf, etc.)
-4. **FILE_SIZE_LIMITS** - Files under 50MB
+4. **FILE_SIZE_LIMITS** - Files of at most 20MB
 5. **NON_EMPTY_CONTENT** - No empty files
 6. **CHECKSUM_PRESENT** - SHA256 checksums available
 7. **VALID_TASK_REF** - Proper ET-XXXX format

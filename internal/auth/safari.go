@@ -245,20 +245,28 @@ const safariTabInventoryScript = `tell application "Safari"
 	repeat with w in windows
 		set winIndex to winIndex + 1
 		set tabIndex to 0
-		repeat with t in tabs of w
-			set tabIndex to tabIndex + 1
-			set end of outputLines to (winIndex as text) & "|" & (tabIndex as text) & "|" & (URL of t)
-		end repeat
+		-- Some windows have no tabs and empty tabs have no URL; skip those.
+		try
+			repeat with t in tabs of w
+				set tabIndex to tabIndex + 1
+				try
+					set end of outputLines to (winIndex as text) & "|" & (tabIndex as text) & "|" & (URL of t)
+				end try
+			end repeat
+		end try
 	end repeat
 	set AppleScript's text item delimiters to linefeed
 	return outputLines as text
 end tell`
 
 // buildCookieCaptureScript returns an AppleScript program that reads
-// document.cookie from the pinned tab at the given window/tab positions.
-func buildCookieCaptureScript(window, tab int) string {
+// document.cookie from the tab at the given window/tab positions. Tabs can move
+// after the inventory is taken, so the page checks its own origin in the same
+// step and returns nothing from any other one. host must pass isValidHostName.
+func buildCookieCaptureScript(window, tab int, host string) string {
 	return fmt.Sprintf(
-		"tell application \"Safari\"\n\tdo JavaScript \"document.cookie\" in tab %d of window %d\nend tell", tab, window)
+		"tell application \"Safari\"\n\tdo JavaScript \"location.protocol === 'https:' && location.hostname === '%s' ? document.cookie : ''\" in tab %d of window %d\nend tell",
+		strings.ToLower(host), tab, window)
 }
 
 // checkSafariAutomation verifies if Safari JavaScript automation is enabled
@@ -345,8 +353,8 @@ func (s *SafariAuth) extractCookiesFromSafari(ctx context.Context, expectedHost 
 		return nil, fmt.Errorf("no open Safari tab has host %q; complete the login on %s before retrying", expectedHost, expectedHost)
 	}
 
-	script := buildCookieCaptureScript(pinned.ref.Window, pinned.ref.Tab)
-	cmd := exec.Command("osascript", "-e", script) // #nosec G204 -- script is built from integer tab positions only via buildCookieCaptureScript.
+	script := buildCookieCaptureScript(pinned.ref.Window, pinned.ref.Tab, expectedHost)
+	cmd := exec.Command("osascript", "-e", script) // #nosec G204 -- script is built from integers and a validated host name via buildCookieCaptureScript.
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		// Check if it's the JavaScript permission error

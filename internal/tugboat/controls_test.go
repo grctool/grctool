@@ -91,6 +91,26 @@ func TestControlDetailErrorsRedactProviderBody(t *testing.T) {
 	}
 }
 
+func TestControlDetailErrorsRedactConfiguredBearerToken(t *testing.T) {
+	const token = "tb-secret-token-9f8e7d6c5b4a3210"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("rejected " + r.Header.Get("Authorization")))
+	}))
+	defer server.Close()
+	client := &Client{
+		baseURL:     server.URL,
+		httpClient:  server.Client(),
+		bearerToken: token,
+		logger:      logger.WithComponent("test"),
+	}
+
+	_, err := client.GetControlDetails(context.Background(), "123")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), token)
+	assert.Contains(t, err.Error(), "[REDACTED]")
+}
+
 // TestControlDetailParseErrorTruncatesBody keeps the historical behaviour that
 // debug bodies in errors stay short even when the provider answers verbosely.
 func TestControlDetailParseErrorTruncatesBody(t *testing.T) {

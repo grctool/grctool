@@ -175,6 +175,7 @@ func finalizeLogin(ctx context.Context, cmd *cobra.Command, cfg *config.Config, 
 			}
 			// Never persist credentials that failed validation; re-run the
 			// login or use --skip-validation to accept them deliberately.
+			cmd.PrintErrln("💡 Nothing was saved. Run 'grctool auth login' again, or add --skip-validation to save anyway")
 			return fmt.Errorf("credential validation failed: %w", err)
 		}
 		// Explicit opt-in: warn about the failure but still save.
@@ -258,18 +259,23 @@ func clearProviderAuthCaches(cmd *cobra.Command, configPath string, configData m
 	log := logger.WithComponent("auth-logout")
 
 	if shared := getSharedAuthProviders(); shared != nil {
+		failed := false
 		for _, provider := range []auth.AuthProvider{shared.Tugboat, shared.GitHub} {
 			if provider == nil {
 				continue
 			}
 			if err := provider.ClearAuth(); err != nil {
+				failed = true
+				cmd.PrintErrf("⚠️  %v\n", err)
 				log.Warn("Failed to clear provider auth cache",
 					logger.Operation("clear_auth_caches"),
 					logger.Field{Key: "provider", Value: provider.Name()},
 					logger.Error(err))
 			}
 		}
-		cmd.Println("🧹 Provider auth caches cleared.")
+		if !failed {
+			cmd.Println("🧹 Provider auth caches cleared.")
+		}
 		return
 	}
 
@@ -618,6 +624,9 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 	tugboat["cookie_header"] = creds.CookieHeader
 	if creds.BearerToken != "" {
 		tugboat["bearer_token"] = creds.BearerToken
+	} else {
+		// The client prefers bearer_token, so an older one would override this login.
+		delete(tugboat, "bearer_token")
 	}
 	tugboat["auth_expires"] = creds.ExpiresAt.Format(time.RFC3339)
 

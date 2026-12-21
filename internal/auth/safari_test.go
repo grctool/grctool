@@ -184,7 +184,8 @@ func TestParseSafariTabInventory(t *testing.T) {
 
 func TestBuildCookieCaptureScript_PinsPositionsOnly(t *testing.T) {
 	t.Parallel()
-	script := buildCookieCaptureScript(2, 3)
+	script := buildCookieCaptureScript(2, 3, "my.tugboatlogic.com")
 	assert.Contains(t, script, "tab 3 of window 2")
 	assert.Contains(t, script, "document.cookie")
+	assert.Contains(t, script, "location.hostname === 'my.tugboatlogic.com'")
 }

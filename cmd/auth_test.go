@@ -514,3 +514,19 @@ func TestLoginSkipValidationFlagRegistered(t *testing.T) {
 	require.NotNil(t, flag, "auth login must offer --skip-validation as the deliberate escape hatch")
 	assert.Equal(t, "false", flag.DefValue)
 }
+
+// The client prefers bearer_token, so a login without one must drop the old one.
+func TestSaveCredentials_DropsStaleBearerToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cfg.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("tugboat:\n  bearer_token: not-a-secret\n"), 0o600))
+	old := saveToFile
+	saveToFile = path
+	t.Cleanup(func() { saveToFile = old })
+
+	require.NoError(t, saveCredentials(&config.Config{}, &auth.AuthCredentials{CookieHeader: "session=new"}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "bearer_token")
+	assert.Contains(t, string(data), "session=new")
+}

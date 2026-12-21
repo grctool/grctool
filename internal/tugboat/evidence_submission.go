@@ -147,7 +147,7 @@ func (c *Client) SubmitEvidence(ctx context.Context, req *SubmitEvidenceRequest)
 // cleanAnswer makes a collector's text safe to print and store: no credential
 // it may have echoed, no control characters, and no more than a few lines.
 func (c *Client) cleanAnswer(text, collectorURL string) string {
-	secrets := []string{collectorURL, c.apiKey, c.password, c.cookieHeader}
+	secrets := []string{collectorURL, c.apiKey, c.password, c.cookieHeader, c.bearerToken}
 	if c.username != "" || c.password != "" {
 		secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte(c.username+":"+c.password)))
 	}
