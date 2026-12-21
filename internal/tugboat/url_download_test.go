@@ -4,12 +4,18 @@
 package tugboat
 
 import (
+	"context"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
@@ -493,17 +499,20 @@ func TestDownloadDirectURL(t *testing.T) {
 			if _, responseErr := w.Write([]byte(`{"key": "value"}`)); responseErr != nil {
 				t.Errorf("write HTTP test response: %v", responseErr)
 			}
+		case "/redirect":
+			http.Redirect(w, r, "/file.pdf", http.StatusFound)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
 
-	// Create a properly initialized client for testing
+	// Create a properly initialized client for testing.
+	// baseURL is set so the loopback test server counts as the configured origin.
 	testLogger, _ := logger.NewTestLogger()
 	client := &Client{
-		httpClient: http.DefaultClient,
-		logger:     testLogger,
+		baseURL: server.URL,
+		logger:  testLogger,
 	}
 
 	tests := []struct {
@@ -534,6 +543,13 @@ func TestDownloadDirectURL(t *testing.T) {
 			expectedFilename: "data.json",
 			expectedContent:  `{"key": "value"}`,
 		},
+		{
+			name:             "redirect within configured origin",
+			path:             "/redirect",
+			fallbackName:     "fallback",
+			expectedFilename: "test-document.pdf",
+			expectedContent:  "PDF content here",
+		},
 	}
 
 	for _, tt := range tests {
@@ -560,4 +576,176 @@ func TestDownloadDirectURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+// --- Guarded provider download tests ---
+
+func TestDownloadPolicyValidate(t *testing.T) {
+	tests := map[string]struct {
+		baseURL string
+		target  string
+		wantErr bool
+	}{
+		"https public host always allowed": {
+			baseURL: "",
+			target:  "https://tugboat-prod.s3.amazonaws.com/signed/file.pdf",
+		},
+		"http target under https-configured origin rejected": {
+			baseURL: "https://app.tugboatlogic.com/api/v1",
+			target:  "http://app.tugboatlogic.com/signed/file.pdf",
+			wantErr: true,
+		},
+		"plaintext off-origin rejected": {
+			baseURL: "https://app.tugboatlogic.com/api/v1",
+			target:  "http://evil.example.com/file.pdf",
+			wantErr: true,
+		},
+		"http rejected when no origin configured": {
+			baseURL: "",
+			target:  "http://app.tugboatlogic.com/signed/file.pdf",
+			wantErr: true,
+		},
+		"non-http scheme rejected": {
+			baseURL: "https://app.tugboatlogic.com",
+			target:  "file:///etc/passwd",
+			wantErr: true,
+		},
+		"userinfo rejected": {
+			baseURL: "",
+			target:  "https://user:pass@example.com/file.pdf",
+			wantErr: true,
+		},
+		"configured http origin keeps working": {
+			baseURL: "http://127.0.0.1:8080/api/v1",
+			target:  "http://127.0.0.1:8080/signed/file.pdf",
+		},
+		"different port off configured origin rejected": {
+			baseURL: "http://127.0.0.1:8080/api/v1",
+			target:  "http://127.0.0.1:9999/signed/file.pdf",
+			wantErr: true,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			policy := newDownloadPolicy(tt.baseURL)
+			u, err := url.Parse(tt.target)
+			require.NoError(t, err)
+			err = policy.validate(u)
+			if tt.wantErr {
+				require.ErrorIs(t, err, errUntrustedDownloadTarget)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestIsPublicUnicast(t *testing.T) {
+	tests := map[string]struct {
+		ip   string
+		want bool
+	}{
+		"public v4":         {ip: "93.184.216.34", want: true},
+		"public v6":         {ip: "2606:2800:220:1:248:1893:25c8:1946", want: true},
+		"loopback v4":       {ip: "127.0.0.1", want: false},
+		"loopback v6":       {ip: "::1", want: false},
+		"private 10/8":      {ip: "10.0.0.5", want: false},
+		"private 172.16/12": {ip: "172.16.0.1", want: false},
+		"private 192.168":   {ip: "192.168.1.10", want: false},
+		"link-local meta":   {ip: "169.254.169.254", want: false},
+		"unspecified":       {ip: "0.0.0.0", want: false},
+		"multicast":         {ip: "224.0.0.1", want: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tt.want, isPublicUnicast(net.ParseIP(tt.ip)))
+		})
+	}
+}
+
+type stubIPResolver struct {
+	addresses map[string][]net.IPAddr
+}
+
+func (s stubIPResolver) LookupIPAddr(_ context.Context, host string) ([]net.IPAddr, error) {
+	if ips, ok := s.addresses[host]; ok {
+		return ips, nil
+	}
+	return nil, fmt.Errorf("no such host: %s", host)
+}
+
+func TestCheckDialAddress(t *testing.T) {
+	policy := newDownloadPolicy("http://127.0.0.1:8080")
+	policy.resolver = stubIPResolver{
+		addresses: map[string][]net.IPAddr{
+			"cdn.example.com": {{IP: net.ParseIP("93.184.216.34")}},
+			"internal.host":   {{IP: net.ParseIP("10.0.0.7")}},
+			"mixed.host": {
+				{IP: net.ParseIP("93.184.216.34")},
+				{IP: net.ParseIP("127.0.0.1")}, // rebound to loopback
+			},
+		},
+	}
+
+	tests := map[string]struct {
+		address string
+		wantErr bool
+	}{
+		"configured origin exempt":   {address: "127.0.0.1:8080"},
+		"public resolved host":       {address: "cdn.example.com:443"},
+		"literal loopback rejected":  {address: "127.0.0.1:443", wantErr: true},
+		"literal private rejected":   {address: "192.168.0.1:443", wantErr: true},
+		"resolved private rejected":  {address: "internal.host:443", wantErr: true},
+		"rebound host rejected":      {address: "mixed.host:443", wantErr: true},
+		"unresolvable host rejected": {address: "nowhere.example:443", wantErr: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := policy.checkDialAddress(context.Background(), tt.address)
+			if tt.wantErr {
+				require.ErrorIs(t, err, errUntrustedDownloadTarget)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestProtectedDownloadClientRejectsUnsafeTargets(t *testing.T) {
+	var secretHits int32
+	secretServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&secretHits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer secretServer.Close()
+
+	startServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, secretServer.URL+"/evidence.pdf", http.StatusFound)
+	}))
+	defer startServer.Close()
+
+	client := &Client{baseURL: startServer.URL, logger: testDownloadLogger(t)}
+
+	_, err := client.ProtectedDownloadClient(5 * time.Second).Get(startServer.URL + "/start")
+	require.Error(t, err, "redirect to a non-configured origin must be rejected")
+	require.Contains(t, err.Error(), "untrusted download target")
+	require.Zero(t, atomic.LoadInt32(&secretHits), "off-origin redirect target must never be contacted")
+
+	// Non-HTTPS targets are rejected without any connection attempt.
+	_, err = (&Client{logger: testDownloadLogger(t)}).ProtectedDownloadClient(5 * time.Second).Get("http://example.com/file.pdf")
+	require.ErrorIs(t, err, errUntrustedDownloadTarget)
+
+	// HTTPS to a literal loopback address is rejected at dial time.
+	_, err = (&Client{logger: testDownloadLogger(t)}).ProtectedDownloadClient(5 * time.Second).Get("https://127.0.0.1:9/file.pdf")
+	require.ErrorIs(t, err, errUntrustedDownloadTarget)
+}
+
+func testDownloadLogger(t *testing.T) logger.Logger {
+	t.Helper()
+	l, err := logger.NewTestLogger()
+	require.NoError(t, err)
+	return l
 }

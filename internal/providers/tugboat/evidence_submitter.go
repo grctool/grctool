@@ -158,7 +158,10 @@ func (p *TugboatDataProvider) DownloadAttachment(ctx context.Context, attachment
 	if err != nil {
 		return nil, "", fmt.Errorf("invalid signed download URL for attachment %s", attachmentID)
 	}
-	client := &http.Client{Timeout: 2 * time.Minute}
+	// The signed URL comes from the API response, so fetch it through the guarded
+	// client: HTTPS to a public host (or the configured origin), bounded duration,
+	// and host re-checked on every redirect hop.
+	client := p.client.ProtectedDownloadClient(2 * time.Minute)
 	response, err := client.Do(req)
 	if err != nil {
 		var urlErr *url.Error
