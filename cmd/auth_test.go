@@ -19,9 +19,12 @@ package cmd
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/grctool/grctool/internal/auth"
 	"github.com/grctool/grctool/internal/config"
@@ -402,4 +405,112 @@ func TestGetConfigPath(t *testing.T) {
 			assert.Equal(t, tt.expected, result)
 		})
 	}
+}
+
+// TestFinalizeLogin_ValidationGatesSave verifies that credentials are only
+// persisted when validation succeeds, or when the operator explicitly opted
+// in with skip-validation. A validation failure must never fall through to
+// saving unvalidated credentials by default.
+func TestFinalizeLogin_ValidationGatesSave(t *testing.T) {
+	tests := map[string]struct {
+		validateErr    error
+		bearerToken    string
+		skipValidation bool
+		wantSaved      bool
+		wantErrSubstr  string
+	}{
+		"401 unauthorized aborts before saving": {
+			validateErr:   errors.New("credentials are invalid or expired"),
+			bearerToken:   "tb_test_bearer",
+			wantSaved:     false,
+			wantErrSubstr: "credential validation failed",
+		},
+		"401 without bearer keeps its guidance and aborts": {
+			validateErr:   errors.New("credentials are invalid or expired"),
+			bearerToken:   "",
+			wantSaved:     false,
+			wantErrSubstr: "missing bearer token",
+		},
+		"403 forbidden aborts before saving": {
+			validateErr:   errors.New("validation failed with status 403"),
+			bearerToken:   "tb_test_bearer",
+			wantSaved:     false,
+			wantErrSubstr: "credential validation failed",
+		},
+		"500 server error aborts before saving": {
+			validateErr:   errors.New("validation failed with status 500"),
+			bearerToken:   "tb_test_bearer",
+			wantSaved:     false,
+			wantErrSubstr: "credential validation failed",
+		},
+		"valid credentials are saved": {
+			validateErr: nil,
+			bearerToken: "tb_test_bearer",
+			wantSaved:   true,
+		},
+		"skip-validation saves despite failure with a warning": {
+			validateErr:    errors.New("validation failed with status 503"),
+			bearerToken:    "tb_test_bearer",
+			skipValidation: true,
+			wantSaved:      true,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			saved := false
+			comp := loginCompletion{
+				validate: func(_ context.Context, _ string, _ *auth.AuthCredentials) error {
+					return tt.validateErr
+				},
+				save: func(_ *config.Config, _ *auth.AuthCredentials) error {
+					saved = true
+					return nil
+				},
+				configPath:     func() string { return "/tmp/grctool-test-config.yaml" },
+				skipValidation: tt.skipValidation,
+			}
+
+			cmd := &cobra.Command{Use: "login"}
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&out)
+
+			cfg := &config.Config{Tugboat: config.TugboatConfig{BaseURL: "https://app.tugboatlogic.com"}}
+			creds := &auth.AuthCredentials{
+				CookieHeader: "session=test123",
+				BearerToken:  tt.bearerToken,
+				ExpiresAt:    time.Now().Add(time.Hour),
+			}
+
+			err := finalizeLogin(context.Background(), cmd, cfg, creds, comp)
+
+			if tt.wantErrSubstr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErrSubstr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.wantSaved, saved,
+				"credentials must only be saved when validation passes or skip-validation is set")
+
+			output := out.String()
+			if tt.validateErr != nil && !tt.skipValidation {
+				assert.NotContains(t, output, "saved anyway",
+					"the default path must not tell the operator credentials were saved anyway")
+			}
+			if tt.skipValidation && tt.validateErr != nil {
+				assert.Contains(t, output, "Warning")
+				assert.Contains(t, output, "saved anyway")
+			}
+		})
+	}
+}
+
+// TestLoginSkipValidationFlagRegistered verifies the deliberate escape hatch
+// exists on auth login and defaults to off.
+func TestLoginSkipValidationFlagRegistered(t *testing.T) {
+	flag := loginCmd.Flags().Lookup("skip-validation")
+	require.NotNil(t, flag, "auth login must offer --skip-validation as the deliberate escape hatch")
+	assert.Equal(t, "false", flag.DefValue)
 }
