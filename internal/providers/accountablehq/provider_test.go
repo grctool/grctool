@@ -777,3 +777,24 @@ func TestAuditLog_RecordsEntries(t *testing.T) {
 	p.ClearAuditLog()
 	assert.Empty(t, p.AuditLog())
 }
+
+// A server that mints a fresh ID on every page cannot be followed forever:
+// listAll stops at maxListPages and reports the listing as incomplete.
+func TestListAllStopsAtTheCeiling(t *testing.T) {
+	t.Parallel()
+	type thing struct{ ID string }
+	calls := 0
+	fetch := func(_ context.Context, page, _ int) ([]thing, int, error) {
+		calls++
+		if calls > 2*(maxListPages+1) {
+			return nil, 0, fmt.Errorf("runaway stub")
+		}
+		return []thing{{ID: fmt.Sprintf("thing-%d", page)}}, 0, nil
+	}
+	all, complete, err := listAll(t.Context(), "things", fetch, func(th thing) string { return th.ID })
+	require.ErrorIs(t, err, interfaces.ErrListIncomplete)
+	assert.False(t, complete)
+	assert.Nil(t, all)
+	assert.Equal(t, maxListPages, calls)
+	assert.ErrorContains(t, err, fmt.Sprint(maxListPages))
+}

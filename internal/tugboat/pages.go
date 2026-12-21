@@ -25,6 +25,10 @@ type statusError struct {
 
 func (e *statusError) Error() string { return e.text }
 
+// maxPages is how far a listing is followed before it is given up on, so that
+// a server minting endless records cannot exhaust the process.
+const maxPages = 1000
+
 // pageInfo is what a list answer says about its pages. A field that was not
 // sent is nil or empty.
 type pageInfo struct {
@@ -76,7 +80,7 @@ func (p *listPage) next() (int, bool) {
 // while they announce another page or count more records than have arrived, and
 // without such information while the pages are full. What one answer announced
 // stays announced when later ones do not repeat it. A record that arrives twice
-// is kept once.
+// is kept once. No list is followed past maxPages.
 //
 // When the answers contradict each other, the records that did arrive are
 // returned with an error that is interfaces.ErrListIncomplete. A request that
@@ -90,6 +94,9 @@ func allPages[T any](ctx context.Context, what string, size int, id func(T) stri
 	assumed := false      // nothing but a full page says that this one exists
 	var pages, count *int // the latest numbers that were given
 	for page := 1; ; page++ {
+		if page > maxPages {
+			return incomplete("%s has more than %d pages", what, maxPages)
+		}
 		answer, items, err := fetch(ctx, page)
 		var status *statusError
 		if page > 1 && errors.As(err, &status) && status.code == http.StatusNotFound {
