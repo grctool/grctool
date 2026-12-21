@@ -182,7 +182,7 @@ func windowForRef(in PackageInput, ref string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("task %s not found", ref)
 	}
-	return WindowFor(task.Interval, in.Now)
+	return CurrentWindow(in.DataDir, task.Reference, task.Interval, in.Now)
 }
 
 func describe(in packageBuild, cols Collections, id, statement string, refs []string, matched bool, sources map[string]string, problems *[]string) (string, []string, string, error) {

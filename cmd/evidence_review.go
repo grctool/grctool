@@ -30,15 +30,13 @@ const (
 	statusOutOfDate = "out_of_date"
 )
 
-// reviewWindow picks the window reviewed when --window is not given: the
-// current quarter when it has evidence or a record, else the window of the
-// task's collection interval when that does, else the current quarter.
-func reviewWindow(dataDir string, task *domain.EvidenceTask, cols requests.Collections) string {
-	own, err := requests.WindowFor(task.CollectionInterval, time.Now().UTC())
-	if err == nil {
-		return own
+// reviewWindow is the window reviewed when --window is not given.
+func reviewWindow(dataDir string, task *domain.EvidenceTask) (string, error) {
+	window, err := requests.CurrentWindow(dataDir, task.ReferenceID, task.CollectionInterval, time.Now().UTC())
+	if err != nil {
+		return "", fmt.Errorf("select evidence window for %s (or pass --window): %w", task.ReferenceID, err)
 	}
-	return ""
+	return window, nil
 }
 
 // displayStoredEvaluation shows the evaluation stored by evidence update or
@@ -174,6 +172,7 @@ func packageSuggestion(dataDir, taskRef, window string) (string, error) {
 		return "", err
 	}
 	period := "<period>"
+	catalog.Canonicalize([]requests.Task{{Reference: taskRef}})
 	for _, request := range catalog.Requests {
 		if slices.Contains(request.TaskRefs, taskRef) && period != window {
 			period = request.Period

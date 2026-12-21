@@ -209,17 +209,13 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	window := req.Window
 	if window == "" {
 		var err error
-		window, err = WindowFor(task.Interval, req.Now)
+		window, err = CurrentWindow(req.DataDir, task.Reference, task.Interval, req.Now)
 		if err != nil {
 			return UpdateRow{TaskRef: task.Reference, Action: ActionBlocked, Error: err.Error()}, nil
 		}
 	}
 	row := UpdateRow{TaskRef: task.Reference, Window: window, Tools: append([]string(nil), req.Mappings[task.Reference]...)}
 	stored, _ := cols.Find(task.Reference, window)
-	if !stored.CollectedAt.IsZero() {
-		collectedAt := stored.CollectedAt
-		row.CollectedAt = &collectedAt
-	}
 	state, err := CheckWindow(req.DataDir, task.Reference, window, stored)
 	if err != nil {
 		row.Action = ActionFailed
@@ -231,19 +227,16 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Error = state.Unreadable.Error()
 		return row, nil
 	}
-	if row.CollectedAt == nil && state.HasEvidence {
-		files, filesErr := WindowFiles(req.DataDir, task.Reference, window)
-		if filesErr == nil {
-			var latest time.Time
-			for _, file := range files {
-				if file.ModTime.After(latest) {
-					latest = file.ModTime
-				}
-			}
-			if !latest.IsZero() {
-				latest = latest.UTC()
-				row.CollectedAt = &latest
-			}
+	// Only evidence that is there now, with a recorded time, dates the task.
+	if state.HasEvidence && state.Rejected == "" {
+		at, ok, err := recordedCollection(req.DataDir, task.Reference, window)
+		if err != nil {
+			row.Action = ActionFailed
+			row.Error = err.Error()
+			return row, nil
+		}
+		if ok {
+			row.CollectedAt = &at
 		}
 	}
 	// A record whose files are gone is a gap, like a window never collected.
@@ -339,6 +332,30 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Action, row.Error = ActionFailed, state.Rejected
 	}
 	return row, nil
+}
+
+// recordedCollection is the latest recorded collection time of the files now in
+// the window. A file's own date says nothing: a copy changes it.
+func recordedCollection(dataDir, taskRef, window string) (time.Time, bool, error) {
+	times, err := ReadCollectedTimes(dataDir, taskRef, window)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	files, err := WindowFiles(dataDir, taskRef, window)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	sums, err := naming.SumFiles(files)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	var latest time.Time
+	for _, sum := range sums {
+		if at, ok := times.File(sum.Name, sum.SHA256); ok {
+			latest = later(latest, at)
+		}
+	}
+	return latest.UTC(), !latest.IsZero(), nil
 }
 
 // MarkCollected records a successful local collection and computes its due date.

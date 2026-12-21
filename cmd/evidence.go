@@ -475,7 +475,7 @@ func processSingleTaskGeneration(cmd *cobra.Command, taskRef string, window stri
 		return fmt.Errorf("evidence task not found: %s", taskRef)
 	}
 	if window == "" {
-		window, err = requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+		window, err = requests.CurrentWindow(cfg.Storage.DataDir, task.ReferenceID, task.CollectionInterval, time.Now().UTC())
 		if err != nil {
 			return fmt.Errorf("select evidence window for %s: %w", task.ReferenceID, err)
 		}
@@ -584,7 +584,7 @@ func processBulkEvidenceGeneration(cmd *cobra.Command, evidenceService interface
 
 		taskWindow := window
 		if taskWindow == "" {
-			taskWindow, err = requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+			taskWindow, err = requests.CurrentWindow(cfg.Storage.DataDir, task.ReferenceID, task.CollectionInterval, time.Now().UTC())
 			if err != nil {
 				failureCount++
 				failedTasks = append(failedTasks, fmt.Sprintf("%s (%s)", task.ReferenceID, err.Error()))
@@ -673,7 +673,9 @@ func runEvidenceReview(cmd *cobra.Command, args []string) error {
 	}
 	window, _ := cmd.Flags().GetString("window")
 	if window == "" {
-		window = reviewWindow(cfg.Storage.DataDir, task, cols)
+		if window, err = reviewWindow(cfg.Storage.DataDir, task); err != nil {
+			return err
+		}
 	}
 	windowDir, err := requests.EvidenceWindowDir(cfg.Storage.DataDir, task.ReferenceID, window)
 	if err != nil {

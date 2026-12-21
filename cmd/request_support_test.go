@@ -21,3 +21,9 @@ func TestCanonicalEvidenceTaskRef(t *testing.T) {
 		require.Equal(t, "ET-0001", canonicalEvidenceTaskRef(tasks, alias))
 	}
 }
+
+// The interval is the reason no window can be chosen, so review says that.
+func TestReviewWindowNamesUnsupportedInterval(t *testing.T) {
+	_, err := reviewWindow(t.TempDir(), &domain.EvidenceTask{ReferenceID: "ET-0001", CollectionInterval: "weekly"})
+	require.ErrorContains(t, err, "weekly collection has no window label")
+}

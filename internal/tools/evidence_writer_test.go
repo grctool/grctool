@@ -18,6 +18,9 @@
 package tools
 
 import (
+	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,6 +28,7 @@ import (
 
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/domain"
+	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/storage"
 	"github.com/stretchr/testify/assert"
@@ -605,4 +609,34 @@ func TestEvidenceWriterWritesPrivateFiles(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
+}
+
+// A new write joins the window that already holds the current evidence under an
+// earlier label, so that one window is not split over two folders.
+func TestEvidenceWriterKeepsEarlierWindowLabel(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	cfg := &config.Config{Storage: config.StorageConfig{DataDir: dataDir}}
+	lds, err := storage.NewLocalDataStore(dataDir, config.StoragePaths{}.WithDefaults().ResolveRelativeTo(dataDir))
+	require.NoError(t, err)
+	require.NoError(t, lds.SaveEvidenceTask(&domain.EvidenceTask{
+		ID: "1", ReferenceID: "ET-0001", Name: "Reviews", CollectionInterval: "half",
+	}))
+	log, err := logger.New(&logger.Config{Level: logger.ErrorLevel, Format: "text", Output: "stderr"})
+	require.NoError(t, err)
+
+	// The earlier writer labelled half-year evidence with the year.
+	year := filepath.Join(dataDir, "evidence", "ET-0001", time.Now().UTC().Format("2006"))
+	require.NoError(t, os.MkdirAll(year, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(year, "01_old.md"), []byte("old"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(year, "collection_plan_metadata.yaml"), []byte(fmt.Sprintf(
+		"entries:\n  - filename: 01_old.md\n    checksum: %x\n    collected_at: %s\n",
+		sha256.Sum256([]byte("old")), time.Now().UTC().Format(time.RFC3339))), 0o600))
+
+	_, source, err := NewEvidenceWriterTool(cfg, log).Execute(context.Background(), map[string]interface{}{
+		"task_ref": "ET-0001", "title": "new", "content": "new evidence",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Base(year), source.Metadata["window"])
 }

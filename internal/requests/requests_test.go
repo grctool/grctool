@@ -6,6 +6,7 @@ package requests
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -487,21 +488,127 @@ func TestRunUpdateRetainsCollectionTimestampWhenEvaluationFails(t *testing.T) {
 	assert.Equal(t, at, *rows[0].CollectedAt)
 }
 
-func TestRunUpdateRecoversTimestampFromExistingEvidence(t *testing.T) {
+// A file's date changes when it is copied, so only a recorded collection time
+// may move the schedule.
+func TestRunUpdateRecoversOnlyRecordedCollectionTimes(t *testing.T) {
+	collected := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	copied := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	for name, recorded := range map[string]bool{"writer record": true, "no record": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := writeWindowFile(t, dir, "ET-0001", "2026-Q2", "capture.md", "captured")
+			require.NoError(t, os.Chtimes(path, copied, copied))
+			if recorded {
+				writePlanRecord(t, dir, "ET-0001", "2026-Q2", "capture.md", "captured", collected)
+			}
+			rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+				DataDir: dir, Now: copied, TaskRef: "ET-0001", Tasks: []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+				Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+			})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			if !recorded {
+				assert.Nil(t, rows[0].CollectedAt)
+				return
+			}
+			require.NotNil(t, rows[0].CollectedAt)
+			assert.Equal(t, collected, *rows[0].CollectedAt)
+		})
+	}
+}
+
+func TestRunUpdateMissingEvidenceGivesNoCollectionTime(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "evidence", "ET-0001", "2026-Q2", "capture.md")
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte("captured"), 0o644))
 	at := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
-	require.NoError(t, os.Chtimes(path, at, at))
+	require.NoError(t, SaveCollections(dir, Collections{Records: []Collection{
+		{TaskRef: "ET-0001", Window: "2026-Q2", CollectedAt: at, Tools: []string{"tool"}},
+	}}))
 	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
-		DataDir: dir, Now: at.Add(time.Hour), TaskRef: "ET-0001", Tasks: []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+		DataDir: dir, Now: at, TaskRef: "ET-0001", Tasks: []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, ActionBlocked, rows[0].Action)
+	assert.Nil(t, rows[0].CollectedAt)
+}
+
+// Earlier versions wrote half-year evidence under the year, and labelled by
+// local time. Such a window is used when its records put it in the current one.
+func TestCurrentWindowFindsEarlierLabels(t *testing.T) {
+	for name, test := range map[string]struct {
+		interval, old, want string
+		now, collected      time.Time
+	}{
+		"half under the year": {"half", "2026", "2026",
+			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
+		"other half stays": {"half", "2026", "2026-H2",
+			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)},
+		"not recorded stays": {"half", "2026", "2026-H2",
+			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Time{}},
+		"local time behind UTC": {"quarterly", "2025-Q4", "2025-Q4",
+			time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)},
+		"local time ahead of UTC": {"monthly", "2026-02", "2026-02",
+			time.Date(2026, 1, 31, 23, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 20, 0, 0, 0, time.UTC)},
+		"previous quarter stays": {"quarterly", "2025-Q4", "2026-Q1",
+			time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC), time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)},
+		"former quarter default": {"annual", "2026-Q1", "2026-Q1",
+			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeWindowFile(t, dir, "ET-0001", test.old, "capture.md", "captured")
+			if !test.collected.IsZero() {
+				writePlanRecord(t, dir, "ET-0001", test.old, "capture.md", "captured", test.collected)
+			}
+			got, err := CurrentWindow(dir, "ET-0001", test.interval, test.now)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, got)
+		})
+	}
+}
+
+func TestRunUpdateUsesEarlierWindowLabel(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	writeWindowFile(t, dir, "ET-0001", "2026", "capture.md", "captured")
+	writePlanRecord(t, dir, "ET-0001", "2026", "capture.md", "captured", at)
+	tasks := []Task{{Reference: "ET-0001", Interval: "half"}}
+	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir: dir, Now: at, TaskRef: "ET-0001", Tasks: tasks,
 		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
 	})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	require.NotNil(t, rows[0].CollectedAt)
-	assert.Equal(t, at, *rows[0].CollectedAt)
+	assert.Equal(t, "2026", rows[0].Window)
+	assert.Equal(t, ActionEvaluated, rows[0].Action)
+	window, err := windowForRef(PackageInput{DataDir: dir, Now: at, Tasks: tasks}, "ET-0001")
+	require.NoError(t, err)
+	assert.Equal(t, "2026", window)
+}
+
+// A catalog saved by an earlier version can hold a short form of a reference.
+func TestCatalogCanonicalizeRepairsSavedAliases(t *testing.T) {
+	cat := Catalog{Requests: []Request{{ID: "AR-0001", Period: "Q1", TaskRefs: []string{"ET-1", "ET-0001", "ET-9999"}}}}
+	cat.Canonicalize([]Task{{Reference: "ET-0001"}})
+	assert.Equal(t, []string{"ET-0001", "ET-9999"}, cat.Requests[0].TaskRefs)
+	_, err := cat.Unmap("AR-0001", "ET-0001")
+	require.NoError(t, err)
+}
+
+func writeWindowFile(t *testing.T, dir, ref, window, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, "evidence", ref, window, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
+	return path
+}
+
+// writePlanRecord writes what the evidence writer records about one file.
+func writePlanRecord(t *testing.T, dir, ref, window, name, body string, at time.Time) {
+	t.Helper()
+	writeWindowFile(t, dir, ref, window, "collection_plan_metadata.yaml",
+		fmt.Sprintf("entries:\n  - filename: %s\n    checksum: %x\n    collected_at: %s\n",
+			name, sha256.Sum256([]byte(body)), at.Format(time.RFC3339)))
 }
 
 func TestRunUpdate_CaptureFailureWritesNoRecord(t *testing.T) {

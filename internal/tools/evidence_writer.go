@@ -35,6 +35,7 @@ import (
 	"github.com/grctool/grctool/internal/models"
 	"github.com/grctool/grctool/internal/naming"
 	"github.com/grctool/grctool/internal/registry"
+	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/storage"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -266,9 +267,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		return "", nil, fmt.Errorf("failed to resolve task reference '%s': %w", taskRef, err)
 	}
 
-	// Calculate evidence window
-	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now().UTC())
-	if window == "" {
+	if CalculateEvidenceWindow(task.CollectionInterval, time.Now().UTC()) == "" {
 		return "", nil, fmt.Errorf("unsupported collection interval %q", task.CollectionInterval)
 	}
 
@@ -284,6 +283,12 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		return "", nil, fmt.Errorf("locking evidence directory: %w", err)
 	}
 	defer func() { _ = lock.Release() }()
+
+	// The window that evidence update, review and package read.
+	window, err := requests.CurrentWindow(ewt.config.Storage.DataDir, task.ReferenceID, task.CollectionInterval, time.Now().UTC())
+	if err != nil {
+		return "", nil, fmt.Errorf("selecting evidence window: %w", err)
+	}
 
 	// Create evidence directory structure (hybrid approach - working files at root)
 	windowDir, err := naming.EvidenceWindowDir(filepath.Join(ewt.config.Storage.DataDir, "evidence"), task.ReferenceID, window)
