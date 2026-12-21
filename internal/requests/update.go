@@ -318,3 +318,10 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	}
 	return row, nil
 }
+
+// MarkCollected records a successful local collection and computes its due date.
+func MarkCollected(task *Task, at time.Time) {
+	collected := at
+	task.LastCollected = &collected
+	task.NextDue = domain.NextDue(&collected, task.Interval)
+}

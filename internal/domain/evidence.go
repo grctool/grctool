@@ -486,13 +486,13 @@ func NextDue(lastCollected *time.Time, interval string) *time.Time {
 	}
 	var due time.Time
 	switch interval {
-	case "year":
+	case "year", "annual", "annually":
 		due = lastCollected.AddDate(1, 0, 0)
-	case "quarter":
+	case "quarter", "quarterly":
 		due = lastCollected.AddDate(0, 3, 0)
-	case "month":
+	case "month", "monthly":
 		due = lastCollected.AddDate(0, 1, 0)
-	case "week":
+	case "week", "weekly":
 		due = lastCollected.AddDate(0, 0, 7)
 	case "day":
 		due = lastCollected.AddDate(0, 0, 1)
@@ -513,9 +513,9 @@ func (et *EvidenceTask) GetPriority() string {
 // AssignPriority derives priority from collection interval
 func (et *EvidenceTask) AssignPriority() string {
 	switch strings.ToLower(et.CollectionInterval) {
-	case "year":
+	case "year", "annual", "annually":
 		et.Priority = "low"
-	case "quarter":
+	case "quarter", "quarterly":
 		et.Priority = "medium"
 	case "month", "week":
 		et.Priority = "high"

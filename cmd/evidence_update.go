@@ -47,7 +47,7 @@ This command does not submit evidence and it does not call a model.`,
 }
 
 func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
-	cfg, _, cat, tasks, err := loadRequestContext()
+	cfg, store, cat, tasks, err := loadRequestContext()
 	if err != nil {
 		return exitCoded(cmd, 2, err)
 	}
@@ -81,6 +81,32 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 			code = 2
 		}
 		return exitCoded(cmd, code, err)
+	}
+	if !dry {
+		captured := map[string]bool{}
+		for _, row := range rows {
+			if row.Action == requests.ActionCaptured {
+				captured[row.TaskRef] = true
+			}
+		}
+		if len(captured) > 0 {
+			allTasks, loadErr := store.GetAllEvidenceTasks()
+			if loadErr != nil {
+				return loadErr
+			}
+			for i := range allTasks {
+				if !captured[allTasks[i].ReferenceID] {
+					continue
+				}
+				collected := requests.Task{Interval: allTasks[i].CollectionInterval}
+				requests.MarkCollected(&collected, time.Now().UTC())
+				allTasks[i].LastCollected = collected.LastCollected
+				allTasks[i].NextDue = collected.NextDue
+				if saveErr := store.SaveEvidenceTask(&allTasks[i]); saveErr != nil {
+					return fmt.Errorf("update task schedule %s: %w", allTasks[i].ReferenceID, saveErr)
+				}
+			}
+		}
 	}
 	if wantJSON(cmd) {
 		if err := writeJSON(cmd.OutOrStdout(), rows); err != nil {

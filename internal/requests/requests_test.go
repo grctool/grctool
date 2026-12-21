@@ -104,6 +104,16 @@ func TestSelectTasksResolvesShortReferenceAndExternalID(t *testing.T) {
 	}
 }
 
+func TestMarkCollectedComputesQuarterlyDueDate(t *testing.T) {
+	at := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	task := Task{Reference: "ET-1", Interval: "quarterly"}
+	MarkCollected(&task, at)
+	require.NotNil(t, task.LastCollected)
+	require.NotNil(t, task.NextDue)
+	assert.Equal(t, at, *task.LastCollected)
+	assert.Equal(t, at.AddDate(0, 3, 0), *task.NextDue)
+}
+
 func TestWindowFor(t *testing.T) {
 	now := time.Date(2026, time.October, 2, 0, 0, 0, 0, time.UTC)
 	got, err := WindowFor("quarterly", now)
