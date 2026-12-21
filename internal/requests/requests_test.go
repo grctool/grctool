@@ -101,6 +101,15 @@ func TestWindowFor(t *testing.T) {
 	assert.Equal(t, "2026-Q4", got)
 	_, err = WindowFor("weekly", now)
 	require.Error(t, err)
+	for interval, want := range map[string]string{"annually": "2026", "six_month": "2026-H2"} {
+		got, err := WindowFor(interval, now)
+		require.NoError(t, err, interval)
+		assert.Equal(t, want, got, interval)
+	}
+	boundary := time.Date(2026, time.April, 1, 2, 0, 0, 0, time.UTC).In(time.FixedZone("PDT", -7*60*60))
+	got, err = WindowFor("quarterly", boundary)
+	require.NoError(t, err)
+	assert.Equal(t, "2026-Q2", got)
 	assert.True(t, ValidWindow("2026-Q3"))
 	assert.False(t, ValidWindow("Q3-2026"))
 	start, ok := WindowStart("2026-Q3")

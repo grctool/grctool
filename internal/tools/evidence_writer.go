@@ -267,7 +267,7 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 	}
 
 	// Calculate evidence window
-	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now())
+	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now().UTC())
 
 	// Check context cancellation before directory operations
 	if contextErr := ctx.Err(); contextErr != nil {
@@ -555,6 +555,7 @@ func (ewt *EvidenceWriterTool) formatSource(sourceType, sourceLocation string) s
 // CalculateEvidenceWindow determines the window for a given interval and date
 // Pure function - no side effects, easily testable
 func CalculateEvidenceWindow(interval string, date time.Time) string {
+	date = date.UTC()
 	switch strings.ToLower(interval) {
 	case "year", "annual", "annually":
 		return fmt.Sprintf("%d", date.Year())
