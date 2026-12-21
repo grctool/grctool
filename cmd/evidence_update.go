@@ -34,6 +34,8 @@ Tasks that already have evidence and a stored evaluation are skipped. When the
 files changed since that evaluation, they are evaluated again without being
 collected again. A window whose files were all deleted is collected again.
 Files in .submitted/ and archive/ count as evidence.
+A file with a recorded collection time belongs to the window that time falls in.
+Nothing is collected for a window that has ended or not begun.
 This command does not submit evidence and it does not call a model.`,
 		RunE: runEvidenceUpdate,
 	}

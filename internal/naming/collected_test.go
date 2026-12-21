@@ -1,13 +1,12 @@
 // Copyright 2024 GRCTool Authors
 // SPDX-License-Identifier: Apache-2.0
 
-package requests
+package naming
 
 import (
 	"testing"
 	"time"
 
-	"github.com/grctool/grctool/internal/naming"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,15 +30,15 @@ func TestCollectedTimes_ARecordCountsForItsBytes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			times := CollectedTimes{records: []collectedRecord{{files: tt.files}}}
+			times := CollectedTimes{files: tt.files}
 			got, ok := times.File("a.csv", "one")
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, !tt.want.IsZero(), ok)
-			window, _ := times.Window([]naming.FileSum{{Name: "a.csv", SHA256: "one"}})
+			window, _ := times.Window([]FileSum{{Name: "a.csv", SHA256: "one"}})
 			assert.Equal(t, tt.want, window, "the window agrees with its only file")
 		})
 	}
-	_, ok := CollectedTimes{records: []collectedRecord{{files: []collectedFile{{"east/a.csv", "", day(1)}}}}}.File("west/a.csv", "one")
+	_, ok := CollectedTimes{files: []collectedFile{{"east/a.csv", "", day(1)}}}.File("west/a.csv", "one")
 	assert.False(t, ok, "a file of the same name in another folder is another file")
 }
 

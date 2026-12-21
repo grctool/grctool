@@ -25,9 +25,7 @@ import (
 )
 
 // ToolFileName is the window file that holds one tool's captured output.
-func ToolFileName(tool string) string {
-	return strings.NewReplacer("/", "-", " ", "-").Replace(tool) + ".txt"
-}
+func ToolFileName(tool string) string { return naming.ToolFileName(tool) }
 
 // PackageInput is one evidence-package build. It does not collect or evaluate.
 type PackageInput struct {
@@ -182,7 +180,7 @@ func windowForRef(in PackageInput, ref string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("task %s not found", ref)
 	}
-	return CurrentWindow(in.DataDir, task.Reference, task.Interval, in.Now)
+	return WindowFor(task.Interval, in.Now)
 }
 
 func describe(in packageBuild, cols Collections, id, statement string, refs []string, matched bool, sources map[string]string, problems *[]string) (string, []string, string, error) {
@@ -241,7 +239,8 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 			warning = "Not verified: " + state.Unreadable.Error() + "."
 			fmt.Fprintf(&b, "Evaluation: not verified. %s\n", state.Unreadable)
 		}
-		times := collectedTimes(cols, in.folders, ref, window)
+		windows := naming.WindowsOf(window, found)
+		times := in.folders.CollectedTimes(ref, windows...)
 		if ok || state.HasEvidence {
 			fmt.Fprintf(&b, "Collected: %s\n", times.WindowText(current))
 		}
@@ -268,7 +267,7 @@ func describe(in packageBuild, cols Collections, id, statement string, refs []st
 				}
 			}
 		}
-		accepted, err := acceptedFiles(in.folders, ref, window)
+		accepted, err := acceptedFiles(in.folders, ref, windows...)
 		if err != nil {
 			return "", nil, "", fmt.Errorf("%s %s: %w", ref, window, err)
 		}

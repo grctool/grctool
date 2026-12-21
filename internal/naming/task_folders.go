@@ -150,9 +150,6 @@ var (
 	warned         sync.Map
 )
 
-// Warn prints a warning on stderr the first time.
-func Warn(message string) { warnOnce(message) }
-
 // warnOnce prints a warning on stderr the first time.
 func warnOnce(message string) {
 	if _, done := warned.LoadOrStore(message, true); !done {

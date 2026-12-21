@@ -209,7 +209,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	window := req.Window
 	if window == "" {
 		var err error
-		window, err = CurrentWindow(req.DataDir, task.Reference, task.Interval, req.Now)
+		window, err = WindowFor(task.Interval, req.Now)
 		if err != nil {
 			return UpdateRow{TaskRef: task.Reference, Action: ActionBlocked, Error: err.Error()}, nil
 		}
@@ -244,6 +244,12 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	if hasEvidence && stored.Evaluated && !state.OutOfDate && state.Rejected == "" {
 		row.Action = ActionSkipped
 		row.Score = stored.Score
+		return row, nil
+	}
+	if first, last, ok := WindowDates(window); !hasEvidence && ok &&
+		(req.Now.Before(first) || !req.Now.Before(last.AddDate(0, 0, 1))) {
+		row.Action = ActionBlocked
+		row.Error = fmt.Sprintf("window %s is not current: evidence collected now would be dated outside it", window)
 		return row, nil
 	}
 	if req.DryRun {
@@ -349,13 +355,8 @@ func recordedCollection(dataDir, taskRef, window string) (time.Time, bool, error
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	var latest time.Time
-	for _, sum := range sums {
-		if at, ok := times.File(sum.Name, sum.SHA256); ok {
-			latest = later(latest, at)
-		}
-	}
-	return latest.UTC(), !latest.IsZero(), nil
+	latest, ok := times.Window(sums)
+	return latest.UTC(), ok, nil
 }
 
 // MarkCollected records a successful local collection and computes its due date.

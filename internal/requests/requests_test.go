@@ -532,58 +532,64 @@ func TestRunUpdateMissingEvidenceGivesNoCollectionTime(t *testing.T) {
 	assert.Nil(t, rows[0].CollectedAt)
 }
 
-// Earlier versions wrote half-year evidence under the year, and labelled by
-// local time. Such a window is used when its records put it in the current one.
-func TestCurrentWindowFindsEarlierLabels(t *testing.T) {
+// A file belongs to the window its recorded collection time falls in, whatever
+// folder it is in. A file with no record belongs to its folder.
+func TestWindowFilesSelectsByRecordedCollectionTime(t *testing.T) {
+	jan31 := time.Date(2026, 1, 31, 20, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
-		interval, old, want string
-		now, collected      time.Time
+		folder, window string
+		at             time.Time
+		want           bool
 	}{
-		"half under the year": {"half", "2026", "2026",
-			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
-		"other half stays": {"half", "2026", "2026-H2",
-			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)},
-		"not recorded stays": {"half", "2026", "2026-H2",
-			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Time{}},
-		"local time behind UTC": {"quarterly", "2025-Q4", "2025-Q4",
-			time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)},
-		"local time ahead of UTC": {"monthly", "2026-02", "2026-02",
-			time.Date(2026, 1, 31, 23, 0, 0, 0, time.UTC), time.Date(2026, 1, 31, 20, 0, 0, 0, time.UTC)},
-		"previous quarter stays": {"quarterly", "2025-Q4", "2026-Q1",
-			time.Date(2026, 1, 9, 0, 0, 0, 0, time.UTC), time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)},
-		"former quarter default": {"annual", "2026-Q1", "2026-Q1",
-			time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)},
+		"ahead of UTC, its month":         {"2026-02", "2026-01", jan31, true},
+		"ahead of UTC, not the next":      {"2026-02", "2026-02", jan31, false},
+		"previous local quarter":          {"2025-Q4", "2026-01", jan1, true},
+		"previous local quarter, not it":  {"2025-Q4", "2025-Q4", jan1, false},
+		"half year under the year":        {"2026", "2026-H1", jan31, true},
+		"other half under the year":       {"2026", "2026-H2", jan31, false},
+		"no record stays in its folder":   {"2026-02", "2026-02", time.Time{}, true},
+		"no record is not in another one": {"2026-02", "2026-01", time.Time{}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeWindowFile(t, dir, "ET-0001", test.old, "capture.md", "captured")
-			if !test.collected.IsZero() {
-				writePlanRecord(t, dir, "ET-0001", test.old, "capture.md", "captured", test.collected)
+			writeWindowFile(t, dir, "ET-0001", test.folder, "capture.md", "captured")
+			if !test.at.IsZero() {
+				writePlanRecord(t, dir, "ET-0001", test.folder, "capture.md", "captured", test.at)
 			}
-			got, err := CurrentWindow(dir, "ET-0001", test.interval, test.now)
+			files, err := WindowFiles(dir, "ET-0001", test.window)
 			require.NoError(t, err)
-			assert.Equal(t, test.want, got)
+			assert.Equal(t, test.want, len(files) == 1, "%v", files)
 		})
 	}
 }
 
-func TestRunUpdateUsesEarlierWindowLabel(t *testing.T) {
+func TestRunUpdateTreatsEarlierMonthsCaptureAsGap(t *testing.T) {
 	dir := t.TempDir()
-	at := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	writeWindowFile(t, dir, "ET-0001", "2026", "capture.md", "captured")
-	writePlanRecord(t, dir, "ET-0001", "2026", "capture.md", "captured", at)
-	tasks := []Task{{Reference: "ET-0001", Interval: "half"}}
+	writeWindowFile(t, dir, "ET-0001", "2026-02", "capture.md", "captured")
+	writePlanRecord(t, dir, "ET-0001", "2026-02", "capture.md", "captured", time.Date(2026, 1, 31, 20, 0, 0, 0, time.UTC))
 	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
-		DataDir: dir, Now: at, TaskRef: "ET-0001", Tasks: tasks,
-		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+		DataDir: dir, Now: time.Date(2026, 2, 1, 6, 0, 0, 0, time.UTC), TaskRef: "ET-0001",
+		Tasks: []Task{{Reference: "ET-0001", Interval: "monthly"}},
 	})
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "2026", rows[0].Window)
-	assert.Equal(t, ActionEvaluated, rows[0].Action)
-	window, err := windowForRef(PackageInput{DataDir: dir, Now: at, Tasks: tasks}, "ET-0001")
+	assert.Equal(t, ActionBlocked, rows[0].Action)
+	assert.Nil(t, rows[0].CollectedAt)
+}
+
+// What is collected now is not evidence of a window that is over.
+func TestRunUpdateDoesNotCaptureForAnEndedWindow(t *testing.T) {
+	rows, code, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir: t.TempDir(), Now: time.Date(2026, 4, 2, 0, 0, 0, 0, time.UTC), Window: "2026-Q1", TaskRef: "ET-0001",
+		Tasks: []Task{{Reference: "ET-0001", Interval: "quarterly"}}, Mappings: map[string][]string{"ET-0001": {"tool"}},
+		Collect: collectorFunc(func(string) error { t.Fatal("collected"); return nil }),
+	})
 	require.NoError(t, err)
-	assert.Equal(t, "2026", window)
+	require.Len(t, rows, 1)
+	assert.Equal(t, 1, code)
+	assert.Equal(t, ActionBlocked, rows[0].Action)
+	assert.Contains(t, rows[0].Error, "2026-Q1")
 }
 
 // A catalog saved by an earlier version can hold a short form of a reference.

@@ -611,9 +611,9 @@ func TestEvidenceWriterWritesPrivateFiles(t *testing.T) {
 	assert.Equal(t, os.FileMode(0600), info.Mode().Perm())
 }
 
-// A new write joins the window that already holds the current evidence under an
-// earlier label, so that one window is not split over two folders.
-func TestEvidenceWriterKeepsEarlierWindowLabel(t *testing.T) {
+// Evidence an earlier version wrote under the year is in the half year its
+// record dates it to, together with what is written now.
+func TestEvidenceWriterWindowIncludesEarlierLabel(t *testing.T) {
 	t.Parallel()
 
 	dataDir := t.TempDir()
@@ -638,5 +638,9 @@ func TestEvidenceWriterKeepsEarlierWindowLabel(t *testing.T) {
 		"task_ref": "ET-0001", "title": "new", "content": "new evidence",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Base(year), source.Metadata["window"])
+	window := CalculateEvidenceWindow("half", time.Now().UTC())
+	assert.Equal(t, window, source.Metadata["window"])
+	files, err := naming.TaskWindowFiles(filepath.Join(dataDir, "evidence"), "ET-0001", window)
+	require.NoError(t, err)
+	assert.Len(t, files, 2)
 }

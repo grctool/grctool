@@ -109,7 +109,7 @@ func Cover(in CoverageInput) Coverage {
 func taskCoverage(in CoverageInput, ref string) TaskCoverage {
 	out := TaskCoverage{TaskRef: ref}
 	var err error
-	if out.Window, err = windowForRef(PackageInput{DataDir: in.DataDir, Window: in.Window, Now: in.Now, Tasks: in.Tasks}, ref); err != nil {
+	if out.Window, err = windowForRef(PackageInput{Window: in.Window, Now: in.Now, Tasks: in.Tasks}, ref); err != nil {
 		out.Reason = err.Error()
 		return out
 	}

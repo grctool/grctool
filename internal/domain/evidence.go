@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -615,4 +616,27 @@ func EvidenceWindowFor(interval string, now time.Time) (string, error) {
 	default:
 		return "", fmt.Errorf("unrecognized collection interval %q", interval)
 	}
+}
+
+var evidenceWindowLabel = regexp.MustCompile(`^(\d{4})(?:-(?:Q([1-4])|H([12])|(0[1-9]|1[0-2])))?$`)
+
+// EvidenceWindowDates returns the first and last day of a window label, both at
+// midnight UTC.
+func EvidenceWindowDates(label string) (first, last time.Time, ok bool) {
+	m := evidenceWindowLabel.FindStringSubmatch(label)
+	if m == nil {
+		return time.Time{}, time.Time{}, false
+	}
+	number := func(s string) int { n, _ := strconv.Atoi(s); return n }
+	month, months := 1, 12
+	switch {
+	case m[2] != "":
+		month, months = 3*number(m[2])-2, 3
+	case m[3] != "":
+		month, months = 6*number(m[3])-5, 6
+	case m[4] != "":
+		month, months = number(m[4]), 1
+	}
+	first = time.Date(number(m[1]), time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	return first, first.AddDate(0, months, -1), true
 }

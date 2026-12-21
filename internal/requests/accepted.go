@@ -21,9 +21,13 @@ import (
 
 // acceptedFiles returns the name and checksum of every file recorded as
 // accepted for a window, in any of its folders.
-func acceptedFiles(folders naming.Folders, taskRef, window string) (map[naming.FileSum]bool, error) {
+func acceptedFiles(folders naming.Folders, taskRef string, windows ...string) (map[naming.FileSum]bool, error) {
 	accepted := map[naming.FileSum]bool{}
-	for _, windowDir := range folders.WindowDirs(taskRef, window) {
+	var windowDirs []string
+	for _, window := range windows {
+		windowDirs = append(windowDirs, folders.WindowDirs(taskRef, window)...)
+	}
+	for _, windowDir := range windowDirs {
 		for _, dir := range []string{windowDir, filepath.Join(windowDir, naming.SubfolderSubmitted)} {
 			var submission models.EvidenceSubmission
 			if err := readRecord(filepath.Join(dir, ".submission", "submission.yaml"), &submission); err != nil {

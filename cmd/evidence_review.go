@@ -31,8 +31,8 @@ const (
 )
 
 // reviewWindow is the window reviewed when --window is not given.
-func reviewWindow(dataDir string, task *domain.EvidenceTask) (string, error) {
-	window, err := requests.CurrentWindow(dataDir, task.ReferenceID, task.CollectionInterval, time.Now().UTC())
+func reviewWindow(task *domain.EvidenceTask) (string, error) {
+	window, err := requests.WindowFor(task.CollectionInterval, time.Now().UTC())
 	if err != nil {
 		return "", fmt.Errorf("select evidence window for %s (or pass --window): %w", task.ReferenceID, err)
 	}
