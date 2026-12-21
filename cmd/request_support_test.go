@@ -79,3 +79,16 @@ func (fixedTool) GetClaudeToolDefinition() models.ClaudeTool { return models.Cla
 func (fixedTool) Execute(context.Context, map[string]interface{}) (string, *models.EvidenceSource, error) {
 	return "new output", nil, nil
 }
+
+func TestFindEvidenceTaskPrefersExactStoredReference(t *testing.T) {
+	tasks := []domain.EvidenceTask{
+		{ID: "CUSTOM-7", ReferenceID: "ET-0001"},
+		{ID: "2", ReferenceID: "CUSTOM-7"},
+		{ID: "3", ReferenceID: "SOC-A"},
+	}
+	for _, ref := range []string{"CUSTOM-7", "SOC-A"} {
+		got := findEvidenceTask(tasks, ref)
+		require.NotNil(t, got, ref)
+		require.Equal(t, ref, got.ReferenceID)
+	}
+}

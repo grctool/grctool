@@ -163,6 +163,12 @@ func canonicalEvidenceTaskRef(tasks []domain.EvidenceTask, ref string) string {
 }
 
 func findEvidenceTask(tasks []domain.EvidenceTask, ref string) *domain.EvidenceTask {
+	// The stored reference wins over any alias of another task.
+	for i := range tasks {
+		if tasks[i].ReferenceID == ref {
+			return &tasks[i]
+		}
+	}
 	task, err := taskref.Resolve(tasks, ref)
 	if err != nil {
 		return nil

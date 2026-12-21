@@ -186,6 +186,12 @@ func selectTasks(req UpdateRequest) ([]Task, error) {
 }
 
 func findTask(tasks []Task, ref string) (Task, bool) {
+	// The stored reference wins over any alias of another task.
+	for _, task := range tasks {
+		if task.Reference == ref {
+			return task, true
+		}
+	}
 	known := make([]domain.EvidenceTask, len(tasks))
 	for i, task := range tasks {
 		known[i] = domain.EvidenceTask{ID: task.ID, ReferenceID: task.Reference, ExternalIDs: task.ExternalIDs}

@@ -714,3 +714,18 @@ func TestRunUpdate_DecidesOwnershipAgainAfterACollection(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, ActionCaptured, rows[1].Action)
 }
+
+// The stored reference wins over every alias form, also one that is not a
+// native reference or that is another task's ID.
+func TestFindTaskPrefersExactStoredReference(t *testing.T) {
+	tasks := []Task{
+		{Reference: "ET-0001", ID: "CUSTOM-7", Interval: "annual"},
+		{Reference: "CUSTOM-7", ID: "2", Interval: "monthly"},
+		{Reference: "SOC-A", ID: "3"},
+	}
+	for _, ref := range []string{"CUSTOM-7", "SOC-A"} {
+		got, ok := findTask(tasks, ref)
+		require.True(t, ok, ref)
+		assert.Equal(t, ref, got.Reference)
+	}
+}
