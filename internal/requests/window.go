@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/grctool/grctool/internal/domain"
 )
 
 var (
@@ -21,26 +22,7 @@ var (
 // WindowFor returns the collection-window label for an evidence task's
 // interval at now. Weekly and unknown intervals have no shipped label.
 func WindowFor(interval string, now time.Time) (string, error) {
-	now = now.UTC()
-	switch strings.ToLower(strings.TrimSpace(interval)) {
-	case "quarter", "quarterly":
-		q := (int(now.Month())-1)/3 + 1
-		return fmt.Sprintf("%04d-Q%d", now.Year(), q), nil
-	case "year", "annual", "annually":
-		return fmt.Sprintf("%04d", now.Year()), nil
-	case "month", "monthly":
-		return fmt.Sprintf("%04d-%02d", now.Year(), now.Month()), nil
-	case "half", "semi-annual", "semiannual", "six_month":
-		half := 1
-		if now.Month() >= time.July {
-			half = 2
-		}
-		return fmt.Sprintf("%04d-H%d", now.Year(), half), nil
-	case "week", "weekly":
-		return "", fmt.Errorf("weekly collection has no window label")
-	default:
-		return "", fmt.Errorf("unrecognized collection interval %q", interval)
-	}
+	return domain.EvidenceWindowFor(interval, now)
 }
 
 // WindowStart is the beginning of a shipped collection-window label.

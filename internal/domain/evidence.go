@@ -485,7 +485,7 @@ func NextDue(lastCollected *time.Time, interval string) *time.Time {
 		return nil
 	}
 	var due time.Time
-	switch interval {
+	switch strings.ToLower(strings.TrimSpace(interval)) {
 	case "year", "annual", "annually":
 		due = lastCollected.AddDate(1, 0, 0)
 	case "quarter", "quarterly":
@@ -494,8 +494,10 @@ func NextDue(lastCollected *time.Time, interval string) *time.Time {
 		due = lastCollected.AddDate(0, 1, 0)
 	case "week", "weekly":
 		due = lastCollected.AddDate(0, 0, 7)
-	case "day":
+	case "day", "daily":
 		due = lastCollected.AddDate(0, 0, 1)
+	case "half", "six_month", "semi-annual", "semiannual":
+		due = lastCollected.AddDate(0, 6, 0)
 	default:
 		return nil
 	}
@@ -590,4 +592,27 @@ func containsAny(text string, keywords []string) bool {
 		}
 	}
 	return false
+}
+
+// EvidenceWindowFor returns the shared current window label for a collection interval.
+func EvidenceWindowFor(interval string, now time.Time) (string, error) {
+	now = now.UTC()
+	switch strings.ToLower(strings.TrimSpace(interval)) {
+	case "quarter", "quarterly":
+		return fmt.Sprintf("%04d-Q%d", now.Year(), (int(now.Month())-1)/3+1), nil
+	case "year", "annual", "annually":
+		return fmt.Sprintf("%04d", now.Year()), nil
+	case "month", "monthly":
+		return fmt.Sprintf("%04d-%02d", now.Year(), now.Month()), nil
+	case "half", "six_month", "semi-annual", "semiannual":
+		half := 1
+		if now.Month() >= time.July {
+			half = 2
+		}
+		return fmt.Sprintf("%04d-H%d", now.Year(), half), nil
+	case "week", "weekly":
+		return "", fmt.Errorf("weekly collection has no window label")
+	default:
+		return "", fmt.Errorf("unrecognized collection interval %q", interval)
+	}
 }

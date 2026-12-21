@@ -465,6 +465,45 @@ func TestRunUpdate_LaterWindowAppends(t *testing.T) {
 	assert.Equal(t, "github", ordered[0].ToolRuns[0].Source["type"])
 }
 
+func TestRunUpdateRetainsCollectionTimestampWhenEvaluationFails(t *testing.T) {
+	dir := t.TempDir()
+	var cat Catalog
+	cat.Next = 1
+	req, err := cat.Add("Annual-2026", "evidence", "")
+	require.NoError(t, err)
+	_, err = cat.Map(req.ID, "ET-0001")
+	require.NoError(t, err)
+	at := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir: dir, Now: at, Period: "Annual-2026", Catalog: cat,
+		Tasks:    []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+		Mappings: map[string][]string{"ET-0001": {"github-permissions"}},
+		Collect:  &scriptedCollector{}, Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 0, false, fmt.Errorf("evaluation failed") }),
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, ActionFailed, rows[0].Action)
+	require.NotNil(t, rows[0].CollectedAt)
+	assert.Equal(t, at, *rows[0].CollectedAt)
+}
+
+func TestRunUpdateRecoversTimestampFromExistingEvidence(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "evidence", "ET-0001", "2026-Q2", "capture.md")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte("captured"), 0o644))
+	at := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, os.Chtimes(path, at, at))
+	rows, _, err := RunUpdate(context.Background(), UpdateRequest{
+		DataDir: dir, Now: at.Add(time.Hour), TaskRef: "ET-0001", Tasks: []Task{{Reference: "ET-0001", Interval: "quarterly"}},
+		Evaluate: evaluatorFunc(func(string) (float64, bool, error) { return 80, true, nil }),
+	})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NotNil(t, rows[0].CollectedAt)
+	assert.Equal(t, at, *rows[0].CollectedAt)
+}
+
 func TestRunUpdate_CaptureFailureWritesNoRecord(t *testing.T) {
 	dir := t.TempDir()
 	var cat Catalog

@@ -196,13 +196,14 @@ func mutateMapping(cmd *cobra.Command, args []string, link bool) error {
 		if err != nil {
 			return nil, err
 		}
-		if findEvidenceTask(all, args[1]) == nil {
+		taskRef := canonicalEvidenceTaskRef(all, args[1])
+		if taskRef == "" {
 			return nil, fmt.Errorf("task %s not found", args[1])
 		}
 		if link {
-			return cat.Map(args[0], args[1])
+			return cat.Map(args[0], taskRef)
 		}
-		return cat.Unmap(args[0], args[1])
+		return cat.Unmap(args[0], taskRef)
 	})
 }
 

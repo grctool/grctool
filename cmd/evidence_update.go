@@ -83,28 +83,34 @@ func runEvidenceUpdate(cmd *cobra.Command, _ []string) error {
 		return exitCoded(cmd, code, err)
 	}
 	if !dry {
-		captured := map[string]bool{}
+		captured := map[string]time.Time{}
 		for _, row := range rows {
-			if row.Action == requests.ActionCaptured {
-				captured[row.TaskRef] = true
+			if row.CollectedAt != nil {
+				captured[row.TaskRef] = *row.CollectedAt
 			}
 		}
 		if len(captured) > 0 {
-			allTasks, loadErr := store.GetAllEvidenceTasks()
-			if loadErr != nil {
-				return loadErr
-			}
-			for i := range allTasks {
-				if !captured[allTasks[i].ReferenceID] {
-					continue
+			if lockErr := withDataLock(cfg.Storage.DataDir, func() error {
+				allTasks, loadErr := store.GetAllEvidenceTasks()
+				if loadErr != nil {
+					return loadErr
 				}
-				collected := requests.Task{Interval: allTasks[i].CollectionInterval}
-				requests.MarkCollected(&collected, time.Now().UTC())
-				allTasks[i].LastCollected = collected.LastCollected
-				allTasks[i].NextDue = collected.NextDue
-				if saveErr := store.SaveEvidenceTask(&allTasks[i]); saveErr != nil {
-					return fmt.Errorf("update task schedule %s: %w", allTasks[i].ReferenceID, saveErr)
+				for i := range allTasks {
+					at, ok := captured[allTasks[i].ReferenceID]
+					if !ok || (allTasks[i].LastCollected != nil && allTasks[i].LastCollected.After(at)) {
+						continue
+					}
+					collected := requests.Task{Interval: allTasks[i].CollectionInterval}
+					requests.MarkCollected(&collected, at)
+					allTasks[i].LastCollected = collected.LastCollected
+					allTasks[i].NextDue = collected.NextDue
+					if saveErr := store.SaveEvidenceTask(&allTasks[i]); saveErr != nil {
+						return fmt.Errorf("update task schedule %s: %w", allTasks[i].ReferenceID, saveErr)
+					}
 				}
+				return nil
+			}); lockErr != nil {
+				return lockErr
 			}
 		}
 	}

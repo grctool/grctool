@@ -34,22 +34,11 @@ const (
 // current quarter when it has evidence or a record, else the window of the
 // task's collection interval when that does, else the current quarter.
 func reviewWindow(dataDir string, task *domain.EvidenceTask, cols requests.Collections) string {
-	quarter := getCurrentQuarter()
-	candidates := []string{quarter}
-	if own, err := requests.WindowFor(task.CollectionInterval, time.Now()); err == nil {
-		candidates = append(candidates, own)
+	own, err := requests.WindowFor(task.CollectionInterval, time.Now().UTC())
+	if err == nil {
+		return own
 	}
-	for _, window := range candidates {
-		if _, ok := cols.Find(task.ReferenceID, window); ok {
-			return window
-		}
-		if dir, err := requests.EvidenceWindowDir(dataDir, task.ReferenceID, window); err == nil {
-			if info, err := os.Stat(dir); err == nil && info.IsDir() {
-				return window
-			}
-		}
-	}
-	return quarter
+	return ""
 }
 
 // displayStoredEvaluation shows the evaluation stored by evidence update or

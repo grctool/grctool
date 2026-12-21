@@ -71,3 +71,15 @@ func TestDerive_ThePolicyTextFollowsItsVersion(t *testing.T) {
 	Derive(&policy, map[string]bool{VersionText: true})
 	assert.Equal(t, "two", policy.Content, "another provider sent it")
 }
+
+func TestNextDueSupportsAllWindowIntervals(t *testing.T) {
+	at := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+	for interval, want := range map[string]time.Time{
+		"six_month": at.AddDate(0, 6, 0), " Quarterly ": at.AddDate(0, 3, 0), "ANNUALLY": at.AddDate(1, 0, 0),
+	} {
+		got := NextDue(&at, interval)
+		if got == nil || !got.Equal(want) {
+			t.Errorf("NextDue(%q) = %v, want %v", interval, got, want)
+		}
+	}
+}

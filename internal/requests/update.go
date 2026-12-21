@@ -32,12 +32,13 @@ const (
 
 // UpdateRow is one task in an evidence update run.
 type UpdateRow struct {
-	TaskRef string
-	Window  string
-	Action  UpdateAction
-	Tools   []string
-	Score   float64
-	Error   string
+	TaskRef     string
+	Window      string
+	CollectedAt *time.Time
+	Action      UpdateAction
+	Tools       []string
+	Score       float64
+	Error       string
 }
 
 // Collector runs the tools mapped to a task and writes their output into the
@@ -215,6 +216,10 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 	}
 	row := UpdateRow{TaskRef: task.Reference, Window: window, Tools: append([]string(nil), req.Mappings[task.Reference]...)}
 	stored, _ := cols.Find(task.Reference, window)
+	if !stored.CollectedAt.IsZero() {
+		collectedAt := stored.CollectedAt
+		row.CollectedAt = &collectedAt
+	}
 	state, err := CheckWindow(req.DataDir, task.Reference, window, stored)
 	if err != nil {
 		row.Action = ActionFailed
@@ -225,6 +230,21 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 		row.Action = ActionFailed
 		row.Error = state.Unreadable.Error()
 		return row, nil
+	}
+	if row.CollectedAt == nil && state.HasEvidence {
+		files, filesErr := WindowFiles(req.DataDir, task.Reference, window)
+		if filesErr == nil {
+			var latest time.Time
+			for _, file := range files {
+				if file.ModTime.After(latest) {
+					latest = file.ModTime
+				}
+			}
+			if !latest.IsZero() {
+				latest = latest.UTC()
+				row.CollectedAt = &latest
+			}
+		}
 	}
 	// A record whose files are gone is a gap, like a window never collected.
 	hasEvidence := state.HasEvidence
@@ -266,10 +286,12 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			row.Error = collectErr.Error()
 			return row, nil
 		}
+		collectedAt := req.Now.UTC()
+		row.CollectedAt = &collectedAt
 		cols.Put(Collection{
 			TaskRef:     task.Reference,
 			Window:      window,
-			CollectedAt: req.Now.UTC(),
+			CollectedAt: collectedAt,
 			Tools:       append([]string(nil), row.Tools...),
 			ToolRuns:    runs,
 			Summary:     summary,

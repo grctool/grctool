@@ -78,6 +78,9 @@ func TestCalculateEvidenceWindow(t *testing.T) {
 			date:     time.Date(2025, 12, 25, 0, 0, 0, 0, time.UTC),
 			want:     "2025-12",
 		},
+		"half alias uses half-year window": {interval: "half", date: time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC), want: "2025-H1"},
+		"trimmed quarterly interval":       {interval: " Quarterly ", date: time.Date(2025, 4, 15, 0, 0, 0, 0, time.UTC), want: "2025-Q2"},
+		"weekly has no evidence window":    {interval: "weekly", date: time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC), want: ""},
 		"semi-annual H1 early": {
 			interval: "six_month",
 			date:     time.Date(2025, 3, 1, 0, 0, 0, 0, time.UTC),
@@ -98,15 +101,15 @@ func TestCalculateEvidenceWindow(t *testing.T) {
 			date:     time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC),
 			want:     "2025-H2",
 		},
-		"unknown interval defaults to annual": {
+		"unknown interval has no window": {
 			interval: "unknown",
 			date:     time.Date(2025, 5, 15, 0, 0, 0, 0, time.UTC),
-			want:     "2025",
+			want:     "",
 		},
-		"empty interval defaults to annual": {
+		"empty interval has no window": {
 			interval: "",
 			date:     time.Date(2025, 8, 1, 0, 0, 0, 0, time.UTC),
-			want:     "2025",
+			want:     "",
 		},
 		"case insensitive": {
 			interval: "QUARTER",

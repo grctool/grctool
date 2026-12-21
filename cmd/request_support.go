@@ -155,6 +155,13 @@ func exitCoded(cmd *cobra.Command, code int, err error) error {
 	return nil
 }
 
+func canonicalEvidenceTaskRef(tasks []domain.EvidenceTask, ref string) string {
+	if task := findEvidenceTask(tasks, ref); task != nil {
+		return task.ReferenceID
+	}
+	return ""
+}
+
 func findEvidenceTask(tasks []domain.EvidenceTask, ref string) *domain.EvidenceTask {
 	task, err := taskref.Resolve(tasks, ref)
 	if err != nil {

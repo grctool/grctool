@@ -14,3 +14,10 @@ func TestFindEvidenceTaskResolvesAliases(t *testing.T) {
 		require.Equal(t, "ET-0001", got.ReferenceID)
 	}
 }
+
+func TestCanonicalEvidenceTaskRef(t *testing.T) {
+	tasks := []domain.EvidenceTask{{ReferenceID: "ET-0001", ExternalIDs: map[string]string{"tugboat": "327992"}}}
+	for _, alias := range []string{"ET-1", "327992"} {
+		require.Equal(t, "ET-0001", canonicalEvidenceTaskRef(tasks, alias))
+	}
+}

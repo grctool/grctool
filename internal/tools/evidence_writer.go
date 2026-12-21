@@ -268,6 +268,9 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 
 	// Calculate evidence window
 	window := CalculateEvidenceWindow(task.CollectionInterval, time.Now().UTC())
+	if window == "" {
+		return "", nil, fmt.Errorf("unsupported collection interval %q", task.CollectionInterval)
+	}
 
 	// Check context cancellation before directory operations
 	if contextErr := ctx.Err(); contextErr != nil {
@@ -444,6 +447,17 @@ func (ewt *EvidenceWriterTool) Execute(ctx context.Context, params map[string]in
 		evidencePath, format, status, window,
 		FormatCompleteness(plan.Completeness)+" complete")
 
+	collectedAt := time.Now().UTC()
+	latest, scheduleErr := ewt.dataStore.GetEvidenceTask(task.ReferenceID)
+	if scheduleErr == nil {
+		latest.LastCollected = &collectedAt
+		latest.NextDue = domain.NextDue(&collectedAt, latest.CollectionInterval)
+		scheduleErr = ewt.dataStore.SaveEvidenceTask(latest)
+	}
+	if scheduleErr != nil {
+		return "", nil, fmt.Errorf("evidence was written but task schedule could not be updated: %w", scheduleErr)
+	}
+
 	ewt.logger.Info("Evidence written successfully",
 		logger.Field{Key: "evidence_path", Value: evidencePath},
 		logger.Field{Key: "format", Value: format},
@@ -555,24 +569,8 @@ func (ewt *EvidenceWriterTool) formatSource(sourceType, sourceLocation string) s
 // CalculateEvidenceWindow determines the window for a given interval and date
 // Pure function - no side effects, easily testable
 func CalculateEvidenceWindow(interval string, date time.Time) string {
-	date = date.UTC()
-	switch strings.ToLower(interval) {
-	case "year", "annual", "annually":
-		return fmt.Sprintf("%d", date.Year())
-	case "quarter", "quarterly":
-		quarter := (date.Month()-1)/3 + 1
-		return fmt.Sprintf("%d-Q%d", date.Year(), quarter)
-	case "month", "monthly":
-		return fmt.Sprintf("%d-%02d", date.Year(), date.Month())
-	case "six_month", "semi-annual", "semiannual":
-		half := 1
-		if date.Month() > 6 {
-			half = 2
-		}
-		return fmt.Sprintf("%d-H%d", date.Year(), half)
-	default:
-		return fmt.Sprintf("%d", date.Year())
-	}
+	window, _ := domain.EvidenceWindowFor(interval, date)
+	return window
 }
 
 // GenerateEvidenceFilename creates a numbered filename
