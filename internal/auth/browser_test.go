@@ -16,6 +16,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -155,6 +156,16 @@ func TestValidateCredentials(t *testing.T) {
 			},
 			expectError: true,
 			errorMsg:    "credentials are invalid or expired",
+		},
+		{
+			name: "Oversized response body",
+			serverFunc: func(w http.ResponseWriter, r *http.Request) {
+				// Serve more than the 64 MiB cap so the read must be refused.
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(bytes.Repeat([]byte("x"), (64<<20)+1))
+			},
+			expectError: true,
+			errorMsg:    "response body too large",
 		},
 	}
 
