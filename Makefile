@@ -16,12 +16,13 @@ GOVULNCHECK_VERSION ?= v1.11.0
 GO_TOOLCHAIN ?= go1.27.5
 GOSEC = env GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/securego/gosec/v2/cmd/gosec@$(GOSEC_VERSION)
 COVERAGE_FLOOR ?= 49.0
+COMMENT_BASE ?= origin/main
 
 # Directories
 BUILD_DIR=build
 DIST_DIR=dist
 
-.PHONY: help build build-all clean test test-integration test-all test-race test-coverage lint fmt vet deps install run dev
+.PHONY: help build build-all clean test test-integration test-all test-race test-coverage lint check-comments fmt vet deps install run dev
 .PHONY: coverage-report coverage-check coverage-badge coverage-critical coverage-monitor
 .PHONY: test-e2e test-e2e-github test-e2e-tugboat test-e2e-audit test-e2e-performance test-e2e-config test-e2e-quick test-e2e-comprehensive test-all-comprehensive
 .PHONY: mutation-test mutation-report mutation-quick mutation-dry-run mutation-baseline
@@ -45,6 +46,11 @@ vet: ## Vet Go code
 
 lint: ## Run golangci-lint (pinned)
 	GOTOOLCHAIN=$(GO_TOOLCHAIN) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+
+check-comments:
+	@base="$(COMMENT_BASE)"; \
+	case "$$base" in ""|0000000000000000000000000000000000000000) base=origin/main ;; esac; \
+	uv run --script skills/helix/scripts/check-comments.py --base "$$base"
 
 ##@ Building
 

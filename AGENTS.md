@@ -7,6 +7,12 @@ Scope
 - App: grctool — the local system of record for policies, controls, and evidence. Tugboat Logic, AccountableHQ, and Google Drive are providers. An audit is answered by `grctool request`, `grctool evidence update`, and `grctool evidence package`. Prompt assembly ships; the CLI does not call a model API. A human or external agent writes the narrative.
 - Domains: provider adapters, local master index, CLI commands (Cobra), prompt assembly, infrastructure evidence (Terraform, GitHub, Google Workspace)
 
+Comment and suppression contract
+- Comments only for URL-backed external quirks, Rust `// SAFETY:`, non-obvious `@covers`/`ADR-`/`CONTRACT-`/`TD-` references, public API docs for externally consumed libraries, license headers, and build directives.
+- Every suppression carries a reason (for example `reason = "..."` on attributes); no unreasoned ignores.
+- No history, bead IDs, review findings, dividers, commented-out code, or unlinked TODOs.
+- `make check-comments` enforces this contract on added lines against the merge base.
+
 Core Principles
 - Prefer simple, minimal, composable solutions
 - Design for change; small modules with clear interfaces

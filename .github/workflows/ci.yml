@@ -41,6 +41,8 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
       - name: Run CI checks
+        env:
+          COMMENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}
         run: LEFTHOOK_CONFIG=lefthook-ci.yml lefthook run ci
 
       - name: Upload build artifacts
