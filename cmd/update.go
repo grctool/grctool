@@ -230,8 +230,8 @@ func runUpdateInstall(skipConfirmation bool, systemWide bool) (err error) {
 		return fmt.Errorf("failed to download checksums: %w", err)
 	}
 
-	if err := verifyArchiveChecksum(archive, string(checksums), installer.archiveName); err != nil {
-		return fmt.Errorf("release archive failed verification: %w", err)
+	if verifyErr := verifyArchiveChecksum(archive, string(checksums), installer.archiveName); verifyErr != nil {
+		return fmt.Errorf("release archive failed verification: %w", verifyErr)
 	}
 	fmt.Fprintln(os.Stderr, "✅ Checksum verified")
 

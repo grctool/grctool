@@ -271,7 +271,7 @@ func updateOne(ctx context.Context, req UpdateRequest, cols *Collections, task T
 			return row, nil
 		}
 		collectedAt := req.Now.UTC()
-		if current, err := WindowFor(task.Interval, req.Now); err == nil && current == window {
+		if current, winErr := WindowFor(task.Interval, req.Now); winErr == nil && current == window {
 			row.CollectedAt = &collectedAt
 		}
 		cols.Put(Collection{
