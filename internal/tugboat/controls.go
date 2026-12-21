@@ -143,7 +143,12 @@ func (c *Client) ListAllControls(ctx context.Context, opts ControlListOptions) (
 
 // GetControlDetails retrieves a specific control by ID with full details including embeds
 func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*models.ControlDetails, error) {
-	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count", controlID)
+	escapedID, err := utils.EscapePathSegment(controlID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid control ID %q: %w", controlID, err)
+	}
+
+	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count", escapedID)
 
 	// Make the HTTP request directly to handle response parsing manually
 	resp, err := c.makeRequest(ctx, "GET", endpoint, nil)
@@ -195,7 +200,12 @@ func (c *Client) safeErrorBody(body []byte) string {
 // GetControlDetailsWithEvidenceEmbeds tries to retrieve control details with evidence-related embeds
 func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, controlID string) (*models.ControlDetails, error) {
 	// Test various evidence-related embed parameters
-	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count&embeds=evidence_tasks&embeds=org_evidence&embeds=evidence&embeds=related_evidence", controlID)
+	escapedID, err := utils.EscapePathSegment(controlID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid control ID %q: %w", controlID, err)
+	}
+
+	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count&embeds=evidence_tasks&embeds=org_evidence&embeds=evidence&embeds=related_evidence", escapedID)
 
 	// Make the HTTP request directly to handle response parsing manually
 	resp, err := c.makeRequest(ctx, "GET", endpoint, nil)

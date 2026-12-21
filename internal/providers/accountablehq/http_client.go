@@ -209,7 +209,11 @@ func (c *HTTPClient) send(ctx context.Context, method, collection, id, verb, wha
 			return fmt.Errorf("marshal %s: %w", what, err)
 		}
 	}
-	resp, err := c.do(ctx, method, fmt.Sprintf("%s/api/v1/%s/%s", c.baseURL, collection, id), data)
+	endpoint, err := recordURL(c.baseURL, collection, id)
+	if err != nil {
+		return fmt.Errorf("%s %s: %w", verb, what, err)
+	}
+	resp, err := c.do(ctx, method, endpoint, data)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", verb, what, err)
 	}
@@ -255,6 +259,21 @@ func checkID(data []byte, what, id string) error {
 	return nil
 }
 
+// recordURL builds /api/v1/<collection>/<id> with both segments escaped as
+// single path segments. Values that could alter the request path are rejected
+// before any request leaves the process.
+func recordURL(baseURL, collection, id string) (string, error) {
+	collectionSeg, err := utils.EscapePathSegment(collection)
+	if err != nil {
+		return "", fmt.Errorf("invalid collection %q: %w", collection, err)
+	}
+	idSeg, err := utils.EscapePathSegment(id)
+	if err != nil {
+		return "", fmt.Errorf("invalid record ID %q: %w", id, err)
+	}
+	return fmt.Sprintf("%s/api/v1/%s/%s", baseURL, collectionSeg, idSeg), nil
+}
+
 func (c *HTTPClient) TestConnection(ctx context.Context) error {
 	resp, err := c.do(ctx, http.MethodGet, c.baseURL+"/api/v1/policies?per_page=1", nil)
 	if err != nil {
@@ -278,7 +297,11 @@ func (c *HTTPClient) Patch(ctx context.Context, collection, id string, fields ma
 // Record returns a record as the server holds it, including fields grctool
 // does not know.
 func (c *HTTPClient) Record(ctx context.Context, collection, id string) (map[string]any, error) {
-	body, _, err := c.doGet(ctx, fmt.Sprintf("%s/api/v1/%s/%s", c.baseURL, collection, id))
+	endpoint, err := recordURL(c.baseURL, collection, id)
+	if err != nil {
+		return nil, err
+	}
+	body, _, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -335,9 +358,12 @@ func (c *HTTPClient) ListPolicies(ctx context.Context, page, pageSize int) ([]AH
 }
 
 func (c *HTTPClient) GetPolicy(ctx context.Context, id string) (*AHQPolicy, error) {
-	url := fmt.Sprintf("%s/api/v1/policies/%s", c.baseURL, id)
+	endpoint, err := recordURL(c.baseURL, collectionPolicies, id)
+	if err != nil {
+		return nil, err
+	}
 
-	body, _, err := c.doGet(ctx, url)
+	body, _, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -388,9 +414,12 @@ func (c *HTTPClient) ListControls(ctx context.Context, page, pageSize int) ([]AH
 }
 
 func (c *HTTPClient) GetControl(ctx context.Context, id string) (*AHQControl, error) {
-	url := fmt.Sprintf("%s/api/v1/controls/%s", c.baseURL, id)
+	endpoint, err := recordURL(c.baseURL, collectionControls, id)
+	if err != nil {
+		return nil, err
+	}
 
-	body, _, err := c.doGet(ctx, url)
+	body, _, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -441,9 +470,12 @@ func (c *HTTPClient) ListEvidenceTasks(ctx context.Context, page, pageSize int) 
 }
 
 func (c *HTTPClient) GetEvidenceTask(ctx context.Context, id string) (*AHQEvidenceTask, error) {
-	url := fmt.Sprintf("%s/api/v1/evidence_tasks/%s", c.baseURL, id)
+	endpoint, err := recordURL(c.baseURL, collectionEvidenceTasks, id)
+	if err != nil {
+		return nil, err
+	}
 
-	body, _, err := c.doGet(ctx, url)
+	body, _, err := c.doGet(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
