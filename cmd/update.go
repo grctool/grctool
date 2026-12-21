@@ -474,7 +474,7 @@ func extractBinary(archive []byte) (binaryPath string, cleanup func(), err error
 }
 
 func writeExtractedBinary(dest string, src io.Reader, size int64) error {
-	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700) // #nosec G302 -- owner-only until the final chmod below
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700) // #nosec G302 G304 -- owner-only until the final chmod; fixed name in our private staging directory
 	if err != nil {
 		return fmt.Errorf("create staged binary: %w", err)
 	}
@@ -485,7 +485,7 @@ func writeExtractedBinary(dest string, src io.Reader, size int64) error {
 	if err := f.Close(); err != nil {
 		return fmt.Errorf("close staged binary: %w", err)
 	}
-	return os.Chmod(dest, 0o755)
+	return os.Chmod(dest, 0o755) // #nosec G302 -- an installed executable needs 0755
 }
 
 // installBinary places the verified binary into the target directory. The
@@ -494,7 +494,7 @@ func writeExtractedBinary(dest string, src io.Reader, size int64) error {
 // busy"; sudo is used only for an explicit system-wide install.
 func installBinary(src, dir string, systemWide bool) error {
 	dest := filepath.Join(dir, releaseProjectName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a shared bin directory is 0755 by convention
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
 
@@ -521,7 +521,7 @@ func installBinary(src, dir string, systemWide bool) error {
 		return nil
 	}
 
-	in, err := os.Open(src)
+	in, err := os.Open(src) // #nosec G304 -- src is the binary extractBinary staged in a private directory
 	if err != nil {
 		return fmt.Errorf("open staged binary: %w", err)
 	}
@@ -540,7 +540,7 @@ func installBinary(src, dir string, systemWide bool) error {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close %s: %w", tmpPath, err)
 	}
-	if err := os.Chmod(tmpPath, 0o755); err != nil {
+	if err := os.Chmod(tmpPath, 0o755); err != nil { // #nosec G302 -- an installed executable needs 0755
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("set permissions on %s: %w", tmpPath, err)
 	}

@@ -253,7 +253,7 @@ func writeNewFile(dir, name, body string) (string, error) {
 	ext := filepath.Ext(name)
 	path := filepath.Join(dir, name)
 	for n := 2; ; n++ {
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- validated window directory and a registered tool name; O_EXCL never overwrites
 		if errors.Is(err, os.ErrExist) {
 			path = filepath.Join(dir, fmt.Sprintf("%s_%d%s", strings.TrimSuffix(name, ext), n, ext))
 			continue
