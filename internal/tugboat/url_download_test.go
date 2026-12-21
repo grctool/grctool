@@ -6,6 +6,7 @@ package tugboat
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -646,16 +647,18 @@ func TestIsPublicUnicast(t *testing.T) {
 		ip   string
 		want bool
 	}{
-		"public v4":         {ip: "93.184.216.34", want: true},
-		"public v6":         {ip: "2606:2800:220:1:248:1893:25c8:1946", want: true},
-		"loopback v4":       {ip: "127.0.0.1", want: false},
-		"loopback v6":       {ip: "::1", want: false},
-		"private 10/8":      {ip: "10.0.0.5", want: false},
-		"private 172.16/12": {ip: "172.16.0.1", want: false},
-		"private 192.168":   {ip: "192.168.1.10", want: false},
-		"link-local meta":   {ip: "169.254.169.254", want: false},
-		"unspecified":       {ip: "0.0.0.0", want: false},
-		"multicast":         {ip: "224.0.0.1", want: false},
+		"public v4":                    {ip: "93.184.216.34", want: true},
+		"public v6":                    {ip: "2606:2800:220:1:248:1893:25c8:1946", want: true},
+		"loopback v4":                  {ip: "127.0.0.1", want: false},
+		"loopback v6":                  {ip: "::1", want: false},
+		"private 10/8":                 {ip: "10.0.0.5", want: false},
+		"private 172.16/12":            {ip: "172.16.0.1", want: false},
+		"private 192.168":              {ip: "192.168.1.10", want: false},
+		"shared space 100.64.x":        {ip: "100.64.0.1", want: false},
+		"above shared range 100.128.x": {ip: "100.128.0.1", want: true},
+		"link-local meta":              {ip: "169.254.169.254", want: false},
+		"unspecified":                  {ip: "0.0.0.0", want: false},
+		"multicast":                    {ip: "224.0.0.1", want: false},
 	}
 
 	for name, tt := range tests {
@@ -748,4 +751,72 @@ func testDownloadLogger(t *testing.T) logger.Logger {
 	l, err := logger.NewTestLogger()
 	require.NoError(t, err)
 	return l
+}
+
+// Review fix for fca4298(a): a proxy endpoint on a loopback or private address
+// must remain usable; the target policy applies to the request target, not to the
+// proxy connection itself.
+func TestProtectedDownloadClientAllowsPrivateProxy(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("evidence-bytes"))
+	}))
+	t.Cleanup(target.Close)
+
+	var proxyHits int32
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&proxyHits, 1)
+		// Plain-proxy forwarding: r.URL carries the absolute-form target URI.
+		upstream, err := http.NewRequestWithContext(r.Context(), r.Method, r.URL.String(), r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		resp, err := (&http.Client{Transport: &http.Transport{}}).Do(upstream) // direct dial: no proxy recursion
+
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close() //nolint:errcheck // test upstream response body
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	t.Cleanup(proxySrv.Close)
+
+	proxyURL, err := url.Parse(proxySrv.URL)
+	require.NoError(t, err)
+	hc := newProtectedDownloadClient(newDownloadPolicy(target.URL), func(*http.Request) (*url.URL, error) {
+		return proxyURL, nil
+	}, 10*time.Second)
+
+	resp, err := hc.Get(target.URL + "/attachment/report.pdf")
+	require.NoError(t, err)
+	defer resp.Body.Close() //nolint:errcheck // test response body
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, "evidence-bytes", string(body))
+	require.EqualValues(t, 1, atomic.LoadInt32(&proxyHits), "request should travel through the loopback proxy")
+}
+
+// Review fix for fca4298(b): with a proxy in play, the request target must be
+// checked in RoundTrip; a private target is rejected before the proxy is contacted.
+func TestProtectedDownloadClientRejectsPrivateTargetThroughProxy(t *testing.T) {
+	var proxyHits int32
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&proxyHits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(proxySrv.Close)
+
+	proxyURL, err := url.Parse(proxySrv.URL)
+	require.NoError(t, err)
+	hc := newProtectedDownloadClient(
+		newDownloadPolicy("https://api.tugboat.example"),
+		func(*http.Request) (*url.URL, error) { return proxyURL, nil },
+		10*time.Second,
+	)
+
+	_, err = hc.Get("https://10.0.0.5/evidence.pdf")
+	require.ErrorIs(t, err, errUntrustedDownloadTarget)
+	require.Zero(t, atomic.LoadInt32(&proxyHits), "private target must be rejected before the proxy is contacted")
 }
