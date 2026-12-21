@@ -159,7 +159,7 @@ func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*mode
 
 	// Check for HTTP errors
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, c.safeErrorBody(body))
 	}
 
 	// Try to parse as a single object first
@@ -178,7 +178,18 @@ func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*mode
 	}
 
 	// If both attempts fail, return an error with some debug info
-	return nil, fmt.Errorf("failed to parse control details response for %s - body: %s", controlID, string(body[:min(200, len(body))]))
+	return nil, fmt.Errorf("failed to parse control details response for %s - body: %s", controlID, c.safeErrorBody(body))
+}
+
+// safeErrorBody makes a provider response body safe to embed in an error:
+// cleanAnswer redacts any credential the response may have echoed, and the
+// result is truncated so error messages stay short.
+func (c *Client) safeErrorBody(body []byte) string {
+	text := c.cleanAnswer(string(body), "")
+	if runes := []rune(text); len(runes) > 200 {
+		return string(runes[:200])
+	}
+	return text
 }
 
 // GetControlDetailsWithEvidenceEmbeds tries to retrieve control details with evidence-related embeds
@@ -200,7 +211,7 @@ func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, contro
 
 	// Check for HTTP errors
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, c.safeErrorBody(body))
 	}
 
 	// Try to parse as a single object first
@@ -219,5 +230,5 @@ func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, contro
 	}
 
 	// If both attempts fail, return an error with some debug info
-	return nil, fmt.Errorf("failed to parse control details with evidence embeds response for %s - body: %s", controlID, string(body[:min(200, len(body))]))
+	return nil, fmt.Errorf("failed to parse control details with evidence embeds response for %s - body: %s", controlID, c.safeErrorBody(body))
 }

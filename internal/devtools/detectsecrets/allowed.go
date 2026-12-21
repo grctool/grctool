@@ -16,6 +16,7 @@ var madeUp = map[string][]string{
 	"internal/services/templates/submission-process.tmpl":           {"your-password"},
 	"internal/tools/terraform/redact_test.go":                       {"(redacted)", "p4ss", "AKIAIOSFODNN7" + "EXAMPLE", "MIIabc", "  password = var.db_password", "  password=var.db_password"},
 	"internal/tools/terraform/source_test.go":                       {"canary-r", "required", "12345678"},
+	"internal/tugboat/controls_test.go":                             {"tb-secret-token-9f8e7d6c5b4a3210"},
 	"internal/tugboat/evidence_submission_test.go":                  {"testpass"},
 	"internal/tugboat/httptest_test.go":                             {"testpass"},
 	"test/fixtures/terraform/basic/encryption.tf":                   {"change-me-in-production"},
