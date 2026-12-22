@@ -60,7 +60,8 @@ Requirements:
 
 Example:
   grctool auth login
-  grctool auth login --timeout 10m`,
+  grctool auth login --timeout 10m
+  grctool auth login --skip-validation`,
 	RunE: runLogin,
 }
 
@@ -70,7 +71,9 @@ var logoutCmd = &cobra.Command{
 	Short: "Remove stored Tugboat Logic credentials",
 	Long: `Remove stored Tugboat Logic credentials from the configuration file.
 
-This will clear the stored authentication cookies and tokens.`,
+This will clear the stored authentication cookies and tokens, including any
+bearer tokens cached by the auth providers under the configured auth cache
+directory.`,
 	RunE: runLogout,
 }
 
@@ -100,6 +103,7 @@ func init() {
 	// Login command flags
 	loginCmd.Flags().DurationVar(&authTimeout, "timeout", 5*time.Minute, "Authentication timeout")
 	loginCmd.Flags().StringVar(&saveToFile, "save-to", "", "Save credentials to specific file (default: current config)")
+	loginCmd.Flags().Bool("skip-validation", false, "Save credentials even if credential validation fails (not recommended)")
 }
 
 func runLogin(cmd *cobra.Command, args []string) error {
@@ -131,33 +135,62 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	cmd.Println("\n✅ Authentication successful!")
 	cmd.PrintErrln("🔍 Validating credentials...")
 
+	skipValidation, _ := cmd.Flags().GetBool("skip-validation")
+	return finalizeLogin(ctx, cmd, cfg, creds, loginCompletion{
+		validate:       auth.ValidateCredentials,
+		save:           saveCredentials,
+		configPath:     getConfigPath,
+		skipValidation: skipValidation,
+	})
+}
+
+// loginCompletion holds the operations used to finish an interactive login:
+// validating the captured credentials, saving them, and locating the config
+// file. Injecting them keeps the post-capture flow testable.
+type loginCompletion struct {
+	validate       func(ctx context.Context, baseURL string, creds *auth.AuthCredentials) error
+	save           func(cfg *config.Config, creds *auth.AuthCredentials) error
+	configPath     func() string
+	skipValidation bool
+}
+
+// finalizeLogin validates the captured credentials and saves them once they
+// are known good. Any validation failure aborts the login before anything is
+// written; only an operator who explicitly passed --skip-validation accepts
+// unvalidated credentials, downgrading the failure to a warning.
+func finalizeLogin(ctx context.Context, cmd *cobra.Command, cfg *config.Config, creds *auth.AuthCredentials, comp loginCompletion) error {
 	// Validate the captured credentials
-	if err := auth.ValidateCredentials(ctx, cfg.Tugboat.BaseURL, creds); err != nil {
-		// Check if this is a bearer token issue vs other validation issues
-		if strings.Contains(err.Error(), "credentials are invalid or expired") && creds.BearerToken == "" {
-			cmd.PrintErrf("❌ Authentication failed: No valid bearer token found in cookies\n")
-			cmd.PrintErrf("💡 This often happens on the first login attempt after token expiry\n")
-			cmd.PrintErrf("🔄 Try running 'grctool auth login' again - it usually works on the second attempt\n")
-			cmd.PrintErrf("📋 If the problem persists:\n")
-			cmd.PrintErrf("   1. Refresh the Tugboat Logic page in Safari\n")
-			cmd.PrintErrf("   2. Log out and log back in to Tugboat Logic\n")
-			cmd.PrintErrf("   3. Clear Safari cookies for tugboatlogic.com and try again\n")
-			return fmt.Errorf("authentication failed due to missing bearer token")
-		} else {
-			// Other validation errors - still save credentials but warn
-			cmd.PrintErrf("⚠️  Warning: %v\n", err)
-			cmd.PrintErrln("💡 Credentials saved anyway - try 'grctool sync' to verify they work")
+	if err := comp.validate(ctx, cfg.Tugboat.BaseURL, creds); err != nil {
+		if !comp.skipValidation {
+			// Check if this is a bearer token issue vs other validation issues
+			if strings.Contains(err.Error(), "credentials are invalid or expired") && creds.BearerToken == "" {
+				cmd.PrintErrf("❌ Authentication failed: No valid bearer token found in cookies\n")
+				cmd.PrintErrf("💡 This often happens on the first login attempt after token expiry\n")
+				cmd.PrintErrf("🔄 Try running 'grctool auth login' again - it usually works on the second attempt\n")
+				cmd.PrintErrf("📋 If the problem persists:\n")
+				cmd.PrintErrf("   1. Refresh the Tugboat Logic page in Safari\n")
+				cmd.PrintErrf("   2. Log out and log back in to Tugboat Logic\n")
+				cmd.PrintErrf("   3. Clear Safari cookies for tugboatlogic.com and try again\n")
+				return fmt.Errorf("authentication failed due to missing bearer token")
+			}
+			// Never persist credentials that failed validation; re-run the
+			// login or use --skip-validation to accept them deliberately.
+			cmd.PrintErrln("💡 Nothing was saved. Run 'grctool auth login' again, or add --skip-validation to save anyway")
+			return fmt.Errorf("credential validation failed: %w", err)
 		}
+		// Explicit opt-in: warn about the failure but still save.
+		cmd.PrintErrf("⚠️  Warning: %v\n", err)
+		cmd.PrintErrln("💡 Credentials saved anyway - try 'grctool sync' to verify they work")
 	} else {
 		cmd.Println("✅ Credentials validated successfully!")
 	}
 
 	// Save credentials to configuration
-	if err := saveCredentials(cfg, creds); err != nil {
+	if err := comp.save(cfg, creds); err != nil {
 		return fmt.Errorf("failed to save credentials: %w", err)
 	}
 
-	cmd.Printf("\n🔐 Credentials saved to: %s\n", getConfigPath())
+	cmd.Printf("\n🔐 Credentials saved to: %s\n", comp.configPath())
 	if creds.OrgID != "" {
 		cmd.Printf("🏢 Organization ID: %s\n", creds.OrgID)
 	}
@@ -175,6 +208,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			cmd.Println("No configuration file found. Nothing to logout from.")
+			clearProviderAuthCaches(cmd, configPath, nil)
 			return nil
 		}
 		return fmt.Errorf("failed to read config file: %w", err)
@@ -190,23 +224,111 @@ func runLogout(cmd *cobra.Command, args []string) error {
 	if leftover > 0 {
 		return fmt.Errorf("logout left %d stored credential field(s) in %s; they were not removed", leftover, configPath)
 	}
-	if removed == 0 {
+
+	if removed > 0 {
+		updatedData, err := yaml.Marshal(configData)
+		if err != nil {
+			return fmt.Errorf("failed to marshal config: %w", err)
+		}
+		if err := writeSecureConfig(configPath, updatedData); err != nil {
+			return err
+		}
+		cmd.Println("✅ Logged out successfully!")
+		cmd.Printf("🔒 Credentials removed from: %s\n", configPath)
+	} else {
 		cmd.Println("No stored credentials were found.")
 		cmd.Printf("Nothing was removed from: %s\n", configPath)
-		return nil
 	}
 
-	updatedData, err := yaml.Marshal(configData)
-	if err != nil {
-		return fmt.Errorf("failed to marshal config: %w", err)
-	}
-	if err := writeSecureConfig(configPath, updatedData); err != nil {
-		return err
-	}
-
-	cmd.Println("✅ Logged out successfully!")
-	cmd.Printf("🔒 Credentials removed from: %s\n", configPath)
+	clearProviderAuthCaches(cmd, configPath, configData)
 	return nil
+}
+
+// getSharedAuthProviders is indirected through a variable so tests can pin
+// the direct-removal fallback regardless of global registry state.
+var getSharedAuthProviders = tools.GetSharedAuthProviders
+
+// providerAuthCacheFiles are the token cache files written by the auth
+// providers next to the configured auth cache directory.
+var providerAuthCacheFiles = []string{"tugboat_auth.json", "github_auth.json"}
+
+// clearProviderAuthCaches removes cached bearer tokens written by the auth
+// providers, so logging out invalidates sessions stored outside the config
+// file. Missing cache files are normal and are skipped silently.
+func clearProviderAuthCaches(cmd *cobra.Command, configPath string, configData map[string]interface{}) {
+	log := logger.WithComponent("auth-logout")
+
+	if shared := getSharedAuthProviders(); shared != nil {
+		failed := false
+		for _, provider := range []auth.AuthProvider{shared.Tugboat, shared.GitHub} {
+			if provider == nil {
+				continue
+			}
+			if err := provider.ClearAuth(); err != nil {
+				failed = true
+				cmd.PrintErrf("⚠️  %v\n", err)
+				log.Warn("Failed to clear provider auth cache",
+					logger.Operation("clear_auth_caches"),
+					logger.Field{Key: "provider", Value: provider.Name()},
+					logger.Error(err))
+			}
+		}
+		if !failed {
+			cmd.Println("🧹 Provider auth caches cleared.")
+		}
+		return
+	}
+
+	dir := authCacheDir(configPath, configData)
+	var removed []string
+	for _, name := range providerAuthCacheFiles {
+		path := filepath.Join(dir, name)
+		switch err := os.Remove(path); {
+		case err == nil:
+			removed = append(removed, name)
+		case !os.IsNotExist(err):
+			log.Warn("Failed to remove provider auth cache file",
+				logger.Operation("clear_auth_caches"),
+				logger.Field{Key: "path", Value: path},
+				logger.Error(err))
+			cmd.PrintErrf("⚠️  Failed to remove auth cache file %s: %v\n", path, err)
+		}
+	}
+	if len(removed) > 0 {
+		cmd.Printf("🧹 Cached auth tokens removed: %s\n", strings.Join(removed, ", "))
+	} else {
+		cmd.Println("No cached auth tokens found.")
+	}
+}
+
+// authCacheDir resolves the directory holding cached provider token files.
+// It mirrors the defaults applied during config validation: auth.cache_dir
+// falls back to <storage.cache_dir>/auth and storage.cache_dir to ./.cache,
+// with relative paths resolved against the config file location.
+func authCacheDir(configPath string, configData map[string]interface{}) string {
+	dir := ""
+	base := ""
+	if configData != nil {
+		if authSection, ok := configData["auth"].(map[string]interface{}); ok {
+			dir, _ = authSection["cache_dir"].(string)
+		}
+		if storage, ok := configData["storage"].(map[string]interface{}); ok {
+			base, _ = storage["cache_dir"].(string)
+		}
+	}
+	if dir = strings.TrimSpace(dir); dir == "" {
+		if base = strings.TrimSpace(base); base == "" {
+			base = "./.cache"
+		}
+		dir = filepath.Join(base, "auth")
+	}
+	if filepath.IsAbs(dir) {
+		return dir
+	}
+	if _, err := os.Stat(configPath); err == nil {
+		return filepath.Join(filepath.Dir(configPath), dir)
+	}
+	return dir
 }
 
 // credentialFields are removed by logout. auth_expires is cleared with the
@@ -224,6 +346,9 @@ func stripStoredCredentials(configData map[string]interface{}) (removed, leftove
 	}
 	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
 		removed += deleteCredentialFields(tugboat)
+	}
+	if authTugboat := authTugboatSection(configData); authTugboat != nil {
+		removed += deleteCredentialFields(authTugboat)
 	}
 	if providers, ok := configData["providers"].(map[string]interface{}); ok {
 		if list, ok := providers["providers"].([]interface{}); ok {
@@ -247,6 +372,13 @@ func stripStoredCredentials(configData map[string]interface{}) (removed, leftove
 	return removed, leftover
 }
 
+// authTugboatSection returns the auth.tugboat mapping, or nil.
+func authTugboatSection(configData map[string]interface{}) map[string]interface{} {
+	authSection, _ := configData["auth"].(map[string]interface{})
+	section, _ := authSection["tugboat"].(map[string]interface{})
+	return section
+}
+
 func deleteCredentialFields(section map[string]interface{}) int {
 	n := 0
 	for _, key := range credentialFields {
@@ -260,6 +392,13 @@ func deleteCredentialFields(section map[string]interface{}) int {
 
 func countCredentialFields(configData map[string]interface{}) int {
 	n := 0
+	if authTugboat := authTugboatSection(configData); authTugboat != nil {
+		for _, key := range credentialFields {
+			if _, ok := authTugboat[key]; ok {
+				n++
+			}
+		}
+	}
 	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
 		for _, key := range credentialFields {
 			if _, ok := tugboat[key]; ok {
@@ -502,8 +641,19 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 	tugboat["cookie_header"] = creds.CookieHeader
 	if creds.BearerToken != "" {
 		tugboat["bearer_token"] = creds.BearerToken
+	} else {
+		// The client prefers bearer_token, so an older one would override this login.
+		delete(tugboat, "bearer_token")
 	}
 	tugboat["auth_expires"] = creds.ExpiresAt.Format(time.RFC3339)
+
+	// config adopts auth.tugboat.bearer_token when the top-level one is empty,
+	// so an older one there would override this login too.
+	if authSection, ok := configData["auth"].(map[string]interface{}); ok {
+		if authTugboat, ok := authSection["tugboat"].(map[string]interface{}); ok {
+			delete(authTugboat, "bearer_token")
+		}
+	}
 
 	// Save org_id if extracted from API
 	if creds.OrgID != "" {

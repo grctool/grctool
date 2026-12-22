@@ -528,18 +528,27 @@ func (p *AccountableHQSyncProvider) DetectChanges(ctx context.Context, since tim
 // listPageSize is the page size asked for; a server may send less.
 const listPageSize = 1000
 
+// maxListPages is how far a listing is followed before it is given up on, so
+// that a server minting endless records cannot exhaust the process.
+const maxListPages = 1000
+
 // listAll reads every page of a listing, until one brings nothing new: a
 // server may send shorter pages than asked for, with or without saying how many
 // records there are. A total the pages do not add up to is an error, because a
 // short result would hide records from change detection. A server that answers
 // a later page with records already read, and gives no total, ignores paging:
-// the listing is then returned as possibly incomplete.
+// the listing is then returned as possibly incomplete. No listing is followed
+// past maxListPages.
 func listAll[T any](ctx context.Context, what string,
 	fetch func(context.Context, int, int) ([]T, int, error), id func(T) string) ([]T, bool, error) {
 	var all []T
 	seen := map[string]bool{}
 	total := 0
 	for page := 0; ; page++ {
+		if page >= maxListPages {
+			return nil, false, fmt.Errorf("list %s: the list has more than %d pages: %w",
+				what, maxListPages, interfaces.ErrListIncomplete)
+		}
 		items, reported, err := fetch(ctx, page, listPageSize)
 		if err != nil {
 			// A server may refuse the page past the last one.

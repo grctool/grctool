@@ -20,6 +20,7 @@ import (
 	"github.com/grctool/grctool/internal/config"
 	"github.com/grctool/grctool/internal/testhelpers"
 	"github.com/grctool/grctool/internal/tugboat/models"
+	"github.com/grctool/grctool/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1641,4 +1642,49 @@ func TestGetControlDetailsWithEvidenceEmbeds_MalformedResponse(t *testing.T) {
 	_, err := c.GetControlDetailsWithEvidenceEmbeds(context.Background(), "999")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to parse")
+}
+
+// ---------------------------------------------------------------------------
+// Oversized response bodies
+// ---------------------------------------------------------------------------
+
+// oversizedAnswerBytes sits just past the 64 MiB cap the client enforces.
+const oversizedAnswerBytes = int64(65 << 20)
+
+func serveOversizedAnswer(w http.ResponseWriter) {
+	chunk := make([]byte, 64<<10)
+	for written := int64(0); written < oversizedAnswerBytes; {
+		n := min(int(oversizedAnswerBytes-written), len(chunk))
+		if _, writeErr := w.Write(chunk[:n]); writeErr != nil {
+			return
+		}
+		written += int64(n)
+	}
+}
+
+func TestClient_OversizedResponseRejected(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		serveOversizedAnswer(w)
+	}))
+	defer server.Close()
+	c := newTestClient(t, server.URL)
+
+	t.Run("handleResponse", func(t *testing.T) {
+		resp, err := c.makeRequest(context.Background(), "GET", "/api/test", nil)
+		require.NoError(t, err)
+		var out map[string]interface{}
+		err = c.handleResponse(resp, &out)
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+	})
+
+	t.Run("controlDetails", func(t *testing.T) {
+		_, err := c.GetControlDetails(context.Background(), "12345")
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+	})
+
+	t.Run("controlDetailsWithEvidenceEmbeds", func(t *testing.T) {
+		_, err := c.GetControlDetailsWithEvidenceEmbeds(context.Background(), "12345")
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+	})
 }

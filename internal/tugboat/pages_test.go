@@ -4,9 +4,11 @@
 package tugboat
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,4 +78,24 @@ func TestAllPages(t *testing.T) {
 		assert.NotErrorIs(t, err, interfaces.ErrListIncomplete)
 	})
 	assert.Equal(t, `{"name":"x"}`, recordKey(models.IntOrString("").String(), []byte(`{"name":"x"}`)))
+}
+
+// A server that mints a fresh ID on every page cannot be followed forever:
+// allPages stops at maxPages and reports the list as incomplete.
+func TestAllPagesStopsAtTheCeiling(t *testing.T) {
+	t.Parallel()
+	type thing struct{ ID string }
+	calls := 0
+	fetch := func(_ context.Context, page int) (*listPage, []thing, error) {
+		calls++
+		if calls > 2*(maxPages+1) {
+			return nil, nil, fmt.Errorf("runaway stub")
+		}
+		return &listPage{}, []thing{{ID: strconv.Itoa(page)}}, nil
+	}
+	all, err := allPages(t.Context(), "things", 1, func(th thing) string { return th.ID }, fetch)
+	require.ErrorIs(t, err, interfaces.ErrListIncomplete)
+	assert.ErrorContains(t, err, strconv.Itoa(maxPages))
+	assert.Len(t, all, maxPages)
+	assert.Equal(t, maxPages, calls)
 }

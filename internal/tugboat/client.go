@@ -36,14 +36,21 @@ import (
 	"github.com/grctool/grctool/internal/interfaces"
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/transport"
+	"github.com/grctool/grctool/internal/utils"
 	"github.com/grctool/grctool/internal/vcr"
 )
+
+// MaxResponseBody caps how many bytes of a provider answer are read into
+// memory, matching the GitHub tool's cap so an oversized response cannot
+// exhaust the process.
+const MaxResponseBody = 64 << 20
 
 // Client represents the Tugboat Logic API client
 type Client struct {
 	baseURL      string
 	orgID        string
 	cookieHeader string
+	bearerToken  string
 	httpClient   *http.Client
 	rateLimiter  *time.Ticker
 	logger       logger.Logger
@@ -105,6 +112,7 @@ func NewClient(cfg *config.TugboatConfig, vcrConfig *vcr.Config) *Client {
 		baseURL:      cfg.BaseURL,
 		orgID:        strings.TrimSpace(cfg.OrgID),
 		cookieHeader: cfg.CookieHeader,
+		bearerToken:  strings.TrimSpace(cfg.BearerToken),
 		httpClient: &http.Client{
 			Timeout:       cfg.Timeout,
 			Transport:     httpTransport,
@@ -210,6 +218,9 @@ func (c *Client) makeRequest(ctx context.Context, method, endpoint string, body 
 	if isVCRPlayback {
 		// In playback mode, set a dummy token for request matching
 		req.Header.Set("Authorization", "Bearer vcr-playback-mode")
+	} else if c.bearerToken != "" {
+		// An explicitly configured bearer token takes precedence over any cookie.
+		req.Header.Set("Authorization", "Bearer "+c.bearerToken)
 	} else if c.cookieHeader != "" {
 		// Try to extract bearer token, but don't fail if it's not in the expected format
 		// (this allows unit tests with mock servers to use any cookie format)
@@ -241,7 +252,7 @@ func (c *Client) makeRequest(ctx context.Context, method, endpoint string, body 
 func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return fmt.Errorf("failed to read response body: %w", err)
 	}
@@ -251,7 +262,7 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 		text := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, c.cleanAnswer(string(body), ""))
 		var apiResp APIResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.Error != nil {
-			text = fmt.Sprintf("API error %s: %s", apiResp.Error.Code, c.cleanAnswer(apiResp.Error.Message, ""))
+			text = fmt.Sprintf("API error %s: %s", c.cleanAnswer(apiResp.Error.Code, ""), c.cleanAnswer(apiResp.Error.Message, ""))
 		}
 		return &statusError{code: resp.StatusCode, text: text}
 	}

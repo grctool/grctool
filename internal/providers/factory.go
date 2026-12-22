@@ -152,6 +152,7 @@ func implicitTugboat(tb config.TugboatConfig) config.ProviderConfig {
 	}
 	set("auth_mode", tb.AuthMode)
 	set("cookie_header", tb.CookieHeader)
+	set("bearer_token", tb.BearerToken)
 	set("username", tb.Username)
 	set("password", tb.Password)
 	if tb.LogAPIRequests {

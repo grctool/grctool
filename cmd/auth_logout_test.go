@@ -5,14 +5,28 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/grctool/grctool/internal/auth"
+	"github.com/grctool/grctool/internal/logger"
+	"github.com/grctool/grctool/internal/tools"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// pinSharedAuthProviders forces the shared-provider lookup used by logout so
+// each test exercises one deterministic path regardless of global registry
+// state left behind by other tests in the package.
+func pinSharedAuthProviders(t *testing.T, shared *tools.SharedAuthProviders) {
+	t.Helper()
+	old := getSharedAuthProviders
+	getSharedAuthProviders = func() *tools.SharedAuthProviders { return shared }
+	t.Cleanup(func() { getSharedAuthProviders = old })
+}
 
 func TestLogout_RemovesInlineProviderCredentialsAndTightensMode(t *testing.T) {
 	dir := t.TempDir()
@@ -98,4 +112,113 @@ func TestWriteSecureConfig_TightensExistingMode(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+// seedAuthCache writes the two provider token cache files logout must clear.
+func seedAuthCache(t *testing.T, cacheDir string) (tugboatPath, githubPath string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(cacheDir, 0o700))
+	tugboatPath = filepath.Join(cacheDir, "tugboat_auth.json")
+	githubPath = filepath.Join(cacheDir, "github_auth.json")
+	require.NoError(t, os.WriteFile(tugboatPath, []byte(`{"bearer_token":"cached-bearer-token","valid":true}`), 0o600))
+	require.NoError(t, os.WriteFile(githubPath, []byte(`{"token":"cached-github-pat"}`), 0o600))
+	return tugboatPath, githubPath
+}
+
+func assertAuthCacheCleared(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		_, err := os.Stat(path)
+		assert.True(t, os.IsNotExist(err), "logout must remove cached auth file %s", path)
+	}
+}
+
+func TestLogout_RemovesCachedProviderTokensFromConfiguredCacheDir(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache", "auth")
+	tugboatCache, githubCache := seedAuthCache(t, cacheDir)
+
+	path := filepath.Join(dir, "cfg.yaml")
+	body := []byte(fmt.Sprintf(
+		"auth:\n  cache_dir: %s\ntugboat:\n  base_url: https://example.invalid\n  cookie_header: top-secret-cookie\n",
+		cacheDir,
+	))
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+	old := cfgFile
+	cfgFile = path
+	t.Cleanup(func() { cfgFile = old })
+	pinSharedAuthProviders(t, nil)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	require.NoError(t, runLogout(cmd, nil))
+
+	assertAuthCacheCleared(t, tugboatCache, githubCache)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "top-secret-cookie")
+	assert.Contains(t, buf.String(), "Credentials removed")
+}
+
+func TestLogout_RemovesCachedProviderTokensFromDefaultCacheDir(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, ".cache", "auth")
+	tugboatCache, githubCache := seedAuthCache(t, cacheDir)
+
+	// No auth section: logout must apply the documented default
+	// <storage.cache_dir>/auth with storage.cache_dir defaulting to ./.cache,
+	// resolved relative to the config file location.
+	path := filepath.Join(dir, "cfg.yaml")
+	body := []byte("tugboat:\n  base_url: https://example.invalid\n  bearer_token: inline-bearer-token\n")
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+	old := cfgFile
+	cfgFile = path
+	t.Cleanup(func() { cfgFile = old })
+	pinSharedAuthProviders(t, nil)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	require.NoError(t, runLogout(cmd, nil))
+
+	assertAuthCacheCleared(t, tugboatCache, githubCache)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "inline-bearer-token")
+	assert.Contains(t, buf.String(), "Credentials removed")
+}
+
+func TestLogout_ClearsCachesThroughSharedProviders(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "shared-cache", "auth")
+	tugboatCache, githubCache := seedAuthCache(t, cacheDir)
+
+	path := filepath.Join(dir, "cfg.yaml")
+	body := []byte("tugboat:\n  base_url: https://example.invalid\n  cookie_header: top-secret-cookie\n")
+	require.NoError(t, os.WriteFile(path, body, 0o600))
+	old := cfgFile
+	cfgFile = path
+	t.Cleanup(func() { cfgFile = old })
+
+	log := logger.NewNoop()
+	shared := &tools.SharedAuthProviders{
+		Tugboat: auth.NewTugboatAuthProvider("bearer-token", "https://example.invalid", cacheDir, log),
+		GitHub:  auth.NewGitHubAuthProvider("gh-token", cacheDir, log),
+	}
+	pinSharedAuthProviders(t, shared)
+
+	cmd := &cobra.Command{}
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	require.NoError(t, runLogout(cmd, nil))
+
+	assertAuthCacheCleared(t, tugboatCache, githubCache)
+	assert.Contains(t, buf.String(), "auth caches cleared")
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "top-secret-cookie")
 }

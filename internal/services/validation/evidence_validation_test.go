@@ -220,7 +220,7 @@ func TestValidationRules_FileSizeLimits(t *testing.T) {
 		},
 		{
 			name:           "oversized file - failed",
-			fileSize:       100 * 1024 * 1024, // 100MB > 50MB limit
+			fileSize:       100 * 1024 * 1024, // 100MB > shared 20MB limit
 			expectedStatus: "failed",
 			expectedError:  true,
 		},

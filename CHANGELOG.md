@@ -47,6 +47,18 @@ if you have a workspace from v0.0.5.
   marker lines. A guide written by v0.0.5 is copied aside and replaced. A guide
   file you edited is left alone unless you pass `--force`, which backs it up.
 
+**Sign-in and size limits**
+
+- `auth login` saves nothing when the check of the captured credentials fails.
+  `--skip-validation` saves them anyway.
+- `auth login` reads cookies only from a Safari tab on the exact host of your
+  Tugboat web address.
+- A file of more than 20 MB is not downloaded, and evidence validation now
+  rejects it. The validation limit was 50 MB.
+- A Tugboat or AccountableHQ list of more than 1,000 pages is reported as
+  incomplete.
+- `auth logout` also removes cached sign-in tokens.
+
 **Evidence to collect again**
 
 - Evidence from `github-permissions`, `github-deployment-access`,

@@ -684,6 +684,17 @@ func processEnvVars(config *Config) error {
 		}
 	}
 
+	// Process bearer token (optional)
+	if strings.HasPrefix(config.Tugboat.BearerToken, "${") && strings.HasSuffix(config.Tugboat.BearerToken, "}") {
+		envVar := strings.TrimSuffix(strings.TrimPrefix(config.Tugboat.BearerToken, "${"), "}")
+		if value := os.Getenv(envVar); value != "" {
+			config.Tugboat.BearerToken = value
+		} else {
+			// Bearer token is optional - clear it if env var not set
+			config.Tugboat.BearerToken = ""
+		}
+	}
+
 	// Process GitHub API token (optional)
 	if strings.HasPrefix(config.Evidence.Tools.GitHub.APIToken, "${") && strings.HasSuffix(config.Evidence.Tools.GitHub.APIToken, "}") {
 		envVar := strings.TrimSuffix(strings.TrimPrefix(config.Evidence.Tools.GitHub.APIToken, "${"), "}")
@@ -738,6 +749,12 @@ func processEnvVars(config *Config) error {
 			// Tugboat bearer token is optional - clear it if env var not set
 			config.Auth.Tugboat.BearerToken = ""
 		}
+	}
+
+	// Consumers read Tugboat.BearerToken; adopt an auth-section token when the
+	// top-level value is empty so both spellings authenticate identically.
+	if config.Tugboat.BearerToken == "" {
+		config.Tugboat.BearerToken = config.Auth.Tugboat.BearerToken
 	}
 
 	// Custom Evidence Integration API credentials

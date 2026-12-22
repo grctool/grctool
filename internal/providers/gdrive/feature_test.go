@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,8 +20,10 @@ import (
 	"github.com/grctool/grctool/internal/filelock"
 	"github.com/grctool/grctool/internal/httpretry"
 	"github.com/grctool/grctool/internal/testhelpers"
+	"github.com/grctool/grctool/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/drive/v3"
 	"google.golang.org/api/option"
 	"google.golang.org/api/sheets/v4"
 )
@@ -249,4 +252,52 @@ func TestGoogleQuotaSurvivesRestartAndLimitsRollingSheetsMinute(t *testing.T) {
 	now = now.Add(24 * time.Hour)
 	require.NoError(t, request(restarted, driveURL))
 	assert.Equal(t, 4, sent)
+}
+
+// oversizedAnswerBytes sits just past the 64 MiB cap the client enforces.
+const oversizedAnswerBytes = int64(65 << 20)
+
+func serveOversizedAnswer(w http.ResponseWriter) {
+	chunk := make([]byte, 64<<10)
+	for written := int64(0); written < oversizedAnswerBytes; {
+		n := min(int(oversizedAnswerBytes-written), len(chunk))
+		if _, writeErr := w.Write(chunk[:n]); writeErr != nil {
+			return
+		}
+		written += int64(n)
+	}
+}
+
+func TestAPIClient_OversizedResponseRejected(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/revisions/") {
+			w.Header().Set("Content-Type", "application/json")
+			fixture := fmt.Sprintf(`{"exportLinks": {%q: %q}}`, mimeMarkdown, server.URL+"/download")
+			if _, writeErr := w.Write([]byte(fixture)); writeErr != nil {
+				t.Errorf("write revision fixture: %v", writeErr)
+			}
+			return
+		}
+		serveOversizedAnswer(w)
+	}))
+	defer server.Close()
+
+	service, err := drive.NewService(context.Background(), option.WithHTTPClient(server.Client()), option.WithEndpoint(server.URL+"/"))
+	require.NoError(t, err)
+	endpoint, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	client := &APIClient{drive: service, http: server.Client(), endpoint: endpoint}
+
+	t.Run("export", func(t *testing.T) {
+		content, err := client.export(context.Background(), "doc_1", mimeMarkdown)
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+		assert.Empty(t, content)
+	})
+
+	t.Run("revisionContent", func(t *testing.T) {
+		content, err := client.getRevisionContent(context.Background(), "doc_1", "rev_1")
+		assert.ErrorIs(t, err, utils.ErrBodyTooLarge)
+		assert.Empty(t, content)
+	})
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/grctool/grctool/internal/registry"
 	"github.com/grctool/grctool/internal/requests"
 	"github.com/grctool/grctool/internal/storage"
+	"github.com/grctool/grctool/internal/tugboat"
 	tugboatModels "github.com/grctool/grctool/internal/tugboat/models"
 	"github.com/spf13/cobra"
 	"golang.org/x/text/unicode/norm"
@@ -1178,8 +1179,13 @@ func stageEvidenceFile(dir string, reader io.ReadCloser, expected int64) (string
 		return "", 0, "", err
 	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(tmp, h), reader)
+	// Cap the copy at the shared size limit so a runaway provider stream cannot
+	// fill the disk; one byte past the limit makes overflow detectable.
+	n, copyErr := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(reader, tugboat.MaxFileSize+1))
 	err = errors.Join(copyErr, reader.Close(), tmp.Close())
+	if err == nil && n > tugboat.MaxFileSize {
+		err = tugboat.ErrDownloadTooLarge
+	}
 	if err == nil && expected >= 0 && n != expected {
 		err = fmt.Errorf("incomplete evidence download: got %d bytes, expected %d", n, expected)
 	}

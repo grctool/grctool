@@ -19,11 +19,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // ControlListOptions represents options for listing controls
@@ -143,7 +143,12 @@ func (c *Client) ListAllControls(ctx context.Context, opts ControlListOptions) (
 
 // GetControlDetails retrieves a specific control by ID with full details including embeds
 func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*models.ControlDetails, error) {
-	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count", controlID)
+	escapedID, err := utils.EscapePathSegment(controlID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid control ID %q: %w", controlID, err)
+	}
+
+	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count", escapedID)
 
 	// Make the HTTP request directly to handle response parsing manually
 	resp, err := c.makeRequest(ctx, "GET", endpoint, nil)
@@ -152,14 +157,14 @@ func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*mode
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body for control details %s: %w", controlID, err)
 	}
 
 	// Check for HTTP errors
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, c.safeErrorBody(body))
 	}
 
 	// Try to parse as a single object first
@@ -178,13 +183,29 @@ func (c *Client) GetControlDetails(ctx context.Context, controlID string) (*mode
 	}
 
 	// If both attempts fail, return an error with some debug info
-	return nil, fmt.Errorf("failed to parse control details response for %s - body: %s", controlID, string(body[:min(200, len(body))]))
+	return nil, fmt.Errorf("failed to parse control details response for %s - body: %s", controlID, c.safeErrorBody(body))
+}
+
+// safeErrorBody makes a provider response body safe to embed in an error:
+// cleanAnswer redacts any credential the response may have echoed, and the
+// result is truncated so error messages stay short.
+func (c *Client) safeErrorBody(body []byte) string {
+	text := c.cleanAnswer(string(body), "")
+	if runes := []rune(text); len(runes) > 200 {
+		return string(runes[:200])
+	}
+	return text
 }
 
 // GetControlDetailsWithEvidenceEmbeds tries to retrieve control details with evidence-related embeds
 func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, controlID string) (*models.ControlDetails, error) {
 	// Test various evidence-related embed parameters
-	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count&embeds=evidence_tasks&embeds=org_evidence&embeds=evidence&embeds=related_evidence", controlID)
+	escapedID, err := utils.EscapePathSegment(controlID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid control ID %q: %w", controlID, err)
+	}
+
+	endpoint := fmt.Sprintf("/api/org_control/%s/?embeds=org_scope&embeds=associations&embeds=audit_projects&embeds=jira_issues&embeds=usage&embeds=master_content&embeds=assignees&embeds=tags&embeds=deprecation_notes&embeds=recommended_evidence_count&embeds=framework_codes&embeds=org_evidence_metrics&embeds=open_incident_count&embeds=evidence_tasks&embeds=org_evidence&embeds=evidence&embeds=related_evidence", escapedID)
 
 	// Make the HTTP request directly to handle response parsing manually
 	resp, err := c.makeRequest(ctx, "GET", endpoint, nil)
@@ -193,14 +214,14 @@ func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, contro
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body for control details with evidence embeds %s: %w", controlID, err)
 	}
 
 	// Check for HTTP errors
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, c.safeErrorBody(body))
 	}
 
 	// Try to parse as a single object first
@@ -219,5 +240,5 @@ func (c *Client) GetControlDetailsWithEvidenceEmbeds(ctx context.Context, contro
 	}
 
 	// If both attempts fail, return an error with some debug info
-	return nil, fmt.Errorf("failed to parse control details with evidence embeds response for %s - body: %s", controlID, string(body[:min(200, len(body))]))
+	return nil, fmt.Errorf("failed to parse control details with evidence embeds response for %s - body: %s", controlID, c.safeErrorBody(body))
 }

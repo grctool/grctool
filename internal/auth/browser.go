@@ -18,15 +18,21 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/transport"
+	"github.com/grctool/grctool/internal/utils"
 )
+
+// MaxResponseBody caps how many bytes of a provider answer are read into
+// memory, matching the GitHub tool's cap so an oversized response cannot
+// exhaust the process.
+const MaxResponseBody = 64 << 20
 
 // BrowserAuth handles browser-based authentication flow.
 // Currently only Safari is supported for automatic cookie extraction on macOS.
@@ -123,8 +129,11 @@ func ValidateCredentials(ctx context.Context, baseURL string, creds *AuthCredent
 	}
 
 	// Parse response body to extract org_id
-	body, err := io.ReadAll(resp.Body)
+	body, err := utils.ReadLimited(resp.Body, MaxResponseBody)
 	if err != nil {
+		if errors.Is(err, utils.ErrBodyTooLarge) {
+			return fmt.Errorf("validation response too large: %w", err)
+		}
 		// Don't fail validation just because we can't read the body
 		logger.Warn("Failed to read validation response body", logger.Error(err))
 		return nil

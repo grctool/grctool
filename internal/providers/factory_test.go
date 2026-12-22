@@ -207,6 +207,7 @@ func TestEffectiveProviders_ImplicitTugboatCarriesSettings(t *testing.T) {
 			RateLimit:    10,
 			AuthMode:     "browser",
 			CookieHeader: "session=not-a-secret",
+			BearerToken:  "not-a-secret",
 			Username:     "user",
 			Password:     "not-a-secret",
 		},
@@ -223,6 +224,7 @@ func TestEffectiveProviders_ImplicitTugboatCarriesSettings(t *testing.T) {
 	assert.Equal(t, "10", got[0].Settings["rate_limit"])
 	assert.Equal(t, "browser", got[0].Settings["auth_mode"])
 	assert.Equal(t, "session=not-a-secret", got[0].Settings["cookie_header"])
+	assert.Equal(t, "not-a-secret", got[0].Settings["bearer_token"])
 	assert.Equal(t, "user", got[0].Settings["username"])
 	assert.Equal(t, "not-a-secret", got[0].Settings["password"])
 }

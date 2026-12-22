@@ -21,6 +21,7 @@ import (
 
 	"github.com/grctool/grctool/internal/logger"
 	"github.com/grctool/grctool/internal/tugboat/models"
+	"github.com/grctool/grctool/internal/utils"
 )
 
 // PolicyListOptions represents options for listing policies
@@ -143,7 +144,12 @@ func (c *Client) ListAllPolicies(ctx context.Context, opts PolicyListOptions) ([
 
 // GetPolicyDetails retrieves a specific policy by ID with full details including embeds
 func (c *Client) GetPolicyDetails(ctx context.Context, policyID string) (*models.PolicyDetails, error) {
-	endpoint := fmt.Sprintf("/api/policy/%s/?embeds=current_version&embeds=tags&embeds=association_counts&embeds=latest_version&embeds=usage&embeds=deprecation_notes&embeds=assignees&embeds=reviewers", policyID)
+	escapedID, err := utils.EscapePathSegment(policyID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid policy ID %q: %w", policyID, err)
+	}
+
+	endpoint := fmt.Sprintf("/api/policy/%s/?embeds=current_version&embeds=tags&embeds=association_counts&embeds=latest_version&embeds=usage&embeds=deprecation_notes&embeds=assignees&embeds=reviewers", escapedID)
 
 	var policyDetails models.PolicyDetails
 	if err := c.get(ctx, endpoint, &policyDetails); err != nil {

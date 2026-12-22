@@ -69,6 +69,7 @@ func newTugboat(pc config.ProviderConfig, log logger.Logger) (interfaces.DataPro
 		RateLimit:       rateLimit,
 		AuthMode:        providers.Setting(pc, "auth_mode", ""),
 		CookieHeader:    providers.Setting(pc, "cookie_header", ""),
+		BearerToken:     providers.Setting(pc, "bearer_token", ""),
 		Username:        providers.Setting(pc, "username", ""),
 		Password:        providers.Setting(pc, "password", ""),
 		LogAPIRequests:  logRequests,

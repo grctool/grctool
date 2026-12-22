@@ -1142,6 +1142,7 @@ grctool auth login
 | Flag | Meaning |
 |---|---|
 | `--save-to string` | Save credentials to specific file (default: current config) |
+| `--skip-validation` | Save credentials even if credential validation fails (not recommended) |
 | `--timeout duration` | Authentication timeout (default 5m0s) |
 
 <a id="auth-status"></a>
