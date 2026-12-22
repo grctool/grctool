@@ -132,3 +132,25 @@ func TestControlDetailParseErrorTruncatesBody(t *testing.T) {
 	// The embedded body must be truncated to at most 200 characters.
 	assert.LessOrEqual(t, len(strings.SplitN(err.Error(), "body: ", 2)[1]), 200)
 }
+
+func TestHandleResponseRedactsConfiguredTokenInErrorCode(t *testing.T) {
+	const token = "tb-secret-token-9f8e7d6c5b4a3210"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"bad ` + token + `","message":"nope"}}`))
+	}))
+	defer server.Close()
+	client := &Client{
+		baseURL:     server.URL,
+		httpClient:  server.Client(),
+		bearerToken: token,
+		logger:      logger.WithComponent("test"),
+	}
+
+	resp, err := http.Get(server.URL)
+	require.NoError(t, err)
+	err = client.handleResponse(resp, nil)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), token)
+	assert.Contains(t, err.Error(), "[REDACTED]")
+}

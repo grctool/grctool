@@ -262,7 +262,7 @@ func (c *Client) handleResponse(resp *http.Response, result interface{}) error {
 		text := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, c.cleanAnswer(string(body), ""))
 		var apiResp APIResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.Error != nil {
-			text = fmt.Sprintf("API error %s: %s", apiResp.Error.Code, c.cleanAnswer(apiResp.Error.Message, ""))
+			text = fmt.Sprintf("API error %s: %s", c.cleanAnswer(apiResp.Error.Code, ""), c.cleanAnswer(apiResp.Error.Message, ""))
 		}
 		return &statusError{code: resp.StatusCode, text: text}
 	}

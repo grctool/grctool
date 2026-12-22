@@ -347,6 +347,9 @@ func stripStoredCredentials(configData map[string]interface{}) (removed, leftove
 	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
 		removed += deleteCredentialFields(tugboat)
 	}
+	if authTugboat := authTugboatSection(configData); authTugboat != nil {
+		removed += deleteCredentialFields(authTugboat)
+	}
 	if providers, ok := configData["providers"].(map[string]interface{}); ok {
 		if list, ok := providers["providers"].([]interface{}); ok {
 			for _, item := range list {
@@ -369,6 +372,13 @@ func stripStoredCredentials(configData map[string]interface{}) (removed, leftove
 	return removed, leftover
 }
 
+// authTugboatSection returns the auth.tugboat mapping, or nil.
+func authTugboatSection(configData map[string]interface{}) map[string]interface{} {
+	authSection, _ := configData["auth"].(map[string]interface{})
+	section, _ := authSection["tugboat"].(map[string]interface{})
+	return section
+}
+
 func deleteCredentialFields(section map[string]interface{}) int {
 	n := 0
 	for _, key := range credentialFields {
@@ -382,6 +392,13 @@ func deleteCredentialFields(section map[string]interface{}) int {
 
 func countCredentialFields(configData map[string]interface{}) int {
 	n := 0
+	if authTugboat := authTugboatSection(configData); authTugboat != nil {
+		for _, key := range credentialFields {
+			if _, ok := authTugboat[key]; ok {
+				n++
+			}
+		}
+	}
 	if tugboat, ok := configData["tugboat"].(map[string]interface{}); ok {
 		for _, key := range credentialFields {
 			if _, ok := tugboat[key]; ok {
@@ -629,6 +646,14 @@ func saveCredentials(cfg *config.Config, creds *auth.AuthCredentials) error {
 		delete(tugboat, "bearer_token")
 	}
 	tugboat["auth_expires"] = creds.ExpiresAt.Format(time.RFC3339)
+
+	// config adopts auth.tugboat.bearer_token when the top-level one is empty,
+	// so an older one there would override this login too.
+	if authSection, ok := configData["auth"].(map[string]interface{}); ok {
+		if authTugboat, ok := authSection["tugboat"].(map[string]interface{}); ok {
+			delete(authTugboat, "bearer_token")
+		}
+	}
 
 	// Save org_id if extracted from API
 	if creds.OrgID != "" {

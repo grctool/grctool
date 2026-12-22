@@ -530,3 +530,36 @@ func TestSaveCredentials_DropsStaleBearerToken(t *testing.T) {
 	assert.NotContains(t, string(data), "bearer_token")
 	assert.Contains(t, string(data), "session=new")
 }
+
+// config adopts auth.tugboat.bearer_token when the top-level one is empty, so a
+// new cookie-only login must clear it, and logout must remove it too.
+func TestSaveCredentials_DropsStaleAuthSectionBearerToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cfg.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("auth:\n  tugboat:\n    bearer_token: not-a-secret\n    other: keep\n"), 0o600))
+	old := saveToFile
+	saveToFile = path
+	t.Cleanup(func() { saveToFile = old })
+
+	require.NoError(t, saveCredentials(&config.Config{}, &auth.AuthCredentials{CookieHeader: "session=new"}))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "bearer_token")
+	assert.Contains(t, string(data), "other: keep")
+	assert.Contains(t, string(data), "session=new")
+}
+
+func TestStripStoredCredentials_CoversAuthSectionBearerToken(t *testing.T) {
+	configData := map[string]interface{}{
+		"auth": map[string]interface{}{"tugboat": map[string]interface{}{"bearer_token": "not-a-secret"}},
+	}
+	removed, leftover := stripStoredCredentials(configData)
+	assert.Equal(t, 1, removed)
+	assert.Equal(t, 0, leftover)
+	assert.Equal(t, 0, countCredentialFields(configData))
+
+	// A value that cannot be removed is still counted.
+	assert.Equal(t, 1, countCredentialFields(map[string]interface{}{
+		"auth": map[string]interface{}{"tugboat": map[string]interface{}{"bearer_token": "x"}},
+	}))
+}
