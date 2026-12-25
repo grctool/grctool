@@ -78,6 +78,10 @@ ci:
           echo "❌ Lint failed"
           exit 1
         fi
+        if ! make check-comments; then
+          echo "❌ Comment check failed"
+          exit 1
+        fi
         echo "✅ Lint passed"
 
     security:
